@@ -1,0 +1,25 @@
+# secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# local databases, downloads and exports (candidate data must never be committed)
+*.db
+*.sqlite
+*.sqlite3
+data/
+fixtures/private/
+uploads/
+exports/
+export_*/
+*.xlsx
+*.zip
+# tooling
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+.vite/
+.DS_Store
