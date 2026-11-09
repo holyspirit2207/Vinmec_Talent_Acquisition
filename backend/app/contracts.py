@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_serializer, model_validator
 
 
 class FrozenModel(BaseModel):
@@ -77,6 +77,13 @@ class SourceRow(FrozenModel):
     attachment_listing: AttachmentListing
     anomalies: list[ErrorInfo] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def require_placeholder_attachment_anomaly(self) -> "SourceRow":
+        if self.is_placeholder and self.attachment_listing.attachments:
+            if not any(error.code == "placeholder_attachment" for error in self.anomalies):
+                raise ValueError("attachments on a placeholder require a placeholder_attachment anomaly")
+        return self
+
 
 class SnapshotCoverage(FrozenModel):
     rows_expected: int = Field(ge=0)
@@ -127,6 +134,12 @@ class ExportedAttachment(FrozenModel):
     sha256: str | None = None
     error: ErrorInfo | None = None
 
+    @model_validator(mode="after")
+    def require_failure_reason(self) -> "ExportedAttachment":
+        if self.status != ResultStatus.complete and self.error is None:
+            raise ValueError("partial or failed attachments require ErrorInfo")
+        return self
+
 
 class CandidateDossier(FrozenModel):
     sheet_id: str
@@ -138,6 +151,12 @@ class CandidateDossier(FrozenModel):
     attachments: list[ExportedAttachment]
     errors: list[ErrorInfo] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def require_failure_reason(self) -> "CandidateDossier":
+        if self.status != ResultStatus.complete and not self.errors:
+            raise ValueError("partial or failed dossiers require ErrorInfo")
+        return self
+
 
 class ExportManifest(FrozenModel):
     export_id: str
@@ -146,6 +165,12 @@ class ExportManifest(FrozenModel):
     status: ResultStatus
     dossiers: list[CandidateDossier]
     errors: list[ErrorInfo] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def require_failure_reason(self) -> "ExportManifest":
+        if self.status != ResultStatus.complete and not self.errors:
+            raise ValueError("partial or failed manifests require ErrorInfo")
+        return self
 
 
 class SnapshotSource(Protocol):

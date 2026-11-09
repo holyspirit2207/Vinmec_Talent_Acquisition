@@ -15,7 +15,7 @@ def test_baseline_shape_and_counts():
 def test_edge_cases_are_present():
     edges = edge_case_sheet()["edge_cases"]
     text = repr(edges)
-    for expected in ("duplicate", "DISCUSSION_FILE", "LINK", "SHEET_FILE", "../cv.pdf", "900719925474099312345678901234567890", "0012345678"):
+    for expected in ("duplicate", "DISCUSSION_FILE", "LINK", "SHEET_FILE", "../cv.pdf", "900719925474099312345678901234567890", "0012345678", "placeholder_attachment"):
         assert expected in text
 
 

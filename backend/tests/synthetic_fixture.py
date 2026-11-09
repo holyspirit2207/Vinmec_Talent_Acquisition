@@ -24,5 +24,10 @@ def edge_case_sheet() -> dict:
         "traversal_names": ["../cv.pdf", "..\\certificate.pdf", "CON.zip"],
         "long_ids": ["900719925474099312345678901234567890"],
         "leading_zero_values": ["0012345678", "000042"],
+        "placeholder_attachment_anomaly": {
+            "row_id": "9007199254760000",
+            "attachment_id": "9007199254770000",
+            "error_code": "placeholder_attachment",
+        },
     }
     return fixture
