@@ -1,0 +1,43 @@
+# Candidate export
+
+The T2 exporter consumes an already captured `ImportSnapshot`; it does not add an HTTP route or
+call Smartsheet directly. Download tickets are requested immediately before each `FILE` download.
+The byte client sends no Authorization header, retries bounded timeout/5xx responses (including
+`Retry-After`), and refreshes expired/403/410 tickets a bounded number of times.
+
+## Layout
+
+Each batch creates `export_<UTC timestamp>/` containing `candidates.xlsx`, `manifest.json`, and
+`candidates/<candidate-code-or-NO-CODE>__<rowId>/`. Candidate folders contain `dossier.json` and
+files named `<attachmentId>__<sanitized original name>`. Placeholder rows have no folder. SHEET
+attachments remain in `manifest.sheet_attachments`; external links are recorded but not downloaded.
+By default one atomic, ZIP64-capable ZIP is created beside the folder. Folders-only mode is
+available for very large batches. ZIP entries are relative POSIX paths.
+
+## Names and cache
+
+Names are normalized to Vietnamese NFC. Traversal, separators, control/Windows-illegal characters,
+trailing dots/spaces, and reserved device names are removed or escaped. Extensions survive length
+limits, attachment IDs prevent duplicate-name collisions, and every resolved path is checked to be
+inside the export root.
+
+Downloaded bytes are cached under
+`DATA_DIR/files/<sheetId>/<rowId>/<attachmentId>/<version-or-nov>/`. The sidecar records attachment
+ID, version, byte count, and SHA256. A hit is reused only after re-hashing the file and matching every
+field. Version changes or tampering force a new download. Writes use `.part` followed by atomic
+rename; interrupted parts are discarded and never counted.
+
+## Status and batching
+
+`complete` means coverage is complete and every selected direct file succeeded. `partial` means
+usable output exists but coverage, attachment listing, source version, or a direct file is
+incomplete. `failed` means no usable selected row/package exists. External links do not downgrade
+status and are counted separately. These rules match `docs/CONTRACTS.md` and apply per candidate and
+to the manifest; errors retain precise codes.
+
+Rows can be selected by row ID, inclusive date range, or year/quarter using an existing snapshot
+column. Unselected rows request no ticket and download no bytes. An injectable request pacer and
+clock make rate tests deterministic. A run can resume from a saved manifest plus verified cache,
+and the result reports complete, partial, and failed candidate totals. Before any export write or
+download, the configured space estimate is compared with free space; refusal uses a clear
+Vietnamese message.
