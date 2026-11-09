@@ -1,0 +1,420 @@
+{
+  "$defs": {
+    "AttachmentListing": {
+      "additionalProperties": false,
+      "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/SourceAttachment"
+          },
+          "title": "Attachments",
+          "type": "array"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Count"
+        },
+        "status": {
+          "$ref": "#/$defs/ListingStatus"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "AttachmentListing",
+      "type": "object"
+    },
+    "ErrorInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "context": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Context",
+          "type": "object"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "retryable": {
+          "default": false,
+          "title": "Retryable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ErrorInfo",
+      "type": "object"
+    },
+    "ListingStatus": {
+      "enum": [
+        "complete",
+        "failed"
+      ],
+      "title": "ListingStatus",
+      "type": "string"
+    },
+    "ResultStatus": {
+      "enum": [
+        "complete",
+        "partial",
+        "failed"
+      ],
+      "title": "ResultStatus",
+      "type": "string"
+    },
+    "SnapshotCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "minimum": 0,
+          "title": "Candidates",
+          "type": "integer"
+        },
+        "placeholders": {
+          "minimum": 0,
+          "title": "Placeholders",
+          "type": "integer"
+        },
+        "row_attachments": {
+          "minimum": 0,
+          "title": "Row Attachments",
+          "type": "integer"
+        },
+        "sheet_attachments": {
+          "minimum": 0,
+          "title": "Sheet Attachments",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "candidates",
+        "placeholders",
+        "row_attachments",
+        "sheet_attachments"
+      ],
+      "title": "SnapshotCounts",
+      "type": "object"
+    },
+    "SnapshotCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment_lists_complete": {
+          "minimum": 0,
+          "title": "Attachment Lists Complete",
+          "type": "integer"
+        },
+        "attachment_lists_expected": {
+          "minimum": 0,
+          "title": "Attachment Lists Expected",
+          "type": "integer"
+        },
+        "rows_expected": {
+          "minimum": 0,
+          "title": "Rows Expected",
+          "type": "integer"
+        },
+        "rows_retrieved": {
+          "minimum": 0,
+          "title": "Rows Retrieved",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows_expected",
+        "rows_retrieved",
+        "attachment_lists_expected",
+        "attachment_lists_complete"
+      ],
+      "title": "SnapshotCoverage",
+      "type": "object"
+    },
+    "SourceAttachment": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment_id": {
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "attachment_type": {
+          "title": "Attachment Type",
+          "type": "string"
+        },
+        "mime_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mime Type"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "parent_id": {
+          "title": "Parent Id",
+          "type": "string"
+        },
+        "parent_type": {
+          "title": "Parent Type",
+          "type": "string"
+        },
+        "size_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size Bytes"
+        }
+      },
+      "required": [
+        "attachment_id",
+        "name",
+        "attachment_type",
+        "parent_type",
+        "parent_id"
+      ],
+      "title": "SourceAttachment",
+      "type": "object"
+    },
+    "SourceCell": {
+      "additionalProperties": false,
+      "properties": {
+        "column_id": {
+          "title": "Column Id",
+          "type": "string"
+        },
+        "display_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Value"
+        },
+        "raw_value": {
+          "default": null,
+          "title": "Raw Value"
+        }
+      },
+      "required": [
+        "column_id"
+      ],
+      "title": "SourceCell",
+      "type": "object"
+    },
+    "SourceColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "column_id": {
+          "title": "Column Id",
+          "type": "string"
+        },
+        "column_type": {
+          "title": "Column Type",
+          "type": "string"
+        },
+        "position": {
+          "minimum": 0,
+          "title": "Position",
+          "type": "integer"
+        },
+        "primary": {
+          "default": false,
+          "title": "Primary",
+          "type": "boolean"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "column_id",
+        "title",
+        "column_type",
+        "position"
+      ],
+      "title": "SourceColumn",
+      "type": "object"
+    },
+    "SourceRow": {
+      "additionalProperties": false,
+      "properties": {
+        "anomalies": {
+          "items": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "title": "Anomalies",
+          "type": "array"
+        },
+        "attachment_listing": {
+          "$ref": "#/$defs/AttachmentListing"
+        },
+        "candidate_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate Code"
+        },
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/SourceCell"
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "is_placeholder": {
+          "title": "Is Placeholder",
+          "type": "boolean"
+        },
+        "row_id": {
+          "title": "Row Id",
+          "type": "string"
+        },
+        "row_number": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Navigation hint only",
+          "title": "Row Number"
+        }
+      },
+      "required": [
+        "row_id",
+        "is_placeholder",
+        "cells",
+        "attachment_listing"
+      ],
+      "title": "SourceRow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+    },
+    "columns": {
+      "items": {
+        "$ref": "#/$defs/SourceColumn"
+      },
+      "title": "Columns",
+      "type": "array"
+    },
+    "counts": {
+      "$ref": "#/$defs/SnapshotCounts"
+    },
+    "coverage": {
+      "$ref": "#/$defs/SnapshotCoverage"
+    },
+    "errors": {
+      "items": {
+        "$ref": "#/$defs/ErrorInfo"
+      },
+      "title": "Errors",
+      "type": "array"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/SourceRow"
+      },
+      "title": "Rows",
+      "type": "array"
+    },
+    "sheet_attachments": {
+      "items": {
+        "$ref": "#/$defs/SourceAttachment"
+      },
+      "title": "Sheet Attachments",
+      "type": "array"
+    },
+    "sheet_id": {
+      "title": "Sheet Id",
+      "type": "string"
+    },
+    "sheet_name": {
+      "title": "Sheet Name",
+      "type": "string"
+    },
+    "source_version": {
+      "title": "Source Version",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ResultStatus"
+    }
+  },
+  "required": [
+    "sheet_id",
+    "sheet_name",
+    "source_version",
+    "captured_at",
+    "status",
+    "columns",
+    "rows",
+    "coverage",
+    "counts"
+  ],
+  "title": "ImportSnapshot",
+  "type": "object"
+}

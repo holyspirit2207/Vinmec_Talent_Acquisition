@@ -1,0 +1,156 @@
+"""Frozen shared contracts for retrieval and later export work."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import Enum
+from typing import Any, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_serializer
+
+
+class FrozenModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ResultStatus(str, Enum):
+    complete = "complete"
+    partial = "partial"
+    failed = "failed"
+
+
+class ListingStatus(str, Enum):
+    complete = "complete"
+    failed = "failed"
+
+
+class ErrorInfo(FrozenModel):
+    code: str
+    message: str
+    retryable: bool = False
+    context: dict[str, str] = Field(default_factory=dict)
+
+
+class ConnectorError(Exception):
+    def __init__(self, error: ErrorInfo):
+        self.error = error
+        super().__init__(f"{error.code}: {error.message}")
+
+
+class SourceCell(FrozenModel):
+    column_id: str
+    raw_value: Any = None
+    display_value: str | None = None
+
+
+class SourceColumn(FrozenModel):
+    column_id: str
+    title: str
+    column_type: str
+    position: int = Field(ge=0)
+    primary: bool = False
+
+
+class SourceAttachment(FrozenModel):
+    attachment_id: str
+    name: str
+    attachment_type: str
+    parent_type: str
+    parent_id: str
+    mime_type: str | None = None
+    size_bytes: int | None = Field(default=None, ge=0)
+
+
+class AttachmentListing(FrozenModel):
+    status: ListingStatus
+    attachments: list[SourceAttachment] = Field(default_factory=list)
+    expected_count: int | None = Field(default=None, ge=0)
+    error: ErrorInfo | None = None
+
+
+class SourceRow(FrozenModel):
+    row_id: str
+    row_number: int | None = Field(default=None, ge=1, description="Navigation hint only")
+    candidate_code: str | None = None
+    is_placeholder: bool
+    cells: list[SourceCell]
+    attachment_listing: AttachmentListing
+    anomalies: list[ErrorInfo] = Field(default_factory=list)
+
+
+class SnapshotCoverage(FrozenModel):
+    rows_expected: int = Field(ge=0)
+    rows_retrieved: int = Field(ge=0)
+    attachment_lists_expected: int = Field(ge=0)
+    attachment_lists_complete: int = Field(ge=0)
+
+
+class SnapshotCounts(FrozenModel):
+    candidates: int = Field(ge=0)
+    placeholders: int = Field(ge=0)
+    row_attachments: int = Field(ge=0)
+    sheet_attachments: int = Field(ge=0)
+
+
+class ImportSnapshot(FrozenModel):
+    sheet_id: str
+    sheet_name: str
+    source_version: str
+    captured_at: datetime
+    status: ResultStatus
+    columns: list[SourceColumn]
+    rows: list[SourceRow]
+    sheet_attachments: list[SourceAttachment] = Field(default_factory=list)
+    coverage: SnapshotCoverage
+    counts: SnapshotCounts
+    errors: list[ErrorInfo] = Field(default_factory=list)
+
+
+class DownloadTicket(FrozenModel):
+    sheet_id: str
+    attachment_id: str
+    url: SecretStr = Field(repr=False)
+    expires_at: datetime | None = None
+
+    @field_serializer("url", when_used="always")
+    def redact_url(self, _value: SecretStr) -> str:
+        return "**********"
+
+
+class ExportedAttachment(FrozenModel):
+    attachment_id: str
+    original_name: str
+    status: ResultStatus
+    relative_path: str | None = None
+    external_url: str | None = None
+    size_bytes: int | None = Field(default=None, ge=0)
+    sha256: str | None = None
+    error: ErrorInfo | None = None
+
+
+class CandidateDossier(FrozenModel):
+    sheet_id: str
+    row_id: str
+    candidate_code: str | None = None
+    source_row_number: int | None = Field(default=None, ge=1)
+    status: ResultStatus
+    fields: list[SourceCell]
+    attachments: list[ExportedAttachment]
+    errors: list[ErrorInfo] = Field(default_factory=list)
+
+
+class ExportManifest(FrozenModel):
+    export_id: str
+    sheet_id: str
+    created_at: datetime
+    status: ResultStatus
+    dossiers: list[CandidateDossier]
+    errors: list[ErrorInfo] = Field(default_factory=list)
+
+
+class SnapshotSource(Protocol):
+    def fetch_snapshot(self, sheet_id: str) -> ImportSnapshot: ...
+
+
+class AttachmentSource(Protocol):
+    def get_download_ticket(self, sheet_id: str, attachment_id: str) -> DownloadTicket: ...
