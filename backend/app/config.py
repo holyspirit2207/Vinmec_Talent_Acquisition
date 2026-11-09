@@ -33,6 +33,7 @@ class Settings(BaseModel):
     smartsheet_region: Literal["us", "eu"] = "us"
     smartsheet_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     data_dir: Path = Path("data")
+    candidate_code_column_title: str = "Primary Column"
 
     @classmethod
     def from_env(
@@ -46,6 +47,9 @@ class Settings(BaseModel):
             smartsheet_region=source.get("SMARTSHEET_REGION", "us").lower(),
             smartsheet_api_token=token,
             data_dir=source.get("DATA_DIR", "data"),
+            candidate_code_column_title=source.get(
+                "CANDIDATE_CODE_COLUMN_TITLE", "Primary Column"
+            ),
         )
 
 

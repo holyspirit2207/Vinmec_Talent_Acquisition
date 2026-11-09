@@ -1,5 +1,16 @@
 {
   "$defs": {
+    "AttachmentDisposition": {
+      "enum": [
+        "downloaded",
+        "cached",
+        "external_link",
+        "failed",
+        "skipped"
+      ],
+      "title": "AttachmentDisposition",
+      "type": "string"
+    },
     "ErrorInfo": {
       "additionalProperties": false,
       "properties": {
@@ -8,22 +19,36 @@
           "title": "Code",
           "type": "string"
         },
+        "message": {
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "http_status": {
+          "anyOf": [
+            {
+              "maximum": 599,
+              "minimum": 100,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Http Status"
+        },
+        "retryable": {
+          "default": false,
+          "title": "Retryable",
+          "type": "boolean"
+        },
         "context": {
           "additionalProperties": {
             "type": "string"
           },
           "title": "Context",
           "type": "object"
-        },
-        "message": {
-          "minLength": 1,
-          "title": "Message",
-          "type": "string"
-        },
-        "retryable": {
-          "default": false,
-          "title": "Retryable",
-          "type": "boolean"
         }
       },
       "required": [
@@ -40,32 +65,12 @@
           "title": "Attachment Id",
           "type": "string"
         },
-        "error": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ErrorInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "external_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "External Url"
-        },
         "original_name": {
           "title": "Original Name",
           "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ResultStatus"
         },
         "relative_path": {
           "anyOf": [
@@ -79,7 +84,7 @@
           "default": null,
           "title": "Relative Path"
         },
-        "sha256": {
+        "external_url": {
           "anyOf": [
             {
               "type": "string"
@@ -89,7 +94,7 @@
             }
           ],
           "default": null,
-          "title": "Sha256"
+          "title": "External Url"
         },
         "size_bytes": {
           "anyOf": [
@@ -104,8 +109,87 @@
           "default": null,
           "title": "Size Bytes"
         },
-        "status": {
-          "$ref": "#/$defs/ResultStatus"
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "row_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row Id"
+        },
+        "parent_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Type"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Id"
+        },
+        "attachment_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attachment Type"
+        },
+        "attachment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AttachmentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -132,6 +216,10 @@
           "title": "Column Id",
           "type": "string"
         },
+        "raw_value": {
+          "default": null,
+          "title": "Raw Value"
+        },
         "display_value": {
           "anyOf": [
             {
@@ -143,10 +231,6 @@
           ],
           "default": null,
           "title": "Display Value"
-        },
-        "raw_value": {
-          "default": null,
-          "title": "Raw Value"
         }
       },
       "required": [
@@ -158,12 +242,13 @@
   },
   "additionalProperties": false,
   "properties": {
-    "attachments": {
-      "items": {
-        "$ref": "#/$defs/ExportedAttachment"
-      },
-      "title": "Attachments",
-      "type": "array"
+    "sheet_id": {
+      "title": "Sheet Id",
+      "type": "string"
+    },
+    "row_id": {
+      "title": "Row Id",
+      "type": "string"
     },
     "candidate_code": {
       "anyOf": [
@@ -176,28 +261,6 @@
       ],
       "default": null,
       "title": "Candidate Code"
-    },
-    "errors": {
-      "items": {
-        "$ref": "#/$defs/ErrorInfo"
-      },
-      "title": "Errors",
-      "type": "array"
-    },
-    "fields": {
-      "items": {
-        "$ref": "#/$defs/SourceCell"
-      },
-      "title": "Fields",
-      "type": "array"
-    },
-    "row_id": {
-      "title": "Row Id",
-      "type": "string"
-    },
-    "sheet_id": {
-      "title": "Sheet Id",
-      "type": "string"
     },
     "source_row_number": {
       "anyOf": [
@@ -214,6 +277,39 @@
     },
     "status": {
       "$ref": "#/$defs/ResultStatus"
+    },
+    "fields": {
+      "items": {
+        "$ref": "#/$defs/SourceCell"
+      },
+      "title": "Fields",
+      "type": "array"
+    },
+    "attachments": {
+      "items": {
+        "$ref": "#/$defs/ExportedAttachment"
+      },
+      "title": "Attachments",
+      "type": "array"
+    },
+    "errors": {
+      "items": {
+        "$ref": "#/$defs/ErrorInfo"
+      },
+      "title": "Errors",
+      "type": "array"
+    },
+    "folder": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Folder"
     }
   },
   "required": [

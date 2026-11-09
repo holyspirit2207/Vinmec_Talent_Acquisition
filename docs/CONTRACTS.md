@@ -22,3 +22,19 @@ Row numbers are hints; identity is always `sheetId -> rowId -> attachmentId` wit
 
 Raw values and display values remain separate. External, discussion, and sheet attachments stay
 explicit; none is silently reassigned. Tokens and signed download URLs are never persisted.
+
+## T0b additive amendments
+
+The import contract additionally records version drift, optional source attachment URLs and
+versions, optional HTTP status diagnostics, a `not_requested` listing state, coverage completeness
+and issues, and a defaulted total-row count. Existing `SourceRow.attachment_listing` and
+`ImportSnapshot.sheet_attachments` names remain unchanged. All additions are optional or defaulted.
+
+The export contract keeps `ResultStatus` and its complete/partial/failed validation unchanged.
+Attachment identity metadata and a separate `attachment_status` disposition distinguish
+`downloaded`, `cached`, `external_link`, `failed`, and `skipped`. Dossiers may record a relative
+folder. Manifests default to schema version 1 and may record sheet metadata, sheet attachments, and
+default-zero candidate, placeholder, row-attachment, downloaded, external, and failed counts.
+
+`Settings.candidate_code_column_title` reads `CANDIDATE_CODE_COLUMN_TITLE` and defaults to
+`Primary Column`. `ErrorInfo` redaction and non-empty code/message rules remain unchanged.

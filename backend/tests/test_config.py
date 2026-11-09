@@ -26,3 +26,9 @@ def test_token_is_optional_and_redacted():
 
 def test_empty_token_is_none():
     assert Settings.from_env({"SMARTSHEET_API_TOKEN": ""}).smartsheet_api_token is None
+
+
+def test_candidate_code_column_title_default_and_override():
+    assert Settings.from_env({}).candidate_code_column_title == "Primary Column"
+    configured = Settings.from_env({"CANDIDATE_CODE_COLUMN_TITLE": "Candidate Code"})
+    assert configured.candidate_code_column_title == "Candidate Code"
