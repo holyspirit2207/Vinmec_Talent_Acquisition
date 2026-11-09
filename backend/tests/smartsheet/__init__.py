@@ -1,0 +1,1 @@
+"""Synthetic-only connector tests."""
