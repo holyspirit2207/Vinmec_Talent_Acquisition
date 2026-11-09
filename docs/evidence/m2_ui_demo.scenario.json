@@ -16,7 +16,8 @@
     {"state": "real_data_banner", "viewport": "phone", "shot": "real_data_banner__phone.png"}
   ],
   "steps": [
-    {"eval": "document.querySelector('#run').focus(); true", "name": "focus-run-demo"},
+    {"key": "Tab", "times": 1},
+    {"eval": "({id: document.activeElement.id, focusVisible: document.activeElement.matches(':focus-visible')})", "name": "run-focus-visible"},
     {"shot": "idle__desktop.png"},
     {"eval": "window.resizeTo(390,844); true", "name": "phone-390x844"},
     {"shot": "idle__phone.png"},

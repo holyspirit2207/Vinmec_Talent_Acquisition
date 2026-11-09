@@ -63,6 +63,7 @@ def test_accessible_html_structure():
     assert all(attrs.get("scope") == "col" for tag, attrs in tags if tag == "th")
     assert any(attrs.get("aria-live") == "polite" for _, attrs in tags)
     assert len([1 for tag, _ in tags if tag == "button"]) == 2
+    assert any(tag == "input" and attrs.get("value") == "demo" and "autofocus" in attrs for tag, attrs in tags)
 
 
 def test_focus_style_and_colour_contrast():
@@ -118,3 +119,9 @@ def test_scenario_has_ten_named_screenshots_and_runner_steps():
     assert expected <= {step["shot"] for step in scenario["steps"] if "shot" in step}
     assert scenario["viewport"] == [1280, 800]
     assert scenario["url"] == "http://127.0.0.1:8765/ui"
+    assert scenario["steps"][0] == {"key": "Tab", "times": 1}
+    proof = scenario["steps"][1]
+    assert proof["name"] == "run-focus-visible"
+    assert "document.activeElement.id" in proof["eval"]
+    assert "document.activeElement.matches(':focus-visible')" in proof["eval"]
+    assert scenario["steps"][2] == {"shot": "idle__desktop.png"}
