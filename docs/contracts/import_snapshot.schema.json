@@ -3,23 +3,15 @@
     "AttachmentListing": {
       "additionalProperties": false,
       "properties": {
+        "status": {
+          "$ref": "#/$defs/ListingStatus"
+        },
         "attachments": {
           "items": {
             "$ref": "#/$defs/SourceAttachment"
           },
           "title": "Attachments",
           "type": "array"
-        },
-        "error": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ErrorInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         },
         "expected_count": {
           "anyOf": [
@@ -34,8 +26,16 @@
           "default": null,
           "title": "Expected Count"
         },
-        "status": {
-          "$ref": "#/$defs/ListingStatus"
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -52,22 +52,36 @@
           "title": "Code",
           "type": "string"
         },
+        "message": {
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "http_status": {
+          "anyOf": [
+            {
+              "maximum": 599,
+              "minimum": 100,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Http Status"
+        },
+        "retryable": {
+          "default": false,
+          "title": "Retryable",
+          "type": "boolean"
+        },
         "context": {
           "additionalProperties": {
             "type": "string"
           },
           "title": "Context",
           "type": "object"
-        },
-        "message": {
-          "minLength": 1,
-          "title": "Message",
-          "type": "string"
-        },
-        "retryable": {
-          "default": false,
-          "title": "Retryable",
-          "type": "boolean"
         }
       },
       "required": [
@@ -80,7 +94,8 @@
     "ListingStatus": {
       "enum": [
         "complete",
-        "failed"
+        "failed",
+        "not_requested"
       ],
       "title": "ListingStatus",
       "type": "string"
@@ -116,6 +131,12 @@
           "minimum": 0,
           "title": "Sheet Attachments",
           "type": "integer"
+        },
+        "total_rows": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Total Rows",
+          "type": "integer"
         }
       },
       "required": [
@@ -130,16 +151,6 @@
     "SnapshotCoverage": {
       "additionalProperties": false,
       "properties": {
-        "attachment_lists_complete": {
-          "minimum": 0,
-          "title": "Attachment Lists Complete",
-          "type": "integer"
-        },
-        "attachment_lists_expected": {
-          "minimum": 0,
-          "title": "Attachment Lists Expected",
-          "type": "integer"
-        },
         "rows_expected": {
           "minimum": 0,
           "title": "Rows Expected",
@@ -149,6 +160,28 @@
           "minimum": 0,
           "title": "Rows Retrieved",
           "type": "integer"
+        },
+        "attachment_lists_expected": {
+          "minimum": 0,
+          "title": "Attachment Lists Expected",
+          "type": "integer"
+        },
+        "attachment_lists_complete": {
+          "minimum": 0,
+          "title": "Attachment Lists Complete",
+          "type": "integer"
+        },
+        "complete": {
+          "default": true,
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "title": "Issues",
+          "type": "array"
         }
       },
       "required": [
@@ -167,8 +200,20 @@
           "title": "Attachment Id",
           "type": "string"
         },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
         "attachment_type": {
           "title": "Attachment Type",
+          "type": "string"
+        },
+        "parent_type": {
+          "title": "Parent Type",
+          "type": "string"
+        },
+        "parent_id": {
+          "title": "Parent Id",
           "type": "string"
         },
         "mime_type": {
@@ -183,18 +228,6 @@
           "default": null,
           "title": "Mime Type"
         },
-        "name": {
-          "title": "Name",
-          "type": "string"
-        },
-        "parent_id": {
-          "title": "Parent Id",
-          "type": "string"
-        },
-        "parent_type": {
-          "title": "Parent Type",
-          "type": "string"
-        },
         "size_bytes": {
           "anyOf": [
             {
@@ -207,6 +240,30 @@
           ],
           "default": null,
           "title": "Size Bytes"
+        },
+        "external_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "External Url"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
         }
       },
       "required": [
@@ -226,6 +283,10 @@
           "title": "Column Id",
           "type": "string"
         },
+        "raw_value": {
+          "default": null,
+          "title": "Raw Value"
+        },
         "display_value": {
           "anyOf": [
             {
@@ -237,10 +298,6 @@
           ],
           "default": null,
           "title": "Display Value"
-        },
-        "raw_value": {
-          "default": null,
-          "title": "Raw Value"
         }
       },
       "required": [
@@ -256,6 +313,10 @@
           "title": "Column Id",
           "type": "string"
         },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
         "column_type": {
           "title": "Column Type",
           "type": "string"
@@ -269,10 +330,6 @@
           "default": false,
           "title": "Primary",
           "type": "boolean"
-        },
-        "title": {
-          "title": "Title",
-          "type": "string"
         }
       },
       "required": [
@@ -287,39 +344,6 @@
     "SourceRow": {
       "additionalProperties": false,
       "properties": {
-        "anomalies": {
-          "items": {
-            "$ref": "#/$defs/ErrorInfo"
-          },
-          "title": "Anomalies",
-          "type": "array"
-        },
-        "attachment_listing": {
-          "$ref": "#/$defs/AttachmentListing"
-        },
-        "candidate_code": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Candidate Code"
-        },
-        "cells": {
-          "items": {
-            "$ref": "#/$defs/SourceCell"
-          },
-          "title": "Cells",
-          "type": "array"
-        },
-        "is_placeholder": {
-          "title": "Is Placeholder",
-          "type": "boolean"
-        },
         "row_id": {
           "title": "Row Id",
           "type": "string"
@@ -337,6 +361,39 @@
           "default": null,
           "description": "Navigation hint only",
           "title": "Row Number"
+        },
+        "candidate_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate Code"
+        },
+        "is_placeholder": {
+          "title": "Is Placeholder",
+          "type": "boolean"
+        },
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/SourceCell"
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "attachment_listing": {
+          "$ref": "#/$defs/AttachmentListing"
+        },
+        "anomalies": {
+          "items": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "title": "Anomalies",
+          "type": "array"
         }
       },
       "required": [
@@ -351,29 +408,31 @@
   },
   "additionalProperties": false,
   "properties": {
+    "sheet_id": {
+      "title": "Sheet Id",
+      "type": "string"
+    },
+    "sheet_name": {
+      "title": "Sheet Name",
+      "type": "string"
+    },
+    "source_version": {
+      "title": "Source Version",
+      "type": "string"
+    },
     "captured_at": {
       "format": "date-time",
       "title": "Captured At",
       "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ResultStatus"
     },
     "columns": {
       "items": {
         "$ref": "#/$defs/SourceColumn"
       },
       "title": "Columns",
-      "type": "array"
-    },
-    "counts": {
-      "$ref": "#/$defs/SnapshotCounts"
-    },
-    "coverage": {
-      "$ref": "#/$defs/SnapshotCoverage"
-    },
-    "errors": {
-      "items": {
-        "$ref": "#/$defs/ErrorInfo"
-      },
-      "title": "Errors",
       "type": "array"
     },
     "rows": {
@@ -390,20 +449,23 @@
       "title": "Sheet Attachments",
       "type": "array"
     },
-    "sheet_id": {
-      "title": "Sheet Id",
-      "type": "string"
+    "coverage": {
+      "$ref": "#/$defs/SnapshotCoverage"
     },
-    "sheet_name": {
-      "title": "Sheet Name",
-      "type": "string"
+    "counts": {
+      "$ref": "#/$defs/SnapshotCounts"
     },
-    "source_version": {
-      "title": "Source Version",
-      "type": "string"
+    "errors": {
+      "items": {
+        "$ref": "#/$defs/ErrorInfo"
+      },
+      "title": "Errors",
+      "type": "array"
     },
-    "status": {
-      "$ref": "#/$defs/ResultStatus"
+    "version_changed_during_import": {
+      "default": false,
+      "title": "Version Changed During Import",
+      "type": "boolean"
     }
   },
   "required": [

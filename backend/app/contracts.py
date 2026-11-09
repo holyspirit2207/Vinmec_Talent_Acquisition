@@ -22,6 +22,15 @@ class ResultStatus(str, Enum):
 class ListingStatus(str, Enum):
     complete = "complete"
     failed = "failed"
+    not_requested = "not_requested"
+
+
+class AttachmentDisposition(str, Enum):
+    downloaded = "downloaded"
+    cached = "cached"
+    external_link = "external_link"
+    failed = "failed"
+    skipped = "skipped"
 
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -30,6 +39,7 @@ NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_len
 class ErrorInfo(FrozenModel):
     code: NonEmptyString
     message: NonEmptyString = Field(repr=False)
+    http_status: int | None = Field(default=None, ge=100, le=599)
     retryable: bool = False
     context: dict[str, str] = Field(default_factory=dict, repr=False)
 
@@ -70,6 +80,8 @@ class SourceAttachment(FrozenModel):
     parent_id: str
     mime_type: str | None = None
     size_bytes: int | None = Field(default=None, ge=0)
+    external_url: str | None = None
+    version: str | None = None
 
 
 class AttachmentListing(FrozenModel):
@@ -101,6 +113,8 @@ class SnapshotCoverage(FrozenModel):
     rows_retrieved: int = Field(ge=0)
     attachment_lists_expected: int = Field(ge=0)
     attachment_lists_complete: int = Field(ge=0)
+    complete: bool = True
+    issues: list[ErrorInfo] = Field(default_factory=list)
 
 
 class SnapshotCounts(FrozenModel):
@@ -108,6 +122,7 @@ class SnapshotCounts(FrozenModel):
     placeholders: int = Field(ge=0)
     row_attachments: int = Field(ge=0)
     sheet_attachments: int = Field(ge=0)
+    total_rows: int = Field(default=0, ge=0)
 
 
 class ImportSnapshot(FrozenModel):
@@ -122,6 +137,7 @@ class ImportSnapshot(FrozenModel):
     coverage: SnapshotCoverage
     counts: SnapshotCounts
     errors: list[ErrorInfo] = Field(default_factory=list)
+    version_changed_during_import: bool = False
 
 
 class DownloadTicket(FrozenModel):
@@ -144,6 +160,11 @@ class ExportedAttachment(FrozenModel):
     size_bytes: int | None = Field(default=None, ge=0)
     sha256: str | None = None
     error: ErrorInfo | None = None
+    row_id: str | None = None
+    parent_type: str | None = None
+    parent_id: str | None = None
+    attachment_type: str | None = None
+    attachment_status: AttachmentDisposition | None = None
 
     @model_validator(mode="after")
     def require_failure_reason(self) -> "ExportedAttachment":
@@ -161,12 +182,22 @@ class CandidateDossier(FrozenModel):
     fields: list[SourceCell]
     attachments: list[ExportedAttachment]
     errors: list[ErrorInfo] = Field(default_factory=list)
+    folder: str | None = None
 
     @model_validator(mode="after")
     def require_failure_reason(self) -> "CandidateDossier":
         if self.status != ResultStatus.complete and not self.errors:
             raise ValueError("partial or failed dossiers require ErrorInfo")
         return self
+
+
+class ExportCounts(FrozenModel):
+    candidates: int = Field(default=0, ge=0)
+    placeholders: int = Field(default=0, ge=0)
+    row_attachments: int = Field(default=0, ge=0)
+    downloaded: int = Field(default=0, ge=0)
+    external: int = Field(default=0, ge=0)
+    failed: int = Field(default=0, ge=0)
 
 
 class ExportManifest(FrozenModel):
@@ -176,6 +207,11 @@ class ExportManifest(FrozenModel):
     status: ResultStatus
     dossiers: list[CandidateDossier]
     errors: list[ErrorInfo] = Field(default_factory=list)
+    schema_version: int = 1
+    sheet_name: str | None = None
+    source_version: str | None = None
+    sheet_attachments: list[ExportedAttachment] = Field(default_factory=list)
+    counts: ExportCounts = Field(default_factory=ExportCounts)
 
     @model_validator(mode="after")
     def require_failure_reason(self) -> "ExportManifest":
