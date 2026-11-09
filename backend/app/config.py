@@ -1,0 +1,53 @@
+"""Secret-safe application configuration."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal, Mapping
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+
+def _dotenv(path: Path) -> dict[str, str]:
+    """Read the intentionally small KEY=VALUE subset used by this project."""
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip("'\"")
+    return values
+
+
+class Settings(BaseModel):
+    """Runtime settings; secrets stay wrapped and are never serialized."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    app_host: str = "127.0.0.1"
+    app_port: int = Field(default=8000, ge=1, le=65535)
+    smartsheet_region: Literal["us", "eu"] = "us"
+    smartsheet_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    data_dir: Path = Path("data")
+
+    @classmethod
+    def from_env(
+        cls, environ: Mapping[str, str] | None = None, env_file: Path | str = ".env"
+    ) -> "Settings":
+        source = {**_dotenv(Path(env_file)), **dict(os.environ if environ is None else environ)}
+        token = source.get("SMARTSHEET_API_TOKEN") or None
+        return cls(
+            app_host=source.get("APP_HOST", "127.0.0.1"),
+            app_port=source.get("APP_PORT", "8000"),
+            smartsheet_region=source.get("SMARTSHEET_REGION", "us").lower(),
+            smartsheet_api_token=token,
+            data_dir=source.get("DATA_DIR", "data"),
+        )
+
+
+def get_settings() -> Settings:
+    return Settings.from_env()

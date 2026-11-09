@@ -1,0 +1,1026 @@
+{
+  "fixture_version": "1",
+  "synthetic_only": true,
+  "sheet_id": "900719925474099312345678901234567890",
+  "sheet_name": "Synthetic Recruitment Fixture",
+  "source_version": "synthetic-v1",
+  "columns": [
+    {
+      "id": "9007199254740993",
+      "title": "Primary Column",
+      "type": "TEXT_NUMBER",
+      "position": 0,
+      "primary": true
+    },
+    {
+      "id": "9007199254740994",
+      "title": "Ngày nộp CV",
+      "type": "TEXT_NUMBER",
+      "position": 1,
+      "primary": false
+    },
+    {
+      "id": "9007199254740995",
+      "title": "Đánh giá CV",
+      "type": "TEXT_NUMBER",
+      "position": 2,
+      "primary": false
+    },
+    {
+      "id": "9007199254740996",
+      "title": "Kết quả phỏng vấn",
+      "type": "TEXT_NUMBER",
+      "position": 3,
+      "primary": false
+    },
+    {
+      "id": "9007199254740997",
+      "title": "Bệnh viện mong muốn làm việc:",
+      "type": "TEXT_NUMBER",
+      "position": 4,
+      "primary": false
+    },
+    {
+      "id": "9007199254740998",
+      "title": "Vị trí ứng tuyển thuộc Khối:",
+      "type": "TEXT_NUMBER",
+      "position": 5,
+      "primary": false
+    },
+    {
+      "id": "9007199254740999",
+      "title": "(Khối Chuyên môn) Vị trí ứng tuyển:",
+      "type": "TEXT_NUMBER",
+      "position": 6,
+      "primary": false
+    },
+    {
+      "id": "9007199254741000",
+      "title": "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển",
+      "type": "TEXT_NUMBER",
+      "position": 7,
+      "primary": false
+    },
+    {
+      "id": "9007199254741001",
+      "title": "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:",
+      "type": "TEXT_NUMBER",
+      "position": 8,
+      "primary": false
+    },
+    {
+      "id": "9007199254741002",
+      "title": "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:",
+      "type": "TEXT_NUMBER",
+      "position": 9,
+      "primary": false
+    },
+    {
+      "id": "9007199254741003",
+      "title": "Họ tên Anh/Chị:",
+      "type": "TEXT_NUMBER",
+      "position": 10,
+      "primary": false
+    },
+    {
+      "id": "9007199254741004",
+      "title": "Số giấy phép hành nghề:",
+      "type": "TEXT_NUMBER",
+      "position": 11,
+      "primary": false
+    },
+    {
+      "id": "9007199254741005",
+      "title": "Tóm tắt về kinh nghiệm của Anh/Chị:",
+      "type": "TEXT_NUMBER",
+      "position": 12,
+      "primary": false
+    },
+    {
+      "id": "9007199254741006",
+      "title": "Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:",
+      "type": "TEXT_NUMBER",
+      "position": 13,
+      "primary": false
+    },
+    {
+      "id": "9007199254741007",
+      "title": "Bằng cấp cao nhất:",
+      "type": "TEXT_NUMBER",
+      "position": 14,
+      "primary": false
+    },
+    {
+      "id": "9007199254741008",
+      "title": "EMAIL của Anh/Chị thường sử dụng:",
+      "type": "TEXT_NUMBER",
+      "position": 15,
+      "primary": false
+    },
+    {
+      "id": "9007199254741009",
+      "title": "Số điện thoại Anh/Chị:",
+      "type": "TEXT_NUMBER",
+      "position": 16,
+      "primary": false
+    },
+    {
+      "id": "9007199254741010",
+      "title": "Địa chỉ hiện tại:",
+      "type": "TEXT_NUMBER",
+      "position": 17,
+      "primary": false
+    },
+    {
+      "id": "9007199254741011",
+      "title": "Anh/Chị đã có Chứng chỉ hành nghề chưa?",
+      "type": "TEXT_NUMBER",
+      "position": 18,
+      "primary": false
+    },
+    {
+      "id": "9007199254741012",
+      "title": "Giới tính:",
+      "type": "TEXT_NUMBER",
+      "position": 19,
+      "primary": false
+    },
+    {
+      "id": "9007199254741013",
+      "title": "Chuyên ngành đào tạo:",
+      "type": "TEXT_NUMBER",
+      "position": 20,
+      "primary": false
+    },
+    {
+      "id": "9007199254741014",
+      "title": "Anh/Chị đã từng ứng tuyển vào Vinmec chưa?",
+      "type": "TEXT_NUMBER",
+      "position": 21,
+      "primary": false
+    },
+    {
+      "id": "9007199254741015",
+      "title": "Ngày tháng năm sinh:",
+      "type": "TEXT_NUMBER",
+      "position": 22,
+      "primary": false
+    },
+    {
+      "id": "9007199254741016",
+      "title": "Số CMT/ CCCD:",
+      "type": "TEXT_NUMBER",
+      "position": 23,
+      "primary": false
+    },
+    {
+      "id": "9007199254741017",
+      "title": "Tên trường học:",
+      "type": "TEXT_NUMBER",
+      "position": 24,
+      "primary": false
+    },
+    {
+      "id": "9007199254741018",
+      "title": "Thời gian dự kiến hoàn thiện Chứng chỉ hành nghề:",
+      "type": "TEXT_NUMBER",
+      "position": 25,
+      "primary": false
+    },
+    {
+      "id": "9007199254741019",
+      "title": "Ngày cấp giấy phép hành nghề:",
+      "type": "TEXT_NUMBER",
+      "position": 26,
+      "primary": false
+    },
+    {
+      "id": "9007199254741020",
+      "title": "CME/CNE/SPECIALIST CERTIFICATE:",
+      "type": "TEXT_NUMBER",
+      "position": 27,
+      "primary": false
+    },
+    {
+      "id": "9007199254741021",
+      "title": "Thời gian có thể nhận việc:",
+      "type": "TEXT_NUMBER",
+      "position": 28,
+      "primary": false
+    },
+    {
+      "id": "9007199254741022",
+      "title": "Thu nhập hiện tại của Anh/Chị? (Triệu)",
+      "type": "TEXT_NUMBER",
+      "position": 29,
+      "primary": false
+    },
+    {
+      "id": "9007199254741023",
+      "title": "Thu nhập mong muốn của Anh/Chị? (Triệu)",
+      "type": "TEXT_NUMBER",
+      "position": 30,
+      "primary": false
+    },
+    {
+      "id": "9007199254741024",
+      "title": "Anh/Chị biết đến tin tuyển dụng qua kênh nào?",
+      "type": "TEXT_NUMBER",
+      "position": 31,
+      "primary": false
+    },
+    {
+      "id": "9007199254741025",
+      "title": "Nơi làm việc của CBNV:",
+      "type": "TEXT_NUMBER",
+      "position": 32,
+      "primary": false
+    },
+    {
+      "id": "9007199254741026",
+      "title": "Thông tin CBNV:",
+      "type": "TEXT_NUMBER",
+      "position": 33,
+      "primary": false
+    },
+    {
+      "id": "9007199254741027",
+      "title": "BẢO VỆ DỮ LIỆU CÁ NHÂN",
+      "type": "TEXT_NUMBER",
+      "position": 34,
+      "primary": false
+    },
+    {
+      "id": "9007199254741028",
+      "title": "Hình thức làm việc Anh/Chị mong muốn:",
+      "type": "TEXT_NUMBER",
+      "position": 35,
+      "primary": false
+    }
+  ],
+  "rows": [
+    {
+      "row_id": "9007199254741993",
+      "row_number": 1,
+      "candidate_code": "SYN-001",
+      "is_placeholder": false,
+      "cells": [
+        {
+          "column_id": "9007199254740993",
+          "raw_value": "SYN-001"
+        },
+        {
+          "column_id": "9007199254740994",
+          "raw_value": "Synthetic value 1-2"
+        },
+        {
+          "column_id": "9007199254740995",
+          "raw_value": "Synthetic value 1-3"
+        },
+        {
+          "column_id": "9007199254740996",
+          "raw_value": "Synthetic value 1-4"
+        },
+        {
+          "column_id": "9007199254740997",
+          "raw_value": "Synthetic value 1-5"
+        },
+        {
+          "column_id": "9007199254740998",
+          "raw_value": "Synthetic value 1-6"
+        },
+        {
+          "column_id": "9007199254740999",
+          "raw_value": "Synthetic value 1-7"
+        },
+        {
+          "column_id": "9007199254741000",
+          "raw_value": "Synthetic value 1-8"
+        },
+        {
+          "column_id": "9007199254741001",
+          "raw_value": "Synthetic value 1-9"
+        },
+        {
+          "column_id": "9007199254741002",
+          "raw_value": "Synthetic value 1-10"
+        },
+        {
+          "column_id": "9007199254741003",
+          "raw_value": "Synthetic value 1-11"
+        },
+        {
+          "column_id": "9007199254741004",
+          "raw_value": "Synthetic value 1-12"
+        },
+        {
+          "column_id": "9007199254741005",
+          "raw_value": "Synthetic value 1-13"
+        },
+        {
+          "column_id": "9007199254741006",
+          "raw_value": "Synthetic value 1-14"
+        },
+        {
+          "column_id": "9007199254741007",
+          "raw_value": "Synthetic value 1-15"
+        },
+        {
+          "column_id": "9007199254741008",
+          "raw_value": "Synthetic value 1-16"
+        },
+        {
+          "column_id": "9007199254741009",
+          "raw_value": "0012345601",
+          "display_value": "0012345601"
+        },
+        {
+          "column_id": "9007199254741010",
+          "raw_value": "Synthetic value 1-18"
+        },
+        {
+          "column_id": "9007199254741011",
+          "raw_value": "Synthetic value 1-19"
+        },
+        {
+          "column_id": "9007199254741012",
+          "raw_value": "Synthetic value 1-20"
+        },
+        {
+          "column_id": "9007199254741013",
+          "raw_value": "Synthetic value 1-21"
+        },
+        {
+          "column_id": "9007199254741014",
+          "raw_value": "Synthetic value 1-22"
+        },
+        {
+          "column_id": "9007199254741015",
+          "raw_value": "Synthetic value 1-23"
+        },
+        {
+          "column_id": "9007199254741016",
+          "raw_value": "Synthetic value 1-24"
+        },
+        {
+          "column_id": "9007199254741017",
+          "raw_value": "Synthetic value 1-25"
+        },
+        {
+          "column_id": "9007199254741018",
+          "raw_value": "Synthetic value 1-26"
+        },
+        {
+          "column_id": "9007199254741019",
+          "raw_value": "Synthetic value 1-27"
+        },
+        {
+          "column_id": "9007199254741020",
+          "raw_value": "Synthetic value 1-28"
+        },
+        {
+          "column_id": "9007199254741021",
+          "raw_value": "Synthetic value 1-29"
+        },
+        {
+          "column_id": "9007199254741022",
+          "raw_value": "Synthetic value 1-30"
+        },
+        {
+          "column_id": "9007199254741023",
+          "raw_value": "Synthetic value 1-31"
+        },
+        {
+          "column_id": "9007199254741024",
+          "raw_value": "Synthetic value 1-32"
+        },
+        {
+          "column_id": "9007199254741025",
+          "raw_value": "Synthetic value 1-33"
+        },
+        {
+          "column_id": "9007199254741026",
+          "raw_value": "Synthetic value 1-34"
+        },
+        {
+          "column_id": "9007199254741027",
+          "raw_value": "Synthetic value 1-35"
+        },
+        {
+          "column_id": "9007199254741028",
+          "raw_value": "Synthetic value 1-36"
+        }
+      ],
+      "attachments": [
+        {
+          "id": "9007199254750000",
+          "name": "synthetic_SYN-001_1.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741993"
+        },
+        {
+          "id": "9007199254750001",
+          "name": "synthetic_SYN-001_2.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741993"
+        }
+      ]
+    },
+    {
+      "row_id": "9007199254741994",
+      "row_number": 2,
+      "candidate_code": "SYN-002",
+      "is_placeholder": false,
+      "cells": [
+        {
+          "column_id": "9007199254740993",
+          "raw_value": "SYN-002"
+        },
+        {
+          "column_id": "9007199254740994",
+          "raw_value": "Synthetic value 2-2"
+        },
+        {
+          "column_id": "9007199254740995",
+          "raw_value": "Synthetic value 2-3"
+        },
+        {
+          "column_id": "9007199254740996",
+          "raw_value": "Synthetic value 2-4"
+        },
+        {
+          "column_id": "9007199254740997",
+          "raw_value": "Synthetic value 2-5"
+        },
+        {
+          "column_id": "9007199254740998",
+          "raw_value": "Synthetic value 2-6"
+        },
+        {
+          "column_id": "9007199254740999",
+          "raw_value": "Synthetic value 2-7"
+        },
+        {
+          "column_id": "9007199254741000",
+          "raw_value": "Synthetic value 2-8"
+        },
+        {
+          "column_id": "9007199254741001",
+          "raw_value": "Synthetic value 2-9"
+        },
+        {
+          "column_id": "9007199254741002",
+          "raw_value": "Synthetic value 2-10"
+        },
+        {
+          "column_id": "9007199254741003",
+          "raw_value": "Synthetic value 2-11"
+        },
+        {
+          "column_id": "9007199254741004",
+          "raw_value": "Synthetic value 2-12"
+        },
+        {
+          "column_id": "9007199254741005",
+          "raw_value": "Synthetic value 2-13"
+        },
+        {
+          "column_id": "9007199254741006",
+          "raw_value": "Synthetic value 2-14"
+        },
+        {
+          "column_id": "9007199254741007",
+          "raw_value": "Synthetic value 2-15"
+        },
+        {
+          "column_id": "9007199254741008",
+          "raw_value": "Synthetic value 2-16"
+        },
+        {
+          "column_id": "9007199254741009",
+          "raw_value": "0012345602",
+          "display_value": "0012345602"
+        },
+        {
+          "column_id": "9007199254741010",
+          "raw_value": "Synthetic value 2-18"
+        },
+        {
+          "column_id": "9007199254741011",
+          "raw_value": "Synthetic value 2-19"
+        },
+        {
+          "column_id": "9007199254741012",
+          "raw_value": "Synthetic value 2-20"
+        },
+        {
+          "column_id": "9007199254741013",
+          "raw_value": "Synthetic value 2-21"
+        },
+        {
+          "column_id": "9007199254741014",
+          "raw_value": "Synthetic value 2-22"
+        },
+        {
+          "column_id": "9007199254741015",
+          "raw_value": "Synthetic value 2-23"
+        },
+        {
+          "column_id": "9007199254741016",
+          "raw_value": "Synthetic value 2-24"
+        },
+        {
+          "column_id": "9007199254741017",
+          "raw_value": "Synthetic value 2-25"
+        },
+        {
+          "column_id": "9007199254741018",
+          "raw_value": "Synthetic value 2-26"
+        },
+        {
+          "column_id": "9007199254741019",
+          "raw_value": "Synthetic value 2-27"
+        },
+        {
+          "column_id": "9007199254741020",
+          "raw_value": "Synthetic value 2-28"
+        },
+        {
+          "column_id": "9007199254741021",
+          "raw_value": "Synthetic value 2-29"
+        },
+        {
+          "column_id": "9007199254741022",
+          "raw_value": "Synthetic value 2-30"
+        },
+        {
+          "column_id": "9007199254741023",
+          "raw_value": "Synthetic value 2-31"
+        },
+        {
+          "column_id": "9007199254741024",
+          "raw_value": "Synthetic value 2-32"
+        },
+        {
+          "column_id": "9007199254741025",
+          "raw_value": "Synthetic value 2-33"
+        },
+        {
+          "column_id": "9007199254741026",
+          "raw_value": "Synthetic value 2-34"
+        },
+        {
+          "column_id": "9007199254741027",
+          "raw_value": "Synthetic value 2-35"
+        },
+        {
+          "column_id": "9007199254741028",
+          "raw_value": "Synthetic value 2-36"
+        }
+      ],
+      "attachments": [
+        {
+          "id": "9007199254750010",
+          "name": "synthetic_SYN-002_1.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741994"
+        }
+      ]
+    },
+    {
+      "row_id": "9007199254741995",
+      "row_number": 3,
+      "candidate_code": "SYN-003",
+      "is_placeholder": false,
+      "cells": [
+        {
+          "column_id": "9007199254740993",
+          "raw_value": "SYN-003"
+        },
+        {
+          "column_id": "9007199254740994",
+          "raw_value": "Synthetic value 3-2"
+        },
+        {
+          "column_id": "9007199254740995",
+          "raw_value": "Synthetic value 3-3"
+        },
+        {
+          "column_id": "9007199254740996",
+          "raw_value": "Synthetic value 3-4"
+        },
+        {
+          "column_id": "9007199254740997",
+          "raw_value": "Synthetic value 3-5"
+        },
+        {
+          "column_id": "9007199254740998",
+          "raw_value": "Synthetic value 3-6"
+        },
+        {
+          "column_id": "9007199254740999",
+          "raw_value": "Synthetic value 3-7"
+        },
+        {
+          "column_id": "9007199254741000",
+          "raw_value": "Synthetic value 3-8"
+        },
+        {
+          "column_id": "9007199254741001",
+          "raw_value": "Synthetic value 3-9"
+        },
+        {
+          "column_id": "9007199254741002",
+          "raw_value": "Synthetic value 3-10"
+        },
+        {
+          "column_id": "9007199254741003",
+          "raw_value": "Synthetic value 3-11"
+        },
+        {
+          "column_id": "9007199254741004",
+          "raw_value": "Synthetic value 3-12"
+        },
+        {
+          "column_id": "9007199254741005",
+          "raw_value": "Synthetic value 3-13"
+        },
+        {
+          "column_id": "9007199254741006",
+          "raw_value": "Synthetic value 3-14"
+        },
+        {
+          "column_id": "9007199254741007",
+          "raw_value": "Synthetic value 3-15"
+        },
+        {
+          "column_id": "9007199254741008",
+          "raw_value": "Synthetic value 3-16"
+        },
+        {
+          "column_id": "9007199254741009",
+          "raw_value": "0012345603",
+          "display_value": "0012345603"
+        },
+        {
+          "column_id": "9007199254741010",
+          "raw_value": "Synthetic value 3-18"
+        },
+        {
+          "column_id": "9007199254741011",
+          "raw_value": "Synthetic value 3-19"
+        },
+        {
+          "column_id": "9007199254741012",
+          "raw_value": "Synthetic value 3-20"
+        },
+        {
+          "column_id": "9007199254741013",
+          "raw_value": "Synthetic value 3-21"
+        },
+        {
+          "column_id": "9007199254741014",
+          "raw_value": "Synthetic value 3-22"
+        },
+        {
+          "column_id": "9007199254741015",
+          "raw_value": "Synthetic value 3-23"
+        },
+        {
+          "column_id": "9007199254741016",
+          "raw_value": "Synthetic value 3-24"
+        },
+        {
+          "column_id": "9007199254741017",
+          "raw_value": "Synthetic value 3-25"
+        },
+        {
+          "column_id": "9007199254741018",
+          "raw_value": "Synthetic value 3-26"
+        },
+        {
+          "column_id": "9007199254741019",
+          "raw_value": "Synthetic value 3-27"
+        },
+        {
+          "column_id": "9007199254741020",
+          "raw_value": "Synthetic value 3-28"
+        },
+        {
+          "column_id": "9007199254741021",
+          "raw_value": "Synthetic value 3-29"
+        },
+        {
+          "column_id": "9007199254741022",
+          "raw_value": "Synthetic value 3-30"
+        },
+        {
+          "column_id": "9007199254741023",
+          "raw_value": "Synthetic value 3-31"
+        },
+        {
+          "column_id": "9007199254741024",
+          "raw_value": "Synthetic value 3-32"
+        },
+        {
+          "column_id": "9007199254741025",
+          "raw_value": "Synthetic value 3-33"
+        },
+        {
+          "column_id": "9007199254741026",
+          "raw_value": "Synthetic value 3-34"
+        },
+        {
+          "column_id": "9007199254741027",
+          "raw_value": "Synthetic value 3-35"
+        },
+        {
+          "column_id": "9007199254741028",
+          "raw_value": "Synthetic value 3-36"
+        }
+      ],
+      "attachments": [
+        {
+          "id": "9007199254750020",
+          "name": "synthetic_SYN-003_1.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741995"
+        }
+      ]
+    },
+    {
+      "row_id": "9007199254741996",
+      "row_number": 4,
+      "candidate_code": "SYN-004",
+      "is_placeholder": false,
+      "cells": [
+        {
+          "column_id": "9007199254740993",
+          "raw_value": "SYN-004"
+        },
+        {
+          "column_id": "9007199254740994",
+          "raw_value": "Synthetic value 4-2"
+        },
+        {
+          "column_id": "9007199254740995",
+          "raw_value": "Synthetic value 4-3"
+        },
+        {
+          "column_id": "9007199254740996",
+          "raw_value": "Synthetic value 4-4"
+        },
+        {
+          "column_id": "9007199254740997",
+          "raw_value": "Synthetic value 4-5"
+        },
+        {
+          "column_id": "9007199254740998",
+          "raw_value": "Synthetic value 4-6"
+        },
+        {
+          "column_id": "9007199254740999",
+          "raw_value": "Synthetic value 4-7"
+        },
+        {
+          "column_id": "9007199254741000",
+          "raw_value": "Synthetic value 4-8"
+        },
+        {
+          "column_id": "9007199254741001",
+          "raw_value": "Synthetic value 4-9"
+        },
+        {
+          "column_id": "9007199254741002",
+          "raw_value": "Synthetic value 4-10"
+        },
+        {
+          "column_id": "9007199254741003",
+          "raw_value": "Synthetic value 4-11"
+        },
+        {
+          "column_id": "9007199254741004",
+          "raw_value": "Synthetic value 4-12"
+        },
+        {
+          "column_id": "9007199254741005",
+          "raw_value": "Synthetic value 4-13"
+        },
+        {
+          "column_id": "9007199254741006",
+          "raw_value": "Synthetic value 4-14"
+        },
+        {
+          "column_id": "9007199254741007",
+          "raw_value": "Synthetic value 4-15"
+        },
+        {
+          "column_id": "9007199254741008",
+          "raw_value": "Synthetic value 4-16"
+        },
+        {
+          "column_id": "9007199254741009",
+          "raw_value": "0012345604",
+          "display_value": "0012345604"
+        },
+        {
+          "column_id": "9007199254741010",
+          "raw_value": "Synthetic value 4-18"
+        },
+        {
+          "column_id": "9007199254741011",
+          "raw_value": "Synthetic value 4-19"
+        },
+        {
+          "column_id": "9007199254741012",
+          "raw_value": "Synthetic value 4-20"
+        },
+        {
+          "column_id": "9007199254741013",
+          "raw_value": "Synthetic value 4-21"
+        },
+        {
+          "column_id": "9007199254741014",
+          "raw_value": "Synthetic value 4-22"
+        },
+        {
+          "column_id": "9007199254741015",
+          "raw_value": "Synthetic value 4-23"
+        },
+        {
+          "column_id": "9007199254741016",
+          "raw_value": "Synthetic value 4-24"
+        },
+        {
+          "column_id": "9007199254741017",
+          "raw_value": "Synthetic value 4-25"
+        },
+        {
+          "column_id": "9007199254741018",
+          "raw_value": "Synthetic value 4-26"
+        },
+        {
+          "column_id": "9007199254741019",
+          "raw_value": "Synthetic value 4-27"
+        },
+        {
+          "column_id": "9007199254741020",
+          "raw_value": "Synthetic value 4-28"
+        },
+        {
+          "column_id": "9007199254741021",
+          "raw_value": "Synthetic value 4-29"
+        },
+        {
+          "column_id": "9007199254741022",
+          "raw_value": "Synthetic value 4-30"
+        },
+        {
+          "column_id": "9007199254741023",
+          "raw_value": "Synthetic value 4-31"
+        },
+        {
+          "column_id": "9007199254741024",
+          "raw_value": "Synthetic value 4-32"
+        },
+        {
+          "column_id": "9007199254741025",
+          "raw_value": "Synthetic value 4-33"
+        },
+        {
+          "column_id": "9007199254741026",
+          "raw_value": "Synthetic value 4-34"
+        },
+        {
+          "column_id": "9007199254741027",
+          "raw_value": "Synthetic value 4-35"
+        },
+        {
+          "column_id": "9007199254741028",
+          "raw_value": "Synthetic value 4-36"
+        }
+      ],
+      "attachments": [
+        {
+          "id": "9007199254750030",
+          "name": "synthetic_SYN-004_1.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741996"
+        },
+        {
+          "id": "9007199254750031",
+          "name": "synthetic_SYN-004_2.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741996"
+        },
+        {
+          "id": "9007199254750032",
+          "name": "synthetic_SYN-004_3.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741996"
+        },
+        {
+          "id": "9007199254750033",
+          "name": "synthetic_SYN-004_4.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741996"
+        },
+        {
+          "id": "9007199254750034",
+          "name": "synthetic_SYN-004_5.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741996"
+        },
+        {
+          "id": "9007199254750035",
+          "name": "synthetic_SYN-004_6.pdf",
+          "type": "FILE",
+          "parent_type": "ROW",
+          "parent_id": "9007199254741996"
+        }
+      ]
+    },
+    {
+      "row_id": "9007199254760000",
+      "row_number": 5,
+      "candidate_code": null,
+      "is_placeholder": true,
+      "cells": [],
+      "attachments": []
+    },
+    {
+      "row_id": "9007199254760001",
+      "row_number": 6,
+      "candidate_code": null,
+      "is_placeholder": true,
+      "cells": [],
+      "attachments": []
+    },
+    {
+      "row_id": "9007199254760002",
+      "row_number": 7,
+      "candidate_code": null,
+      "is_placeholder": true,
+      "cells": [],
+      "attachments": []
+    },
+    {
+      "row_id": "9007199254760003",
+      "row_number": 8,
+      "candidate_code": null,
+      "is_placeholder": true,
+      "cells": [],
+      "attachments": []
+    },
+    {
+      "row_id": "9007199254760004",
+      "row_number": 9,
+      "candidate_code": null,
+      "is_placeholder": true,
+      "cells": [],
+      "attachments": []
+    }
+  ],
+  "edge_cases": {
+    "duplicate_identities": [
+      "SYN-002",
+      "SYN-002"
+    ],
+    "duplicate_names": [
+      "Nguyễn Mẫu",
+      "Nguyễn Mẫu"
+    ],
+    "duplicate_filenames": [
+      "certificate.pdf",
+      "certificate.pdf"
+    ],
+    "discussion_attachment": {
+      "type": "DISCUSSION_FILE"
+    },
+    "external_attachment": {
+      "type": "LINK"
+    },
+    "sheet_attachment": {
+      "type": "SHEET_FILE"
+    },
+    "traversal_names": [
+      "../cv.pdf",
+      "..\\certificate.pdf",
+      "CON.zip"
+    ],
+    "long_id": "900719925474099312345678901234567890",
+    "leading_zero_values": [
+      "0012345678",
+      "000042"
+    ]
+  }
+}

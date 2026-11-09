@@ -1,24 +1,27 @@
-# secrets and local configuration
 .env
 .env.*
-!.env.example
+!env.example
 *.pem
 *.key
-# local databases, downloads and exports (candidate data must never be committed)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
 *.db
 *.sqlite
 *.sqlite3
 data/
 fixtures/private/
+downloads/
 uploads/
 exports/
 export_*/
+private_fixtures/
+backend/tests/fixtures/private/
 *.xlsx
+*.xls
 *.zip
-# tooling
-__pycache__/
-*.pyc
-.venv/
 node_modules/
 dist/
 .vite/
