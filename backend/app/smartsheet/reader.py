@@ -8,7 +8,7 @@ from app.contracts import (AttachmentListing, ConnectorError, DownloadTicket, Im
     ListingStatus, ResultStatus, SnapshotCounts, SnapshotCoverage, SourceRow)
 from .client import ReadOnlyClient
 from .errors import failure, info
-from .mapping import attachment, cell, column
+from .mapping import attachment, cell, checked, column
 
 
 class SmartsheetReader:
@@ -49,21 +49,27 @@ class SmartsheetReader:
     def fetch_snapshot(self, sheet_id: str) -> ImportSnapshot:
         path = f"/sheets/{sheet_id}"
         first = self.client.get(path, params={"page": 1, "pageSize": self.page_size})
-        columns = [column(x) for x in first.get("columns", [])]
+        columns_raw = first.get("columns")
+        if not isinstance(columns_raw, list):
+            raise failure("invalid_response")
+        columns = [checked(column, x) for x in columns_raw]
         code_id = next((x.column_id for x in columns if x.title == self.title), None)
         rows_raw, rows_expected, issues = self._pages(path, "rows")
         rows, complete_lists, row_attachment_count = [], 0, 0
         for raw in rows_raw:
-            cells = [cell(x) for x in raw.get("cells", [])]
+            if not isinstance(raw, dict) or not isinstance(raw.get("cells"), list) or "id" not in raw:
+                raise failure("invalid_response")
+            cells = [checked(cell, x) for x in raw["cells"]]
             code_cell = next((x for x in cells if x.column_id == code_id), None)
-            candidate_code = None if code_cell is None or code_cell.raw_value in (None, "") else str(code_cell.raw_value)
-            placeholder = candidate_code is None
+            blank = lambda value: value is None or isinstance(value, str) and not value.strip()
+            candidate_code = None if code_cell is None or blank(code_cell.raw_value) else str(code_cell.raw_value)
+            placeholder = all(blank(value) for value in cells for value in (value.raw_value, value.display_value))
             if placeholder:
                 listing = AttachmentListing(status=ListingStatus.not_requested)
             else:
                 try:
                     values, _, page_issues = self._pages(f"{path}/rows/{str(raw['id'])}/attachments", "data")
-                    mapped = [attachment(x, str(raw["id"])) for x in values]
+                    mapped = [checked(attachment, x, str(raw["id"])) for x in values]
                     listing = AttachmentListing(status=ListingStatus.complete, attachments=mapped, expected_count=len(mapped))
                     row_attachment_count += len(mapped)
                     complete_lists += 1
@@ -75,7 +81,8 @@ class SmartsheetReader:
                 attachment_listing=listing))
         sheet_values, _, sheet_issues = self._pages(f"{path}/attachments", "data")
         issues.extend(sheet_issues)
-        sheet_attachments = [attachment(x, sheet_id) for x in sheet_values if str(x.get("parentType", "")) == "SHEET"]
+        mapped_sheet = [checked(attachment, x, sheet_id) for x in sheet_values]
+        sheet_attachments = [value for value in mapped_sheet if value.parent_type == "SHEET"]
         final = self.client.get(path, params={"page": 1, "pageSize": self.page_size})
         candidates = sum(not row.is_placeholder for row in rows)
         coverage = SnapshotCoverage(rows_expected=rows_expected, rows_retrieved=len(rows),

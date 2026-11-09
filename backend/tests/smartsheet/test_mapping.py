@@ -9,3 +9,18 @@ def test_baseline_snapshot_contract():
     assert all(isinstance(x.row_id,str) for x in snap.rows)
     phone=next(x for x in snap.rows[0].cells if x.raw_value=="0012345601")
     assert phone.raw_value.startswith("00")
+
+
+def test_populated_row_without_candidate_code_is_not_placeholder():
+    def mutate(path, page, body):
+        if path.count("/") == 2:
+            row = body["rows"][0]
+            row["cells"][0]["value"] = None
+            row["cells"][1]["value"] = "populated"
+        return body
+    reader, requests = api(mutate=mutate)
+    snapshot = reader.fetch_snapshot(FIXTURE["sheet_id"])
+    row = snapshot.rows[0]
+    assert row.candidate_code is None and not row.is_placeholder
+    assert row.attachment_listing.status.value == "complete"
+    assert any(f"/rows/{row.row_id}/attachments" in request.url.path for request in requests)

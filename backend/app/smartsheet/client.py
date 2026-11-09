@@ -63,10 +63,10 @@ class ReadOnlyClient:
 
     def get(self, path: str, *, params: dict[str, object] | None = None) -> dict:
         if not path.startswith("/") or not self._allowed(path):
-            raise failure("path_blocked")
+            raise failure("write_blocked")
         url = self.base_url + path
         if urlsplit(url).hostname != self._host:
-            raise failure("path_blocked")
+            raise failure("write_blocked")
         started, waited = self._clock(), 0.0
         last_status = None
         for attempt in range(1, self._retry.max_attempts + 1):
@@ -76,7 +76,9 @@ class ReadOnlyClient:
             except ConnectorError:
                 raise
             except httpx.TimeoutException:
-                response = None
+                response, transport_code = None, "timeout"
+            except httpx.NetworkError:
+                response, transport_code = None, "network"
             if response is not None and response.status_code < 400:
                 try:
                     body = response.json()
@@ -93,7 +95,8 @@ class ReadOnlyClient:
             retryable = response is None or status == 429 or (status is not None and status >= 500)
             if not retryable:
                 raise failure("invalid_response", status=status)
-            code = "rate_limited" if status == 429 else "service_unavailable"
+            code = ("rate_limited" if status == 429 else
+                    "server_error" if response is not None else transport_code)
             if attempt == self._retry.max_attempts:
                 raise failure(code, status=status, retryable=True)
             if status == 429:
@@ -106,4 +109,4 @@ class ReadOnlyClient:
                 raise failure(code, status=last_status, retryable=True)
             self._sleep(delay)
             waited += delay
-        raise failure("service_unavailable", status=last_status, retryable=True)
+        raise failure("server_error", status=last_status, retryable=True)

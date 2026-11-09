@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 
-from app.contracts import SourceAttachment, SourceCell, SourceColumn
+from pydantic import ValidationError
+
+from app.contracts import ConnectorError, SourceAttachment, SourceCell, SourceColumn
+from .errors import failure
+
+
+def checked(mapper, raw: object, *args):
+    """Normalize malformed nested API objects to the connector taxonomy."""
+    if not isinstance(raw, dict):
+        raise failure("invalid_response")
+    try:
+        return mapper(raw, *args)
+    except ConnectorError:
+        raise
+    except (KeyError, TypeError, ValueError, ValidationError):
+        raise failure("invalid_response") from None
 
 
 def column(raw: dict) -> SourceColumn:
