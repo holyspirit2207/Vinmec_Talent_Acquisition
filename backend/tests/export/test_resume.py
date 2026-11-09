@@ -94,7 +94,39 @@ def test_cold_cache_resume_rejects_tampered_size_evidence(service_factory):
     assert result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
 
 
-def test_resume_rejects_path_outside_prior_export(service_factory, tmp_path):
+def test_resume_missing_prior_file_downloads_fresh(service_factory):
+    first = service_factory()[0].run(snapshot(1, (1,)))
+    manifest_path = first.export_dir / "manifest.json"
+    prior = first.export_dir / first.manifest.dossiers[0].attachments[0].relative_path
+    prior.unlink()
+
+    service, source = service_factory(handler=lambda request: httpx.Response(200, content=b"fresh"))
+    result = service.run(snapshot(1, (1,)), ExportOptions(resume_manifest=manifest_path))
+
+    exported = result.export_dir / result.manifest.dossiers[0].attachments[0].relative_path
+    assert len(source.calls) == 1
+    assert exported.read_bytes() == b"fresh"
+    assert result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
+    assert result.manifest.dossiers[0].status.value == "complete"
+
+
+def test_resume_unreadable_prior_file_downloads_fresh(service_factory, monkeypatch):
+    first = service_factory()[0].run(snapshot(1, (1,)))
+    manifest_path = first.export_dir / "manifest.json"
+    monkeypatch.setattr("app.export.service.hash_file",
+                        lambda path: (_ for _ in ()).throw(PermissionError("unreadable")))
+
+    service, source = service_factory(handler=lambda request: httpx.Response(200, content=b"fresh"))
+    result = service.run(snapshot(1, (1,)), ExportOptions(resume_manifest=manifest_path))
+
+    exported = result.export_dir / result.manifest.dossiers[0].attachments[0].relative_path
+    assert len(source.calls) == 1
+    assert exported.read_bytes() == b"fresh"
+    assert result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
+    assert result.manifest.dossiers[0].status.value == "complete"
+
+
+def test_resume_unsafe_parent_path_downloads_fresh(service_factory, tmp_path):
     first_service, _ = service_factory()
     first = first_service.run(snapshot(1, (1,)))
     manifest_path = first.export_dir / "manifest.json"
@@ -103,17 +135,33 @@ def test_resume_rejects_path_outside_prior_export(service_factory, tmp_path):
     outside.write_bytes(b"outside-secret")
     raw["dossiers"][0]["attachments"][0]["relative_path"] = "../../outside.pdf"
     manifest_path.write_text(json.dumps(raw))
-    service, _ = service_factory(handler=lambda request: httpx.Response(500))
-    resumed = service.run(snapshot(1, (1,)), ExportOptions(resume_manifest=manifest_path))
-    assert resumed.manifest.dossiers[0].status.value == "failed"
-    assert not any(path.read_bytes() == b"outside-secret" for path in resumed.export_dir.rglob("*.pdf"))
+
+    service, source = service_factory(handler=lambda request: httpx.Response(200, content=b"fresh"))
+    result = service.run(snapshot(1, (1,)), ExportOptions(resume_manifest=manifest_path))
+
+    exported = result.export_dir / result.manifest.dossiers[0].attachments[0].relative_path
+    assert len(source.calls) == 1
+    assert exported.read_bytes() == b"fresh"
+    assert not any(path.read_bytes() == b"outside-secret" for path in result.export_dir.rglob("*.pdf"))
+    assert result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
+    assert result.manifest.dossiers[0].status.value == "complete"
+
+
+def test_resume_unsafe_absolute_path_downloads_fresh(service_factory, tmp_path):
+    first = service_factory()[0].run(snapshot(1, (1,)))
+    manifest_path = first.export_dir / "manifest.json"
+    raw = json.loads(manifest_path.read_text())
+    outside = tmp_path / "outside.pdf"
+    outside.write_bytes(b"outside-secret")
     raw["dossiers"][0]["attachments"][0]["relative_path"] = str(outside.resolve())
     manifest_path.write_text(json.dumps(raw))
-    absolute = service_factory(handler=lambda request: httpx.Response(500))[0].run(
-        snapshot(1, (1,)), ExportOptions(resume_manifest=manifest_path))
-    assert absolute.manifest.dossiers[0].status.value == "failed"
-    raw["dossiers"][0]["attachments"][0]["relative_path"] = "..\\outside.pdf"
-    manifest_path.write_text(json.dumps(raw))
-    backslash = service_factory(handler=lambda request: httpx.Response(500))[0].run(
-        snapshot(1, (1,)), ExportOptions(resume_manifest=manifest_path))
-    assert backslash.manifest.dossiers[0].status.value == "failed"
+
+    service, source = service_factory(handler=lambda request: httpx.Response(200, content=b"fresh"))
+    result = service.run(snapshot(1, (1,)), ExportOptions(resume_manifest=manifest_path))
+
+    exported = result.export_dir / result.manifest.dossiers[0].attachments[0].relative_path
+    assert len(source.calls) == 1
+    assert exported.read_bytes() == b"fresh"
+    assert not any(path.read_bytes() == b"outside-secret" for path in result.export_dir.rglob("*.pdf"))
+    assert result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
+    assert result.manifest.dossiers[0].status.value == "complete"

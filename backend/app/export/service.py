@@ -190,16 +190,24 @@ class ExportService:
                         disposition = AttachmentDisposition.cached
                     elif (prior and prior.sha256 and options.resume_manifest and identity_matches and
                           expected_size_matches):
-                        old_root = options.resume_manifest.parent.resolve()
-                        prior_path = str(prior.relative_path)
-                        parsed_prior = PurePosixPath(prior_path)
-                        if "\\" in prior_path or parsed_prior.is_absolute() or ".." in parsed_prior.parts:
-                            raise ValueError("unsafe resume path")
-                        old_file = contained(old_root, *parsed_prior.parts)
-                        size, digest = hash_file(old_file)
-                        if (digest == prior.sha256 and size == prior.size_bytes and
-                                (item.size_bytes is None or size == item.size_bytes)):
-                            self._copy(old_file, destination)
+                        try:
+                            old_root = options.resume_manifest.parent.resolve()
+                            prior_path = str(prior.relative_path)
+                            parsed_prior = PurePosixPath(prior_path)
+                            if "\\" in prior_path or parsed_prior.is_absolute() or ".." in parsed_prior.parts:
+                                raise ValueError("unsafe resume path")
+                            old_file = contained(old_root, *parsed_prior.parts)
+                            size, digest = hash_file(old_file)
+                            reusable = (digest == prior.sha256 and size == prior.size_bytes and
+                                        (item.size_bytes is None or size == item.size_bytes))
+                        except (OSError, ValueError):
+                            reusable = False
+                        if reusable:
+                            try:
+                                self._copy(old_file, destination)
+                            except OSError:
+                                reusable = False
+                        if reusable:
                             cache.store(snapshot.sheet_id, row.row_id, item, destination, size, digest)
                             disposition = AttachmentDisposition.cached
                         else:
