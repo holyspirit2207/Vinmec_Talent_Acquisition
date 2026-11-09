@@ -26,7 +26,9 @@ class Job:
 
 
 class JobError(Exception):
-    def __init__(self, code: str): self.code = code
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
 
 
 class JobManager:
@@ -48,15 +50,18 @@ class JobManager:
             if len(self.jobs) >= 20 and finished: self.jobs.pop(finished[0].job_id)
             job = Job(uuid4().hex, source, source == "local")
             self.jobs[job.job_id] = job
-            threading.Thread(target=self._run, args=(job,), daemon=True).start()
+            threading.Thread(target=self._run, args=(job, None), daemon=True).start()
             return job
 
     def retry(self, job: Job) -> Job:
         with self.lock:
+            if self.jobs.get(job.job_id) is not job: raise JobError("job_not_found")
             if self._running(): raise JobError("job_running")
             if job.state not in {"partial", "failed"}: raise JobError("nothing_to_retry")
+            resume_manifest = job.result.export_dir / "manifest.json" if job.result else None
             job.state, job.attempt, job.error_code = "running", job.attempt + 1, None
-            threading.Thread(target=self._run, args=(job,), daemon=True).start()
+            job.result = None
+            threading.Thread(target=self._run, args=(job, resume_manifest), daemon=True).start()
             return job
 
     def get(self, job_id: str) -> Job:
@@ -64,19 +69,18 @@ class JobManager:
         if not job: raise JobError("job_not_found")
         return job
 
-    def _run(self, job: Job) -> None:
+    def _run(self, job: Job, resume_manifest: Path | None) -> None:
         try:
             root = self.settings.data_dir / "ui"
             if job.source == "demo":
                 source = DemoSource(root / "demo" / "attachments", job.job_id)
                 source.seed(job.attempt > 1)
                 snapshot = source.snapshot()
-                options = ExportOptions(requests_per_minute=120,
-                    resume_manifest=(job.result.export_dir / "manifest.json") if job.result else None)
+                options = ExportOptions(requests_per_minute=120, resume_manifest=resume_manifest)
             else:
                 source = local_source(self.settings)
                 snapshot = source.fetch_snapshot("")
-                options = ExportOptions(resume_manifest=(job.result.export_dir / "manifest.json") if job.result else None)
+                options = ExportOptions(resume_manifest=resume_manifest)
             kwargs = {"transport": source.transport}
             if self.sleep is not None: kwargs["sleep"] = self.sleep
             if self.clock is not None: kwargs["clock"] = self.clock

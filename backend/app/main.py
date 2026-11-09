@@ -1,11 +1,16 @@
 """FastAPI application entry point."""
 
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from .config import Settings, get_settings
 from .web.guard import LoopbackGuardMiddleware
 from .web.jobs import JobManager
 from .web.routes import router
+
+log = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -14,6 +19,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.job_manager = JobManager(app.state.settings)
     app.add_middleware(LoopbackGuardMiddleware)
     app.include_router(router)
+
+    @app.exception_handler(Exception)
+    async def internal_error(_request: Request, _exc: Exception):
+        log.error("UI request failed error_code=internal_error")
+        return JSONResponse({"error": {"code": "internal_error"}}, status_code=500)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

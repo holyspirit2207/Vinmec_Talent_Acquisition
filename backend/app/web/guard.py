@@ -1,6 +1,7 @@
 """Network boundary checks for the unauthenticated local UI."""
 
 from urllib.parse import urlsplit
+import re
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -16,11 +17,11 @@ class LoopbackGuardMiddleware(BaseHTTPMiddleware):
         if not (request.url.path == "/ui" or request.url.path.startswith(("/ui/", "/api/ui"))):
             return await call_next(request)
         peer = request.client.host if request.client else ""
-        if peer not in {"127.0.0.1", "::1", "testclient"}:
+        if peer not in {"127.0.0.1", "::1"}:
             return _error("forbidden_client")
         host = request.headers.get("host", "")
-        hostname = host.rsplit(":", 1)[0].strip("[]").lower()
-        if hostname not in {"127.0.0.1", "localhost", "testserver", "::1"}:
+        match = re.fullmatch(r"(127\.0\.0\.1|localhost):([0-9]+)", host.lower())
+        if match is None or not 1 <= int(match.group(2)) <= 65535:
             return _error("forbidden_host")
         origin = request.headers.get("origin")
         if origin:
