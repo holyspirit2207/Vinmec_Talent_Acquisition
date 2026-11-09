@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Xuất hồ sơ ứng viên — Demo</title>
+  <link rel="stylesheet" href="/ui/app.css">
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Bỏ qua đến nội dung chính</a>
+  <div class="no-auth" role="note"><strong>Không có xác thực.</strong> Chỉ sử dụng trên máy này (loopback 127.0.0.1). Không chia sẻ dịch vụ lên mạng.</div>
+  <div id="real-data-banner" class="real-data" role="alert" hidden>Đang xử lý dữ liệu thật. Không chia sẻ màn hình hoặc kết quả tải xuống.</div>
+  <main id="main">
+    <header>
+      <p class="eyebrow">Công cụ nội bộ · dữ liệu demo tổng hợp</p>
+      <h1>Xuất hồ sơ ứng viên</h1>
+      <p>Chọn nguồn, chạy tác vụ và tải gói ZIP khi hoàn tất.</p>
+    </header>
+
+    <section class="card controls" aria-labelledby="source-heading">
+      <fieldset>
+        <legend id="source-heading">Nguồn dữ liệu</legend>
+        <label><input type="radio" name="source" value="demo" checked> Demo tổng hợp</label>
+        <label><input id="local-source" type="radio" name="source" value="local" disabled> Dữ liệu cục bộ thật</label>
+      </fieldset>
+      <button id="run" type="button">Chạy demo</button>
+    </section>
+
+    <section class="card" aria-labelledby="progress-heading">
+      <div class="section-heading">
+        <h2 id="progress-heading">Tiến độ</h2>
+        <span id="state-badge" class="badge">Sẵn sàng</span>
+      </div>
+      <p id="status" aria-live="polite">Chưa có tác vụ nào. Chọn nguồn và nhấn “Chạy demo”.</p>
+      <dl class="counts">
+        <div><dt>Ứng viên</dt><dd id="count-candidates">0</dd></div>
+        <div><dt>Hoàn tất</dt><dd id="count-complete">0</dd></div>
+        <div><dt>Một phần</dt><dd id="count-partial">0</dd></div>
+        <div><dt>Thất bại</dt><dd id="count-failed">0</dd></div>
+      </dl>
+      <div class="actions">
+        <button id="retry" class="secondary" type="button" hidden>Thử lại mục lỗi</button>
+        <a id="download" class="button-link" href="#" hidden>Tải gói ZIP</a>
+      </div>
+    </section>
+
+    <section class="card table-card" aria-labelledby="results-heading">
+      <h2 id="results-heading">Kết quả</h2>
+      <div class="table-scroll">
+        <table>
+          <caption>Trạng thái xuất theo mã ứng viên</caption>
+          <thead><tr><th scope="col">Mã ứng viên</th><th scope="col">Tệp đính kèm</th><th scope="col">Trạng thái</th></tr></thead>
+          <tbody id="candidates"><tr id="empty-row"><td colspan="3">Chưa có kết quả.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
