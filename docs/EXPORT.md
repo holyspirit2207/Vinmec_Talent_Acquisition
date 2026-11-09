@@ -7,7 +7,8 @@ The byte client sends no Authorization header, retries bounded timeout/5xx respo
 
 ## Layout
 
-Each batch creates `export_<UTC timestamp>/` containing `candidates.xlsx`, `manifest.json`, and
+Each batch creates `export_<UTC timestamp>_<unique suffix>/` containing `candidates.xlsx`,
+`manifest.json`, internal resume identity evidence in `manifest.resume.json`, and
 `candidates/<candidate-code-or-NO-CODE>__<rowId>/`. Candidate folders contain `dossier.json` and
 files named `<attachmentId>__<sanitized original name>`. Placeholder rows have no folder. SHEET
 attachments remain in `manifest.sheet_attachments`; external links are recorded but not downloaded.
@@ -37,10 +38,12 @@ to the manifest; errors retain precise codes.
 
 Rows can be selected by row ID, inclusive date range, or year/quarter using an existing snapshot
 column. Unselected rows request no ticket and download no bytes. An injectable request pacer and
-clock make rate tests deterministic. A run can resume from a saved manifest plus verified cache,
-and the result reports complete, partial, and failed candidate totals. Before any export write or
-download, the configured space estimate is compared with free space; refusal uses a clear
-Vietnamese message.
+clock make rate tests deterministic. A run can resume from a saved manifest and its adjacent
+`manifest.resume.json` identity evidence only when attachment version and expected size still
+match and the previous file's SHA256 verifies; otherwise it downloads fresh bytes. Verified cache
+hits follow the same identity and hash rules. The result reports complete, partial, and failed
+candidate totals. Before any export write or download, the configured space estimate is compared
+with free space; refusal uses a clear Vietnamese message.
 
 ## Workbook implementation note
 

@@ -53,6 +53,9 @@ class FileDownloader:
         self.pacer = pacer or RequestPacer(clock=clock, sleep=sleep)
         self.client = httpx.Client(transport=transport, timeout=30.0, follow_redirects=True)
 
+    def close(self) -> None:
+        self.client.close()
+
     def download(self, sheet_id: str, item: SourceAttachment, destination: Path) -> tuple[int, str]:
         destination.parent.mkdir(parents=True, exist_ok=True)
         part = destination.with_name(destination.name + ".part")

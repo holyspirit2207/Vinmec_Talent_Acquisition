@@ -1,6 +1,8 @@
 import httpx
+from datetime import datetime, timezone
+from app.export.service import ExportService
 from app.contracts import AttachmentListing, ResultStatus
-from tests.export.fakes import attachment, snapshot
+from tests.export.fakes import TicketSource, attachment, snapshot
 
 
 def test_complete_partial_failed_and_external_rules(service_factory):
@@ -35,3 +37,18 @@ def test_external_coverage_and_package_failure_semantics(service_factory, monkey
     failed = service_factory()[0].run(snap)
     assert failed.manifest.status == ResultStatus.failed
     assert failed.zip_path is None
+
+
+def test_file_client_closes_when_package_fails(tmp_path, monkeypatch):
+    class TrackingTransport(httpx.MockTransport):
+        closed = False
+        def close(self):
+            self.closed = True
+            super().close()
+    transport = TrackingTransport(lambda request: httpx.Response(200, content=b"ok"))
+    service = ExportService(TicketSource(), data_dir=tmp_path / "data", output_dir=tmp_path / "out",
+        transport=transport, now=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr("app.export.service.package_directory",
+                        lambda export_dir, zip_path: (_ for _ in ()).throw(OSError("unwritable")))
+    assert service.run(snapshot(1, (1,))).manifest.status == ResultStatus.failed
+    assert transport.closed

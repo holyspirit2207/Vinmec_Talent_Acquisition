@@ -16,7 +16,7 @@ from app.contracts import (AttachmentDisposition, AttachmentSource, CandidateDos
     ExportCounts, ExportedAttachment, ExportManifest, ImportSnapshot, ListingStatus, ResultStatus,
     SourceAttachment, SourceRow)
 from .downloader import DownloadFailure, DownloadPolicy, FileDownloader, RequestPacer
-from .manifest import read_manifest, write_manifest
+from .manifest import read_manifest, read_resume_evidence, write_manifest, write_resume_evidence
 from .packager import package_directory
 from .sanitize import attachment_name, candidate_folder, contained
 from .storage import AttachmentCache, hash_file
@@ -112,6 +112,15 @@ class ExportService:
         shutil.copyfile(source, part); part.replace(destination)
 
     def run(self, snapshot: ImportSnapshot, options: ExportOptions = ExportOptions()) -> ExportResult:
+        self._active_downloader = None
+        try:
+            return self._run(snapshot, options)
+        finally:
+            if self._active_downloader is not None:
+                self._active_downloader.close()
+                self._active_downloader = None
+
+    def _run(self, snapshot: ImportSnapshot, options: ExportOptions) -> ExportResult:
         parent = self.output_dir.resolve()
         probe = parent
         while not probe.exists() and probe != probe.parent:
@@ -130,7 +139,9 @@ class ExportService:
         pacer = RequestPacer(options.requests_per_minute, clock=self.clock, sleep=self.sleep)
         downloader = FileDownloader(self.source, transport=self.transport, policy=self.download_policy,
                                     sleep=self.sleep, clock=self.clock, pacer=pacer)
+        self._active_downloader = downloader
         previous = read_manifest(options.resume_manifest) if options.resume_manifest else None
+        resume_evidence = read_resume_evidence(options.resume_manifest) if options.resume_manifest else {}
         previous_complete = {d.row_id: d for d in previous.dossiers if d.status == ResultStatus.complete} if previous else {}
         dossiers: list[CandidateDossier] = []
         manifest_errors = list(snapshot.errors)
@@ -165,12 +176,15 @@ class ExportService:
                 destination = contained(export_dir, *relative.split("/"))
                 hit = cache.lookup(snapshot.sheet_id, row.row_id, item)
                 prior = old_by_id.get(item.attachment_id)
+                row_evidence = resume_evidence.get(row.row_id, {})
+                prior_identity = row_evidence.get(item.attachment_id) if isinstance(row_evidence, dict) else None
+                identity_matches = prior_identity == {"version": item.version, "size_bytes": item.size_bytes}
                 try:
                     if hit:
                         cached, size, digest = hit
                         self._copy(cached, destination)
                         disposition = AttachmentDisposition.cached
-                    elif prior and prior.sha256 and options.resume_manifest:
+                    elif prior and prior.sha256 and options.resume_manifest and identity_matches:
                         old_root = options.resume_manifest.parent.resolve()
                         prior_path = str(prior.relative_path)
                         parsed_prior = PurePosixPath(prior_path)
@@ -236,7 +250,12 @@ class ExportService:
         manifest = ExportManifest(export_id=export_id, sheet_id=snapshot.sheet_id, created_at=created,
             status=status, dossiers=dossiers, errors=manifest_errors, sheet_name=snapshot.sheet_name,
             source_version=snapshot.source_version, sheet_attachments=sheet_attachments, counts=counts)
-        write_manifest(export_dir / "manifest.json", manifest)
+        manifest_path = export_dir / "manifest.json"
+        write_manifest(manifest_path, manifest)
+        evidence = {row.row_id: {item.attachment_id: {"version": item.version, "size_bytes": item.size_bytes}
+                    for item in row.attachment_listing.attachments if item.attachment_type == "FILE"}
+                    for row in selected}
+        write_resume_evidence(manifest_path, evidence)
         try:
             write_workbook(export_dir / "candidates.xlsx", snapshot, manifest)
             if zip_path is not None: package_directory(export_dir, zip_path)
