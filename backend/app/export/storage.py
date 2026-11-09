@@ -34,7 +34,10 @@ class AttachmentCache:
         sidecar = folder / "metadata.json"
         try:
             meta = json.loads(sidecar.read_text(encoding="utf-8"))
-            file = folder / str(meta["filename"])
+            filename = str(meta["filename"])
+            if Path(filename).name != filename or "\\" in filename:
+                raise ValueError("unsafe cache filename")
+            file = contained(folder, filename)
             size, digest = hash_file(file)
         except (OSError, ValueError, KeyError, json.JSONDecodeError):
             return None

@@ -66,42 +66,43 @@ class FileDownloader:
                 except ConnectorError as exc:
                     raise DownloadFailure(exc.error) from exc
                 if ticket.expires_at is not None and ticket.expires_at <= datetime.now(timezone.utc):
-                    response = None
-                    status = 410
+                    status, retry_after = 410, None
                 else:
                     try:
                         self.pacer.wait()
-                        # Explicit empty headers ensure source Authorization can never cross hosts.
-                        response = self.client.get(ticket.url.get_secret_value(), headers={})
-                        status = response.status_code
-                    except httpx.TimeoutException:
-                        response, status = None, None
+                        # Streaming prevents buffering a whole attachment; explicit empty headers
+                        # ensure source Authorization can never cross hosts.
+                        with self.client.stream("GET", ticket.url.get_secret_value(), headers={}) as response:
+                            status, retry_after = response.status_code, response.headers.get("Retry-After")
+                            if status < 400:
+                                digest, size = hashlib.sha256(), 0
+                                with part.open("wb") as stream:
+                                    for chunk in response.iter_bytes(1024 * 1024):
+                                        stream.write(chunk); size += len(chunk); digest.update(chunk)
+                                if item.size_bytes is not None and size != item.size_bytes:
+                                    raise DownloadFailure(_error("size_mismatch"))
+                                part.replace(destination)
+                                return size, digest.hexdigest()
+                    except (httpx.TimeoutException, httpx.NetworkError):
+                        part.unlink(missing_ok=True)
+                        status, retry_after = None, None
                 if status in {403, 410}:
                     if refreshes >= self.policy.max_ticket_refreshes:
                         raise DownloadFailure(_error("url_expired", status=status, retryable=True))
                     refreshes += 1
                     continue
-                if response is None or status >= 500:
+                if status is None or status >= 500:
                     attempt += 1
                     if attempt >= self.policy.max_attempts:
-                        raise DownloadFailure(_error("download_timeout" if response is None else "server_error",
+                        raise DownloadFailure(_error("download_timeout" if status is None else "server_error",
                                                      status=status, retryable=True))
                     delay = self.policy.base_delay * (2 ** (attempt - 1))
-                    if response is not None and response.headers.get("Retry-After"):
-                        try: delay = max(delay, float(response.headers["Retry-After"]))
+                    if retry_after:
+                        try: delay = max(delay, float(retry_after))
                         except ValueError: pass
                     self.sleep(delay)
                     continue
-                if status >= 400:
-                    raise DownloadFailure(_error("download_failed", status=status))
-                digest, size = hashlib.sha256(), 0
-                with part.open("wb") as stream:
-                    for chunk in response.iter_bytes(1024 * 1024):
-                        stream.write(chunk); size += len(chunk); digest.update(chunk)
-                if item.size_bytes is not None and size != item.size_bytes:
-                    raise DownloadFailure(_error("size_mismatch"))
-                part.replace(destination)
-                return size, digest.hexdigest()
+                raise DownloadFailure(_error("download_failed", status=status))
         except BaseException:
             part.unlink(missing_ok=True)
             raise

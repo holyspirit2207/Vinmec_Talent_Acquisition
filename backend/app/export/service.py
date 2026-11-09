@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
-from typing import Callable, Iterable
+from typing import Callable
+from uuid import uuid4
 
 import httpx
 
@@ -119,11 +120,11 @@ class ExportService:
             raise RuntimeError("Không đủ dung lượng trống để bắt đầu xuất hồ sơ")
         parent.mkdir(parents=True, exist_ok=True)
         created = self.now().astimezone(timezone.utc)
-        export_id = "export_" + created.strftime("%Y%m%dT%H%M%SZ")
+        export_id = "export_" + created.strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex[:12]
         export_dir = contained(parent, export_id)
         zip_path = None if options.folders_only else contained(parent, export_id + ".zip")
         selected = self._selected(snapshot, options)
-        export_dir.mkdir(parents=True, exist_ok=True)
+        export_dir.mkdir(parents=True, exist_ok=False)
         (export_dir / "candidates").mkdir(exist_ok=True)
         cache = AttachmentCache(self.data_dir)
         pacer = RequestPacer(options.requests_per_minute, clock=self.clock, sleep=self.sleep)
@@ -170,7 +171,12 @@ class ExportService:
                         self._copy(cached, destination)
                         disposition = AttachmentDisposition.cached
                     elif prior and prior.sha256 and options.resume_manifest:
-                        old_file = options.resume_manifest.parent / str(prior.relative_path)
+                        old_root = options.resume_manifest.parent.resolve()
+                        prior_path = str(prior.relative_path)
+                        parsed_prior = PurePosixPath(prior_path)
+                        if "\\" in prior_path or parsed_prior.is_absolute() or ".." in parsed_prior.parts:
+                            raise ValueError("unsafe resume path")
+                        old_file = contained(old_root, *parsed_prior.parts)
                         size, digest = hash_file(old_file)
                         if digest != prior.sha256: raise OSError("resume hash mismatch")
                         self._copy(old_file, destination)
@@ -191,14 +197,17 @@ class ExportService:
                         status=ResultStatus.failed, error=exc.error, row_id=row.row_id, parent_type=item.parent_type,
                         parent_id=item.parent_id, attachment_type=item.attachment_type,
                         attachment_status=AttachmentDisposition.failed))
-                except OSError:
+                except (OSError, ValueError):
                     error = _error("cache_invalid")
                     failed_files += 1; row_errors.append(error)
                     attachments.append(ExportedAttachment(attachment_id=item.attachment_id, original_name=item.name,
                         status=ResultStatus.failed, error=error, row_id=row.row_id, parent_type=item.parent_type,
                         parent_id=item.parent_id, attachment_type=item.attachment_type,
                         attachment_status=AttachmentDisposition.failed))
-            row_status = ResultStatus.partial if row_errors else ResultStatus.complete
+            direct = [value for value in attachments if value.attachment_type == "FILE"]
+            all_direct_failed = bool(direct) and all(value.status == ResultStatus.failed for value in direct)
+            row_status = (ResultStatus.failed if listing_failed or all_direct_failed else
+                          ResultStatus.partial if row_errors else ResultStatus.complete)
             dossier = CandidateDossier(sheet_id=snapshot.sheet_id, row_id=row.row_id,
                 candidate_code=row.candidate_code, source_row_number=row.row_number, status=row_status,
                 fields=row.cells, attachments=attachments, errors=row_errors, folder=folder_rel)
@@ -236,6 +245,7 @@ class ExportService:
             manifest = manifest.model_copy(update={"status": ResultStatus.failed,
                 "errors": [*manifest.errors, package_error]})
             write_manifest(export_dir / "manifest.json", manifest)
+            zip_path = None
         progress = ExportProgress(complete=sum(d.status == ResultStatus.complete for d in dossiers),
             partial=sum(d.status == ResultStatus.partial for d in dossiers),
             failed=sum(d.status == ResultStatus.failed for d in dossiers))

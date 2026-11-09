@@ -41,3 +41,12 @@ clock make rate tests deterministic. A run can resume from a saved manifest plus
 and the result reports complete, partial, and failed candidate totals. Before any export write or
 download, the configured space estimate is compared with free space; refusal uses a clear
 Vietnamese message.
+
+## Workbook implementation note
+
+The frozen T2 dependency set does not include `openpyxl`, and `backend/pyproject.toml` is immutable
+for this task. The workbook is therefore emitted as standards-based OOXML using only the standard
+library. It includes explicit content types, workbook/worksheet relationships, shared strings,
+text-typed cells, and external hyperlink relationships. Tests parse every XML part, resolve the
+shared-string round trip and all hyperlinks after fresh ZIP extraction. Replacing this minimal
+writer with `openpyxl` is deferred until a later task is allowed to change dependencies.
