@@ -30,5 +30,11 @@ def test_empty_token_is_none():
 
 def test_candidate_code_column_title_default_and_override():
     assert Settings.from_env({}).candidate_code_column_title == "Primary Column"
-    configured = Settings.from_env({"CANDIDATE_CODE_COLUMN_TITLE": "Candidate Code"})
+    configured = Settings.from_env({"CANDIDATE_CODE_COLUMN_TITLE": "  Candidate Code  "})
     assert configured.candidate_code_column_title == "Candidate Code"
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_candidate_code_column_title_uses_default(value):
+    settings = Settings.from_env({"CANDIDATE_CODE_COLUMN_TITLE": value})
+    assert settings.candidate_code_column_title == "Primary Column"

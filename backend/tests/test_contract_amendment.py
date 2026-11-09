@@ -123,8 +123,12 @@ def test_export_contract_additions_preserve_existing_status():
 def test_candidate_code_setting_default_env_and_example(repo_root: Path):
     assert Settings.from_env({}).candidate_code_column_title == "Primary Column"
     assert (
-        Settings.from_env({"CANDIDATE_CODE_COLUMN_TITLE": "Candidate ID"}).candidate_code_column_title
+        Settings.from_env(
+            {"CANDIDATE_CODE_COLUMN_TITLE": " Candidate ID "}
+        ).candidate_code_column_title
         == "Candidate ID"
     )
+    blank = Settings.from_env({"CANDIDATE_CODE_COLUMN_TITLE": " "})
+    assert blank.candidate_code_column_title == "Primary Column"
     example = (repo_root / "env.example").read_text()
     assert "CANDIDATE_CODE_COLUMN_TITLE=Primary Column" in example

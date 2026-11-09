@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Literal, Mapping
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
 def _dotenv(path: Path) -> dict[str, str]:
@@ -34,6 +34,12 @@ class Settings(BaseModel):
     smartsheet_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     data_dir: Path = Path("data")
     candidate_code_column_title: str = "Primary Column"
+
+    @field_validator("candidate_code_column_title", mode="before")
+    @classmethod
+    def normalize_candidate_code_column_title(cls, value: str) -> str:
+        normalized = value.strip()
+        return normalized or "Primary Column"
 
     @classmethod
     def from_env(
