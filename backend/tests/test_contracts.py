@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, datetime
 
 import pytest
@@ -7,6 +8,7 @@ from pydantic import ValidationError
 from app.contracts import (
     AttachmentListing,
     CandidateDossier,
+    ConnectorError,
     DownloadTicket,
     ErrorInfo,
     ExportManifest,
@@ -47,6 +49,44 @@ def test_download_ticket_url_is_redacted_everywhere():
     assert url not in str(ticket)
     assert url not in ticket.model_dump_json()
     assert ticket.model_dump(mode="json")["url"] == "**********"
+
+
+def test_error_details_are_redacted_from_serialization_exceptions_and_logs(caplog):
+    token = "synthetic-secret-token"
+    signed_url = "https://invalid.example/download?signature=synthetic"
+    error = ErrorInfo(code="download_failed", message=signed_url, context={token: token})
+    attachment = ExportedAttachment(
+        attachment_id="1",
+        original_name="synthetic.pdf",
+        status=ResultStatus.failed,
+        error=error,
+    )
+    manifest = ExportManifest(
+        export_id="3",
+        sheet_id="1",
+        created_at=datetime.now(UTC),
+        status=ResultStatus.failed,
+        dossiers=[],
+        errors=[error],
+    )
+
+    serialized = attachment.model_dump_json() + manifest.model_dump_json()
+    connector_error = ConnectorError(error)
+    with caplog.at_level(logging.ERROR):
+        logging.error("error=%s exception=%s exception_repr=%r", error, connector_error, connector_error)
+
+    exposed = serialized + str(error) + repr(error) + str(connector_error) + caplog.text
+    assert token not in exposed
+    assert signed_url not in exposed
+    assert error.message == signed_url
+    assert error.context == {token: token}
+
+
+@pytest.mark.parametrize(("field", "value"), [("code", ""), ("code", "   "), ("message", ""), ("message", "   ")])
+def test_error_info_requires_nonempty_precise_reasons(field, value):
+    values = {"code": "download_failed", "message": "Synthetic failure", field: value}
+    with pytest.raises(ValidationError):
+        ErrorInfo(**values)
 
 
 def test_noncomplete_export_results_require_precise_errors():

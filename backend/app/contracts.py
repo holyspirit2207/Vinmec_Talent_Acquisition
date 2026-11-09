@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_serializer, model_validator
 
 
 class FrozenModel(BaseModel):
@@ -24,17 +24,28 @@ class ListingStatus(str, Enum):
     failed = "failed"
 
 
+NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class ErrorInfo(FrozenModel):
-    code: str
-    message: str
+    code: NonEmptyString
+    message: NonEmptyString = Field(repr=False)
     retryable: bool = False
-    context: dict[str, str] = Field(default_factory=dict)
+    context: dict[str, str] = Field(default_factory=dict, repr=False)
+
+    @field_serializer("message", when_used="always")
+    def redact_message(self, _value: str) -> str:
+        return "**********"
+
+    @field_serializer("context", when_used="always")
+    def redact_context(self, value: dict[str, str]) -> dict[str, str]:
+        return {"redacted": "**********"} if value else {}
 
 
 class ConnectorError(Exception):
     def __init__(self, error: ErrorInfo):
         self.error = error
-        super().__init__(f"{error.code}: {error.message}")
+        super().__init__(f"{error.code}: **********")
 
 
 class SourceCell(FrozenModel):

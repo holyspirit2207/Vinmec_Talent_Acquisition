@@ -4,6 +4,7 @@
       "additionalProperties": false,
       "properties": {
         "code": {
+          "minLength": 1,
           "title": "Code",
           "type": "string"
         },
@@ -15,6 +16,7 @@
           "type": "object"
         },
         "message": {
+          "minLength": 1,
           "title": "Message",
           "type": "string"
         },
