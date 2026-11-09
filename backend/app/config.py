@@ -34,6 +34,9 @@ class Settings(BaseModel):
     smartsheet_api_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     data_dir: Path = Path("data")
     candidate_code_column_title: str = "Primary Column"
+    ui_real_data_enabled: bool = False
+    source_xlsx_path: Path | None = Field(default=None, exclude=True, repr=False)
+    attachments_dir: Path | None = Field(default=None, exclude=True, repr=False)
 
     @field_validator("candidate_code_column_title", mode="before")
     @classmethod
@@ -56,6 +59,9 @@ class Settings(BaseModel):
             candidate_code_column_title=source.get(
                 "CANDIDATE_CODE_COLUMN_TITLE", "Primary Column"
             ),
+            ui_real_data_enabled=source.get("UI_REAL_DATA_ENABLED", "0") == "1",
+            source_xlsx_path=source.get("SOURCE_XLSX_PATH") or None,
+            attachments_dir=source.get("ATTACHMENTS_DIR") or None,
         )
 
 
