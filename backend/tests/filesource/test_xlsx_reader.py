@@ -51,11 +51,13 @@ def test_rejects_missing_workbook(tmp_path: Path):
         read_xlsx(path)
 
 
-def test_rejects_external_entity(tmp_path: Path):
+def test_rejects_external_entity_in_supported_xml_encodings(tmp_path: Path):
     unsafe = '<!DOCTYPE x [<!ENTITY e SYSTEM "file:///synthetic">]><workbook/>'
-    path = make_xlsx(tmp_path / "synthetic.xlsx", [], overrides={"xl/workbook.xml": unsafe})
-    with pytest.raises(XlsxError, match="unsafe XML declaration"):
-        read_xlsx(path)
+    for encoding in ["utf-8", "utf-16"]:
+        path = make_xlsx(tmp_path / f"synthetic-{encoding}.xlsx", [],
+                         overrides={"xl/workbook.xml": unsafe.encode(encoding)})
+        with pytest.raises(XlsxError, match="unsafe XML declaration"):
+            read_xlsx(path)
 
 
 def test_rejects_path_like_part_names(tmp_path: Path):
@@ -84,7 +86,8 @@ def test_rejects_column_beyond_xfd_before_row_allocation(tmp_path: Path):
             read_xlsx(path)
 
 
-def test_rejects_negative_shared_string_index(tmp_path: Path):
-    path = make_xlsx(tmp_path / "synthetic.xlsx", [[("s", "-1")]], shared=["last"])
-    with pytest.raises(XlsxError, match="invalid shared string index"):
-        read_xlsx(path)
+def test_rejects_out_of_range_shared_string_indexes(tmp_path: Path):
+    for index in ["-1", "1"]:
+        path = make_xlsx(tmp_path / f"synthetic-{index}.xlsx", [[("s", index)]], shared=["last"])
+        with pytest.raises(XlsxError, match="invalid shared string index"):
+            read_xlsx(path)

@@ -30,7 +30,7 @@ def _xml(archive: zipfile.ZipFile, name: str) -> ET.Element:
         data = archive.read(name)
     except (KeyError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
         raise XlsxError(f"missing or unreadable XLSX part: {name}") from exc
-    if re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", data, re.IGNORECASE):
+    if re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", data.replace(b"\x00", b""), re.IGNORECASE):
         raise XlsxError(f"unsafe XML declaration in XLSX part: {name}")
     try:
         return ET.fromstring(data)
