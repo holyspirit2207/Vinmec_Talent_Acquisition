@@ -8,7 +8,7 @@ from app.contracts import (AttachmentListing, ConnectorError, DownloadTicket, Im
     ListingStatus, ResultStatus, SnapshotCounts, SnapshotCoverage, SourceRow)
 from .client import ReadOnlyClient
 from .errors import failure, info
-from .mapping import attachment, cell, checked, column
+from .mapping import attachment, cell, checked, column, validated
 
 
 class SmartsheetReader:
@@ -65,18 +65,19 @@ class SmartsheetReader:
             candidate_code = None if code_cell is None or blank(code_cell.raw_value) else str(code_cell.raw_value)
             placeholder = all(blank(value) for value in cells for value in (value.raw_value, value.display_value))
             if placeholder:
-                listing = AttachmentListing(status=ListingStatus.not_requested)
+                listing = validated(AttachmentListing, status=ListingStatus.not_requested)
             else:
                 try:
                     values, _, page_issues = self._pages(f"{path}/rows/{str(raw['id'])}/attachments", "data")
                     mapped = [checked(attachment, x, str(raw["id"])) for x in values]
-                    listing = AttachmentListing(status=ListingStatus.complete, attachments=mapped, expected_count=len(mapped))
+                    listing = validated(AttachmentListing, status=ListingStatus.complete,
+                        attachments=mapped, expected_count=len(mapped))
                     row_attachment_count += len(mapped)
                     complete_lists += 1
                     issues.extend(page_issues)
                 except ConnectorError as exc:
-                    listing = AttachmentListing(status=ListingStatus.failed, error=exc.error)
-            rows.append(SourceRow(row_id=str(raw["id"]), row_number=raw.get("rowNumber"),
+                    listing = validated(AttachmentListing, status=ListingStatus.failed, error=exc.error)
+            rows.append(validated(SourceRow, row_id=str(raw["id"]), row_number=raw.get("rowNumber"),
                 candidate_code=candidate_code, is_placeholder=placeholder, cells=cells,
                 attachment_listing=listing))
         sheet_values, _, sheet_issues = self._pages(f"{path}/attachments", "data")
@@ -85,19 +86,20 @@ class SmartsheetReader:
         sheet_attachments = [value for value in mapped_sheet if value.parent_type == "SHEET"]
         final = self.client.get(path, params={"page": 1, "pageSize": self.page_size})
         candidates = sum(not row.is_placeholder for row in rows)
-        coverage = SnapshotCoverage(rows_expected=rows_expected, rows_retrieved=len(rows),
+        coverage = validated(SnapshotCoverage, rows_expected=rows_expected, rows_retrieved=len(rows),
             attachment_lists_expected=candidates, attachment_lists_complete=complete_lists,
             complete=not issues and complete_lists == candidates, issues=issues)
-        return ImportSnapshot(sheet_id=str(first.get("id", sheet_id)), sheet_name=str(first.get("name", "")),
+        counts = validated(SnapshotCounts, candidates=candidates, placeholders=len(rows)-candidates,
+            row_attachments=row_attachment_count, sheet_attachments=len(sheet_attachments), total_rows=len(rows))
+        return validated(ImportSnapshot, sheet_id=str(first.get("id", sheet_id)), sheet_name=str(first.get("name", "")),
             source_version=str(first.get("version", "")), captured_at=datetime.now(timezone.utc),
             status=ResultStatus.complete if coverage.complete else ResultStatus.partial,
             columns=columns, rows=rows, sheet_attachments=sheet_attachments, coverage=coverage,
-            counts=SnapshotCounts(candidates=candidates, placeholders=len(rows)-candidates,
-                row_attachments=row_attachment_count, sheet_attachments=len(sheet_attachments), total_rows=len(rows)),
+            counts=counts,
             errors=issues, version_changed_during_import=str(first.get("version")) != str(final.get("version")))
 
     def get_download_ticket(self, sheet_id: str, attachment_id: str) -> DownloadTicket:
         raw = self.client.get(f"/sheets/{sheet_id}/attachments/{attachment_id}")
         if str(raw.get("attachmentType", raw.get("type", ""))) != "FILE" or not raw.get("url"):
             raise failure("invalid_response")
-        return DownloadTicket(sheet_id=sheet_id, attachment_id=str(attachment_id), url=raw["url"])
+        return validated(DownloadTicket, sheet_id=sheet_id, attachment_id=str(attachment_id), url=raw["url"])

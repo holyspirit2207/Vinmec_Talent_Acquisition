@@ -20,6 +20,14 @@ def checked(mapper, raw: object, *args):
         raise failure("invalid_response") from None
 
 
+def validated(model, **values):
+    """Normalize frozen-model validation failures from successful API data."""
+    try:
+        return model(**values)
+    except (TypeError, ValueError, ValidationError):
+        raise failure("invalid_response") from None
+
+
 def column(raw: dict) -> SourceColumn:
     return SourceColumn(column_id=str(raw["id"]), title=str(raw.get("title", "")),
         column_type=str(raw.get("type", "")), position=int(raw.get("index", raw.get("position", 0))),

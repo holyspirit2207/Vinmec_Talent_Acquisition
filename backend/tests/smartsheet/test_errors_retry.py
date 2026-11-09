@@ -54,3 +54,34 @@ def test_malformed_nested_entries_map_to_invalid_response(kind):
     with pytest.raises(ConnectorError) as caught:
         reader.fetch_snapshot(FIXTURE["sheet_id"])
     assert caught.value.error.code == "invalid_response"
+
+
+@pytest.mark.parametrize("field", ["row_number", "column_position", "attachment_size"])
+def test_model_validated_nested_fields_map_to_invalid_response(field):
+    from .mock_api import FIXTURE, api
+    def mutate(path, page, body):
+        if field == "row_number" and path.count("/") == 2: body["rows"][0]["rowNumber"] = 0
+        if field == "column_position" and path.count("/") == 2: body["columns"][0]["index"] = -1
+        if field == "attachment_size" and "/rows/" in path:
+            body["data"][0]["sizeBytes"] = -1
+        return body
+    reader, _ = api(mutate=mutate)
+    if field == "attachment_size":
+        snapshot = reader.fetch_snapshot(FIXTURE["sheet_id"])
+        error = snapshot.rows[0].attachment_listing.error
+    else:
+        with pytest.raises(ConnectorError) as caught:
+            reader.fetch_snapshot(FIXTURE["sheet_id"])
+        error = caught.value.error
+    assert error.code == "invalid_response"
+
+
+def test_malformed_ticket_url_maps_to_invalid_response():
+    from .mock_api import FIXTURE, api
+    def mutate(path, page, body):
+        if "/attachments/" in path: body["url"] = {"malformed": True}
+        return body
+    reader, _ = api(mutate=mutate)
+    with pytest.raises(ConnectorError) as caught:
+        reader.get_download_ticket(FIXTURE["sheet_id"], "a1")
+    assert caught.value.error.code == "invalid_response"
