@@ -142,6 +142,8 @@ class ExportService:
         self._active_downloader = downloader
         previous = read_manifest(options.resume_manifest) if options.resume_manifest else None
         resume_evidence = read_resume_evidence(options.resume_manifest) if options.resume_manifest else {}
+        if previous is not None and previous.sheet_id != snapshot.sheet_id:
+            previous, resume_evidence = None, {}
         previous_complete = {d.row_id: d for d in previous.dossiers if d.status == ResultStatus.complete} if previous else {}
         dossiers: list[CandidateDossier] = []
         manifest_errors = list(snapshot.errors)
@@ -179,12 +181,15 @@ class ExportService:
                 row_evidence = resume_evidence.get(row.row_id, {})
                 prior_identity = row_evidence.get(item.attachment_id) if isinstance(row_evidence, dict) else None
                 identity_matches = prior_identity == {"version": item.version, "size_bytes": item.size_bytes}
+                expected_size_matches = (item.size_bytes is None or
+                                         prior is not None and prior.size_bytes == item.size_bytes)
                 try:
                     if hit:
                         cached, size, digest = hit
                         self._copy(cached, destination)
                         disposition = AttachmentDisposition.cached
-                    elif prior and prior.sha256 and options.resume_manifest and identity_matches:
+                    elif (prior and prior.sha256 and options.resume_manifest and identity_matches and
+                          expected_size_matches):
                         old_root = options.resume_manifest.parent.resolve()
                         prior_path = str(prior.relative_path)
                         parsed_prior = PurePosixPath(prior_path)
@@ -192,10 +197,15 @@ class ExportService:
                             raise ValueError("unsafe resume path")
                         old_file = contained(old_root, *parsed_prior.parts)
                         size, digest = hash_file(old_file)
-                        if digest != prior.sha256: raise OSError("resume hash mismatch")
-                        self._copy(old_file, destination)
-                        cache.store(snapshot.sheet_id, row.row_id, item, destination, size, digest)
-                        disposition = AttachmentDisposition.cached
+                        if (digest == prior.sha256 and size == prior.size_bytes and
+                                (item.size_bytes is None or size == item.size_bytes)):
+                            self._copy(old_file, destination)
+                            cache.store(snapshot.sheet_id, row.row_id, item, destination, size, digest)
+                            disposition = AttachmentDisposition.cached
+                        else:
+                            size, digest = downloader.download(snapshot.sheet_id, item, destination)
+                            cache.store(snapshot.sheet_id, row.row_id, item, destination, size, digest)
+                            disposition = AttachmentDisposition.downloaded
                     else:
                         size, digest = downloader.download(snapshot.sheet_id, item, destination)
                         cache.store(snapshot.sheet_id, row.row_id, item, destination, size, digest)

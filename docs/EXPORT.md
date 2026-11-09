@@ -17,10 +17,10 @@ available for very large batches. ZIP entries are relative POSIX paths.
 
 ## Names and cache
 
-Names are normalized to Vietnamese NFC. Traversal, separators, control/Windows-illegal characters,
-trailing dots/spaces, and reserved device names are removed or escaped. Extensions survive length
-limits, attachment IDs prevent duplicate-name collisions, and every resolved path is checked to be
-inside the export root.
+Names are normalized to Vietnamese NFC. Path separators, control/Windows-illegal characters,
+trailing dots/spaces, and reserved device names are replaced or escaped; harmless `..` substrings
+may remain after separator replacement. Extensions survive length limits, attachment IDs prevent
+duplicate-name collisions, and every resolved path is checked to be inside the export root.
 
 Downloaded bytes are cached under
 `DATA_DIR/files/<sheetId>/<rowId>/<attachmentId>/<version-or-nov>/`. The sidecar records attachment
@@ -39,9 +39,9 @@ to the manifest; errors retain precise codes.
 Rows can be selected by row ID, inclusive date range, or year/quarter using an existing snapshot
 column. Unselected rows request no ticket and download no bytes. An injectable request pacer and
 clock make rate tests deterministic. A run can resume from a saved manifest and its adjacent
-`manifest.resume.json` identity evidence only when attachment version and expected size still
-match and the previous file's SHA256 verifies; otherwise it downloads fresh bytes. Verified cache
-hits follow the same identity and hash rules. The result reports complete, partial, and failed
+`manifest.resume.json` identity evidence only when sheet, row, attachment, version, expected size,
+the prior exported byte count, the real file byte count, and SHA256 all match; otherwise it
+downloads fresh bytes. Verified cache hits follow the same identity and hash rules. The result reports complete, partial, and failed
 candidate totals. Before any export write or download, the configured space estimate is compared
 with free space; refusal uses a clear Vietnamese message.
 

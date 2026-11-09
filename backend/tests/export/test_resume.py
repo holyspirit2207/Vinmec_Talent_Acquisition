@@ -46,6 +46,54 @@ def test_cold_cache_resume_binds_version_size_and_hash(service_factory):
     assert size_result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
 
 
+def test_cold_cache_resume_rejects_other_sheet_with_colliding_ids(service_factory):
+    prior = snapshot(1, (1,))
+    prior_item = prior.rows[0].attachment_listing.attachments[0].model_copy(update={"size_bytes": 3})
+    prior_row = prior.rows[0].model_copy(update={"attachment_listing":
+        prior.rows[0].attachment_listing.model_copy(update={"attachments": [prior_item]})})
+    prior = prior.model_copy(update={"rows": [prior_row, prior.rows[1]]})
+    first = service_factory(handler=lambda request: httpx.Response(200, content=b"old"))[0].run(prior)
+
+    current = prior.model_copy(update={"sheet_id": "different-sheet"})
+    service, source = service_factory(handler=lambda request: httpx.Response(200, content=b"new"))
+    result = service.run(current, ExportOptions(resume_manifest=first.export_dir / "manifest.json"))
+
+    assert len(source.calls) == 1
+    exported = result.export_dir / result.manifest.dossiers[0].attachments[0].relative_path
+    assert exported.read_bytes() == b"new"
+    assert result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
+
+
+def test_cold_cache_resume_rejects_tampered_size_evidence(service_factory):
+    prior = snapshot(1, (1,))
+    prior_item = prior.rows[0].attachment_listing.attachments[0].model_copy(update={"size_bytes": 3})
+    prior_row = prior.rows[0].model_copy(update={"attachment_listing":
+        prior.rows[0].attachment_listing.model_copy(update={"attachments": [prior_item]})})
+    prior = prior.model_copy(update={"rows": [prior_row, prior.rows[1]]})
+    first = service_factory(handler=lambda request: httpx.Response(200, content=b"old"))[0].run(prior)
+    manifest = first.export_dir / "manifest.json"
+
+    evidence_path = first.export_dir / "manifest.resume.json"
+    evidence = json.loads(evidence_path.read_text())
+    evidence["r1"]["a1"]["size_bytes"] = 4
+    evidence_path.write_text(json.dumps(evidence))
+    manifest_data = json.loads(manifest.read_text())
+    manifest_data["dossiers"][0]["attachments"][0]["size_bytes"] = 4
+    manifest.write_text(json.dumps(manifest_data))
+    current_item = prior_item.model_copy(update={"size_bytes": 4})
+    current_row = prior_row.model_copy(update={"attachment_listing":
+        prior_row.attachment_listing.model_copy(update={"attachments": [current_item]})})
+    current = prior.model_copy(update={"rows": [current_row, prior.rows[1]]})
+
+    service, source = service_factory(handler=lambda request: httpx.Response(200, content=b"fresh"[:4]))
+    result = service.run(current, ExportOptions(resume_manifest=manifest))
+
+    assert len(source.calls) == 1
+    exported = result.export_dir / result.manifest.dossiers[0].attachments[0].relative_path
+    assert exported.read_bytes() == b"fres"
+    assert result.manifest.dossiers[0].attachments[0].attachment_status.value == "downloaded"
+
+
 def test_resume_rejects_path_outside_prior_export(service_factory, tmp_path):
     first_service, _ = service_factory()
     first = first_service.run(snapshot(1, (1,)))
