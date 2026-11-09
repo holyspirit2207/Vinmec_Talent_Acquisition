@@ -82,11 +82,14 @@ def _shared_strings(archive: zipfile.ZipFile) -> list[str]:
 
 def _column(reference: str) -> int:
     letters = reference.rstrip("0123456789")
-    if not letters or any(not "A" <= char <= "Z" for char in letters):
+    if (not letters or len(letters) > 3
+            or any(not "A" <= char <= "Z" for char in letters)):
         raise XlsxError("invalid cell reference")
     number = 0
     for char in letters:
         number = number * 26 + ord(char) - 64
+    if number > 16_384:
+        raise XlsxError("cell reference exceeds XLSX column limit")
     return number - 1
 
 
@@ -99,7 +102,10 @@ def _cell_value(cell: ET.Element, shared: list[str]) -> str:
     value = cell.findtext("x:v", default="", namespaces={"x": _MAIN})
     if kind == "s":
         try:
-            return shared[int(value)]
+            index = int(value)
+            if not 0 <= index < len(shared):
+                raise IndexError
+            return shared[index]
         except (ValueError, IndexError) as exc:
             raise XlsxError("invalid shared string index") from exc
     if kind == "b":

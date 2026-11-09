@@ -58,13 +58,13 @@ def test_rejects_external_entity(tmp_path: Path):
         read_xlsx(path)
 
 
-@pytest.mark.parametrize("name", ["../unsafe.xml", "/absolute.xml", "xl\\unsafe.xml"])
-def test_rejects_path_like_part_names(tmp_path: Path, name: str):
-    path = make_xlsx(tmp_path / "synthetic.xlsx", [])
-    with zipfile.ZipFile(path, "a") as archive:
-        archive.writestr(name, "<x/>")
-    with pytest.raises(XlsxError, match="unsafe XLSX part name"):
-        read_xlsx(path)
+def test_rejects_path_like_part_names(tmp_path: Path):
+    for number, name in enumerate(["../unsafe.xml", "/absolute.xml", "xl\\unsafe.xml"]):
+        path = make_xlsx(tmp_path / f"synthetic-{number}.xlsx", [])
+        with zipfile.ZipFile(path, "a") as archive:
+            archive.writestr(name, "<x/>")
+        with pytest.raises(XlsxError, match="unsafe XLSX part name"):
+            read_xlsx(path)
 
 
 def test_rejects_zip_bomb_ratio(tmp_path: Path):
@@ -72,4 +72,19 @@ def test_rejects_zip_bomb_ratio(tmp_path: Path):
     with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("xl/large.xml", b"0" * 100_000)
     with pytest.raises(XlsxError, match="compression ratio exceeds limit"):
+        read_xlsx(path)
+
+
+def test_rejects_column_beyond_xfd_before_row_allocation(tmp_path: Path):
+    for reference in ["XFE1", "ZZZZZZZZ1"]:
+        sheet = f'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="{reference}" t="inlineStr"><is><t>x</t></is></c></row></sheetData></worksheet>'
+        path = make_xlsx(tmp_path / f"{reference}.xlsx", [],
+                         overrides={"xl/worksheets/sheet1.xml": sheet})
+        with pytest.raises(XlsxError, match="cell reference"):
+            read_xlsx(path)
+
+
+def test_rejects_negative_shared_string_index(tmp_path: Path):
+    path = make_xlsx(tmp_path / "synthetic.xlsx", [[("s", "-1")]], shared=["last"])
+    with pytest.raises(XlsxError, match="invalid shared string index"):
         read_xlsx(path)
