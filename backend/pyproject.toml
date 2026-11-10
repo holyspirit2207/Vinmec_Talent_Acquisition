@@ -18,3 +18,11 @@ test = ["httpx>=0.28,<1", "jsonschema>=4.19,<5", "pytest>=8,<9"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+filterwarnings = [
+  # third-party, revisit when fastapi/starlette/anyio are upgraded
+  "ignore:^'asyncio\\.iscoroutinefunction' is deprecated and slated for removal in Python 3\\.16; use inspect\\.iscoroutinefunction\\(\\) instead$:DeprecationWarning",
+  # third-party, revisit when fastapi/starlette/anyio are upgraded
+  'ignore:^The anyio\.abc\.BlockingPortal alias is deprecated, use anyio\.from_thread\.BlockingPortal instead\.$:DeprecationWarning',
+  'error::DeprecationWarning:app\..*',
+  'error::PendingDeprecationWarning:app\..*',
+]
