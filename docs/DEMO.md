@@ -1,5 +1,20 @@
 # Demo tổng hợp trong 3 phút
 
+## Tạo bộ hồ sơ ứng viên giả
+
+Từ thư mục `backend`, tạo workbook, CV PDF/DOCX và `manifest.json` vào một thư mục
+**nằm ngoài repository** (lệnh sẽ từ chối đường dẫn bên trong repository):
+
+```bash
+python3 -m app.demo_data.generator --out /tmp/vinmec-synthetic-demo --seed 2207
+```
+
+Toàn bộ nội dung là **DỮ LIỆU GIẢ / SYNTHETIC**: email chỉ dùng
+`@example.invalid`, điện thoại dùng mẫu `0000-000-xxx`, và tên tệp bắt đầu bằng
+`GIA-`. Có thể mở workbook `GIA-danh-sach-ung-vien.xlsx`; các thư mục `GIA-xxx`
+chứa CV khớp theo mã ứng viên. `manifest.json` liệt kê ánh xạ và các biến thể cố ý
+lộn xộn, gồm PDF hỏng `synthetic-corrupt`; không dùng tệp đó như một PDF hợp lệ.
+
 > **CẢNH BÁO — NO AUTHENTICATION. Chỉ chạy trên loopback `127.0.0.1`; không đổi sang `0.0.0.0`, không đưa lên LAN/Internet.**
 >
 > **SYNTHETIC:** kịch bản dưới đây chỉ dùng hồ sơ giả. Khi chia sẻ màn hình, hãy tắt thông báo, đóng cửa sổ/tệp thật và chỉ chia sẻ tab demo.
