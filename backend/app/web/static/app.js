@@ -309,6 +309,8 @@ function renderList(data) {
   const last = Math.min(data.page * data.page_size, data.total);
   byId("range").textContent = `Dữ liệu minh họa · ${first}–${last} / ${data.total}`;
   byId("result-count").textContent = `${data.total} kết quả`;
+  const emptyAction = byId("empty-action");
+  if (emptyAction) emptyAction.parentNode.removeChild(emptyAction);
   byId("empty-state").hidden = Boolean(data.items.length);
   byId("pager").replaceChildren();
   if (!data.items.length) {

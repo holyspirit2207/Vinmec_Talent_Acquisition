@@ -1,4 +1,5 @@
 import re
+import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -64,6 +65,60 @@ def test_filters_paging_and_empty_action():
     for marker in ("q", "position", "doc-status", "evaluation", "pageSize", "empty-action"):
         assert marker in HTML + JS
     assert "aria-live" in HTML
+
+
+def test_empty_action_is_idempotent_and_removed_for_populated_results():
+    harness = r'''
+class Node {
+  constructor() { this.children = []; this.options = this.children; this.classList = { toggle() {} }; }
+  append(...items) { for (const item of items) { item.parentNode = this; this.children.push(item); } }
+  replaceChildren(...items) { this.children = []; this.options = this.children; this.append(...items); }
+  removeChild(item) { this.children = this.children.filter((child) => child !== item); }
+  addEventListener() {}
+  setAttribute() {}
+}
+const elements = Object.fromEntries(
+  ["candidate-rows", "range", "result-count", "empty-state", "pager", "position"]
+    .map((id) => [id, new Node()])
+);
+elements.position.append(new Node());
+const document = {
+  createElement: () => new Node(),
+  getElementById: (id) => id === "empty-action"
+    ? elements["empty-state"].children.find((item) => item.id === id) || null
+    : elements[id]
+};
+const byId = (id) => document.getElementById(id);
+const make = () => new Node();
+const button = (_text, id) => Object.assign(new Node(), { id });
+const openDialog = () => {};
+const cell = () => {};
+const chip = () => new Node();
+const selectRow = () => {};
+'''
+    start = JS.index("function renderList(data)")
+    depth = 0
+    end = None
+    for index in range(JS.index("{", start), len(JS)):
+        depth += (JS[index] == "{") - (JS[index] == "}")
+        if depth == 0:
+            end = index + 1
+            break
+    render_list = JS[start:end]
+    cases = r'''
+const empty = { items: [], total: 0, page: 1, page_size: 25, facets: { position: [] } };
+renderList(empty);
+renderList(empty);
+if (elements["empty-state"].children.filter((item) => item.id === "empty-action").length !== 1) process.exit(1);
+renderList({
+  items: [{ name: "Ứng viên", code: "UV-001", position: "Bác sĩ", years_experience: 2,
+    file_count: 1, doc_status: "du_ho_so", cv_evaluation: "dat" }],
+  total: 1, page: 1, page_size: 25, facets: { position: [] }
+});
+if (elements["empty-state"].children.some((item) => item.id === "empty-action")) process.exit(2);
+'''
+    result = subprocess.run(["node", "-e", harness + render_list + cases], check=False)
+    assert result.returncode == 0
 
 
 def test_mobile_cards_no_page_overflow_and_targets():
