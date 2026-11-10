@@ -133,9 +133,20 @@ def test_filters_combine_with_and_and_facets_are_distinct(tmp_path):
 
 
 def test_full_response_scan_never_exposes_interview_result(tmp_path):
-    api, session, _ = _client(tmp_path, [_record(i) for i in range(1, 132)])
+    records = [_record(i) for i in range(1, 132)]
+    sensitive = {
+        "licence_number": "SENSITIVE-LICENCE", "email": "sensitive@example.invalid",
+        "phone": "SENSITIVE-PHONE", "address": "SENSITIVE-ADDRESS",
+        "birth_date": "SENSITIVE-BIRTH", "identity_number": "SENSITIVE-IDENTITY",
+        "licence_issue_date": "SENSITIVE-LICENCE-DATE",
+        "current_income": "SENSITIVE-CURRENT-INCOME",
+        "desired_income": "SENSITIVE-DESIRED-INCOME", "employee_info": "SENSITIVE-EMPLOYEE",
+    }
+    records[0].update(sensitive)
+    api, session, _ = _client(tmp_path, records)
     content = b"".join(_get(api, session, page=page, page_size=100).content for page in (1, 2))
     assert b"interview_result" not in content and b"SECRET-INTERVIEW" not in content
+    assert not any(value.encode() in content for value in sensitive.values())
 
 
 def test_unknown_session_is_coded_404(tmp_path):

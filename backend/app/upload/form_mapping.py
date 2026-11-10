@@ -122,7 +122,7 @@ def _approved_evaluation(value: str) -> str:
     normalized = unicodedata.normalize("NFC", value)
     clean = "".join(char for char in normalized
         if not unicodedata.category(char).startswith("C"))
-    return clean.strip()[:60]
+    return unicodedata.normalize("NFC", clean.strip())[:60]
 
 
 def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRecord]:

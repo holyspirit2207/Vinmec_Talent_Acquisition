@@ -140,6 +140,19 @@ def test_approved_evaluations_are_stripped_nfc_control_free_and_capped(header, a
     assert not any(unicodedata.category(char).startswith("C") for char in value)
 
 
+@pytest.mark.parametrize(("header", "attribute", "raw", "expected"), [
+    ("Đánh giá CV", "cv_evaluation", " A\x00\u0301 ", "Á"),
+    ("Kết quả phỏng vấn", "interview_result", " u\n\u0308 ", "ü"),
+])
+def test_control_removal_cannot_leave_new_composable_sequence(header, attribute, raw, expected):
+    record = map_form_rows(EXPECTED_HEADERS, [_row(**{
+        "Họ tên Anh/Chị:": "Synthetic", "Vị trí ứng tuyển thuộc Khối:": "Hỗ trợ",
+        header: raw,
+    })])[0]
+    value = getattr(record, attribute)
+    assert value == expected and unicodedata.is_normalized("NFC", value)
+
+
 def test_approved_evaluations_are_empty_when_columns_are_absent():
     headers = [header for header in EXPECTED_HEADERS
         if header not in {"Đánh giá CV", "Kết quả phỏng vấn"}]
