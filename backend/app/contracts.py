@@ -13,6 +13,32 @@ class FrozenModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class CandidateListItem(FrozenModel):
+    code: str
+    name: str
+    khoi: str
+    position: str
+    department: str
+    years_experience: int | None
+    file_count: int = Field(ge=0)
+    doc_status: str
+    cv_evaluation: str
+
+
+class CandidateFacets(FrozenModel):
+    position: list[str]
+    doc_status: list[str]
+    cv_evaluation: list[str]
+
+
+class CandidateListResponse(FrozenModel):
+    items: list[CandidateListItem]
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    facets: CandidateFacets
+
+
 class ResultStatus(str, Enum):
     complete = "complete"
     partial = "partial"
