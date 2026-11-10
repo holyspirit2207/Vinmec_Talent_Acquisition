@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -5,10 +6,49 @@ import zipfile
 
 import pytest
 
-from app.demo_data.generator import VINMEC_FORM_HEADERS, generate, generate_vinmec_form
+from app.demo_data.generator import generate, generate_vinmec_form
 
 
 NS = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+EXPECTED_HEADERS = [
+    "Primary Column", "Ngày nộp CV", "Đánh giá CV", "Kết quả phỏng vấn",
+    "Bệnh viện mong muốn làm việc:", "Vị trí ứng tuyển thuộc Khối:",
+    "(Khối Chuyên môn) Vị trí ứng tuyển:",
+    "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển",
+    "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:",
+    "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Họ tên Anh/Chị:",
+    "Số giấy phép hành nghề:", "Tóm tắt về kinh nghiệm của Anh/Chị:",
+    "Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:", "Bằng cấp cao nhất:",
+    "EMAIL của Anh/Chị thường sử dụng:", "Số điện thoại Anh/Chị:",
+    "Địa chỉ hiện tại:", "Anh/Chị đã có Chứng chỉ hành nghề chưa?", "Giới tính:",
+    "Chuyên ngành đào tạo:", "Anh/Chị đã từng ứng tuyển vào Vinmec chưa?",
+    "Ngày tháng năm sinh:", "Số CMT/ CCCD:", "Tên trường học:",
+    "Thời gian dự kiến hoàn thiện Chứng chỉ hành nghề:",
+    "Ngày cấp giấy phép hành nghề:", "CME/CNE/SPECIALIST CERTIFICATE:",
+    "Thời gian có thể nhận việc:", "Thu nhập hiện tại của Anh/Chị? (Triệu)",
+    "Thu nhập mong muốn của Anh/Chị? (Triệu)",
+    "Anh/Chị biết đến tin tuyển dụng qua kênh nào?", "Nơi làm việc của CBNV:",
+    "Thông tin CBNV:", "BẢO VỆ DỮ LIỆU CÁ NHÂN",
+    "Hình thức làm việc Anh/Chị mong muốn:",
+]
+BASE_GENERATOR_SHA256 = {
+    "GIA-001/GIA-CV-sach.pdf": "d748ec278234309b078cadfbea2b1d8a4edaaa2d19c8ebdce650875e93f86209",
+    "GIA-002/GIA-CV-sach.docx": "7db27d59770583198d738aeb4ec248798d0cab17d878c96575a0c1c84efd263e",
+    "GIA-003/GIA-Hồ sơ   cách lạ.pdf": "e1d4ab8395fd08ca2a5377baf62f6b2c683883300381935d1fdaff646ea1db81",
+    "GIA-004/GIA-cv-UNG-VIEN-GIA.docx": "02f4097fb028fc82a6c7d1d1efc9aeac62e91799a62821517771ce0ae3290225",
+    "GIA-005/GIA-CV-Ứng-Viên-Giả-Mây-Lam.pdf": "4f7e831890b771c560ce3b90cd3b2337092cf0a57892f459bc558828f6ef1deb",
+    "GIA-005/GIA-CV-ứng-viên-giả-mây-lam.docx": "c3c706ce39b6562d89f30c96eaac52ee4c177e8aec61ba52584477931d4b1b45",
+    "GIA-006/GIA-CV-bang-va-ngat-dong.docx": "f0bdd5060230f0e037731d06d14372313815a79e03f1b9779159b864fe713b9b",
+    "GIA-007/GIA-CV-thu-tu-doi.pdf": "876be2e47e348c08d80f26d275aa2b8df9835b8dc3ddfa3d41228c844ccedf95",
+    "GIA-008/GIA-CV-sach-08.pdf": "999645d15df767001b32fff0778690b876fa14f147d6a7527effcc345a49c3ec",
+    "GIA-009/GIA-CV-sach-09.docx": "aea10f6d9797b20bec19f160d689ff888f8435115dcb46628ea0bd99581a98e3",
+    "GIA-010/GIA-CV-sach-10.pdf": "f586e355c56e5342575d9a77d33034378b6dbe1775287c53856fcb6d64877ab1",
+    "GIA-011/GIA-CV-sach-11.docx": "f1ce904230d11d470b1bbe4496284ea660f612090bce421b7d50bac57f40d2f1",
+    "GIA-011/GIA-synthetic-corrupt.pdf": "4357af84b7fd7159acc677fd5522dafb962caf0a4a5fa8c0e397fffba4d3463d",
+    "GIA-KHONG-KHOP/GIA-CV-khong-co-ung-vien.pdf": "d3a9db2e6a447750b6c8a4f52af4c8b7fadf42ec0b47f96340424bffb17136cc",
+    "GIA-danh-sach-ung-vien.xlsx": "ec9399324bd750dc569fc1a8d5fda19e06b9e623a1557ec8efce6a29756192df",
+    "manifest.json": "ce8fa4c5b105dc868dae0362d9a4504f1ad96ec42ff8defad7bfda3b9ff4d2c0",
+}
 
 
 def _workbook(path: Path):
@@ -27,7 +67,7 @@ def _workbook(path: Path):
 def test_headers_and_comments_sheet(tmp_path):
     names, rows, comments = _workbook(generate_vinmec_form(tmp_path))
     assert names == ["Hệ thống ứng tuyển online Vinme", "Comments"]
-    assert rows[0] == VINMEC_FORM_HEADERS and len(rows[0]) == 36
+    assert rows[0] == EXPECTED_HEADERS and len(rows[0]) == 36
     assert comments.find("x:sheetData", NS).find("x:row", NS) is None
 
 
@@ -81,9 +121,7 @@ def test_row_count_bounds_and_size(tmp_path):
 
 
 def test_existing_generator_output_is_unchanged(tmp_path):
-    first = tmp_path / "one"
-    second = tmp_path / "two"
-    generate(first, seed=9)
-    generate(second, seed=9)
-    assert {path.relative_to(first): path.read_bytes() for path in first.rglob("*") if path.is_file()} == {
-        path.relative_to(second): path.read_bytes() for path in second.rglob("*") if path.is_file()}
+    root = tmp_path / "data"
+    generate(root, seed=9)
+    assert {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in root.rglob("*") if path.is_file()} == BASE_GENERATOR_SHA256
