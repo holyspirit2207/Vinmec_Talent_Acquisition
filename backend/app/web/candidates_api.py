@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import os
+import re
 import unicodedata
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.contracts import CandidateListItem, CandidateListResponse
+from app.contracts import CandidateDetail, CandidateDetailFile, CandidateListItem, CandidateListResponse
 from app.export.sanitize import sanitize_name
-from app.upload.completeness import CompletenessConfigError, completeness, load_rules
-from app.upload.store import UploadError, UploadStore, valid_id
+from app.upload.completeness import CompletenessConfigError, completeness, load_rules, type_documents
+from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, UploadStore, valid_id
 
 
 router = APIRouter(prefix="/api/candidates", tags=["candidates"])
@@ -23,6 +25,38 @@ def _fold(value: str) -> str:
 
 def _error(status: int, code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
+
+
+def pdf_page_count(data: bytes) -> int | None:
+    """Return a bounded, best-effort PDF page count without parsing untrusted structure."""
+    if len(data) > ATTACHMENT_MAX_BYTES or not data.startswith(b"%PDF-"):
+        return None
+    try:
+        count = len(re.findall(rb"/Type\s*/Page\b", data))
+        return count or None
+    except (TypeError, ValueError, re.error):
+        return None
+
+
+def _file_page_count(session, item: dict) -> int | None:
+    if item["extension"] != ".pdf":
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(session / "attachments" /
+            f"{item['file_id']}{item['extension']}", flags)
+        with os.fdopen(descriptor, "rb") as handle:
+            return pdf_page_count(handle.read(ATTACHMENT_MAX_BYTES + 1))
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _detail_files(session, attachments: list[dict]) -> list[CandidateDetailFile]:
+    typed = type_documents([item["display_name"] for item in attachments])
+    buckets = {name: bucket for bucket, names in typed.items() for name in names}
+    return [CandidateDetailFile(file_id=item["file_id"], display_name=item["display_name"],
+        extension=item["extension"], bucket=buckets[item["display_name"]],
+        page_count=_file_page_count(session, item)) for item in attachments]
 
 
 @router.get("", response_model=CandidateListResponse)
@@ -74,3 +108,47 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     start = (page - 1) * page_size_value
     return CandidateListResponse(items=items[start:start + page_size_value], total=len(items),
         page=page, page_size=page_size_value, facets=facets)
+
+
+@router.get("/{code}", response_model=CandidateDetail)
+def candidate_detail(request: Request, code: str, session_id: str):
+    try:
+        if not valid_id(session_id):
+            raise UploadError(404, "upload_not_found", "")
+        store = UploadStore(request.app.state.settings.data_dir)
+        store.ensure_available()
+        session, meta = store.get_session(session_id, touch=False)
+        rules = load_rules(request.app.state.settings.data_dir)
+    except UploadError:
+        return _error(404, "upload_not_found")
+    except CompletenessConfigError as exc:
+        return _error(500, exc.code)
+
+    record = next((item for item in meta.get("candidate_records", [])
+        if item["candidate_code"] == code), None)
+    if record is None:
+        return _error(404, "candidate_not_found")
+    folder = sanitize_name(code, fallback="NO-CODE", max_length=80)
+    attachments = [item for item in meta["files"].values()
+        if item["kind"] == "attachment" and item.get("state", "ready") == "ready"
+        and sanitize_name(item["candidate_folder"], fallback="NO-CODE", max_length=80) == folder]
+    status = completeness(record["block"], record["position"],
+        [item["display_name"] for item in attachments], rules)["doc_status"]
+
+    def text(name: str) -> str:
+        value = record.get(name, "")
+        return value if isinstance(value, str) else ""
+
+    def evaluation(name: str) -> str | None:
+        return text(name) or None
+
+    return CandidateDetail(code=record["candidate_code"], name=record["full_name"],
+        khoi=record["block"], position=record["position"], department=record["department"],
+        years_experience=record.get("experience_years"), highest_degree=text("highest_degree"),
+        specialty=text("specialty"), practising_certificate=record.get("practising_certificate"),
+        licence_present=bool(record.get("licence_present")), licence_issue_date=text("licence_issue_date"),
+        cme_cne=text("cme_cne"), availability=text("availability"),
+        submitted_date=text("submitted_date"), experience_summary=text("experience_summary"),
+        previously_applied=text("previously_applied"), channel=text("channel"),
+        doc_status=status, cv_evaluation=evaluation("cv_evaluation"),
+        interview_result=evaluation("interview_result"), files=_detail_files(session, attachments))

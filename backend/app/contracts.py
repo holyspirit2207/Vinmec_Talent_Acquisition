@@ -39,6 +39,38 @@ class CandidateListResponse(FrozenModel):
     facets: CandidateFacets
 
 
+class CandidateDetailFile(FrozenModel):
+    file_id: str
+    display_name: str
+    extension: str
+    bucket: str
+    page_count: int | None = Field(default=None, ge=1)
+
+
+class CandidateDetail(FrozenModel):
+    code: str
+    name: str
+    khoi: str
+    position: str
+    department: str
+    years_experience: int | None
+    highest_degree: str
+    specialty: str
+    practising_certificate: bool | None
+    licence_present: bool
+    licence_issue_date: str
+    cme_cne: str
+    availability: str
+    submitted_date: str
+    experience_summary: str
+    previously_applied: str
+    channel: str
+    doc_status: str
+    cv_evaluation: str | None
+    interview_result: str | None
+    files: list[CandidateDetailFile]
+
+
 class ResultStatus(str, Enum):
     complete = "complete"
     partial = "partial"
