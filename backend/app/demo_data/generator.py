@@ -78,12 +78,19 @@ def _docx(path: Path, lines: list[str], *, table: bool = False) -> None:
 def _pdf(path: Path, lines: list[str], *, out_of_order: bool = False) -> None:
     text = [PDF_MARKER, *lines]
     if out_of_order:
-        text = [text[0], *reversed(text[1:])]
-    commands = ["BT /F1 12 Tf 72 760 Td"]
-    for number, line in enumerate(text):
-        safe = line.encode("ascii", "replace").decode().replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-        commands.append(("0 -18 Td " if number else "") + f"({safe}) Tj")
-    stream = "\n".join(commands + ["ET"]).encode("ascii")
+        # Source order says SECOND then FIRST, while coordinates render FIRST above SECOND.
+        # Separate BT/ET sections make these distinct PDF text objects, not reversed lines.
+        text = [PDF_MARKER, "OUT-OF-ORDER SECOND", "OUT-OF-ORDER FIRST"]
+        positions = [760, 700, 730]
+        commands = [f"BT /F1 12 Tf 72 {y} Td ({line}) Tj ET"
+            for line, y in zip(text, positions)]
+    else:
+        commands = ["BT /F1 12 Tf 72 760 Td"]
+        for number, line in enumerate(text):
+            safe = line.encode("ascii", "replace").decode().replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            commands.append(("0 -18 Td " if number else "") + f"({safe}) Tj")
+        commands.append("ET")
+    stream = "\n".join(commands).encode("ascii")
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
