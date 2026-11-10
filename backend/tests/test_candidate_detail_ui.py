@@ -1,4 +1,6 @@
 from pathlib import Path
+import json
+import subprocess
 
 from fastapi.testclient import TestClient
 import pytest
@@ -126,3 +128,59 @@ def test_detail_ui_has_no_evaluation_writes_or_ai_implementation():
     assert "Lưu đánh giá" not in html and "<form" not in html
     script = (static / "app.js").read_text()
     assert "AI hỗ trợ · Chưa bật" in script and 'setAttribute("aria-disabled", "true")' in script
+
+
+def run_pdf_controls(page_count, actions):
+    script = (Path(__file__).parents[1] / "app" / "web" / "static" / "app.js").read_text()
+    update = script[script.index("function updatePdf("):script.index("function showDocument(")]
+    listeners = script[script.index("const pdfControls ="):script.index(
+        'window.addEventListener("hashchange"')]
+    harness = r'''
+const elements = {
+  "document-download": {href: "/file?mode=download"},
+  "page-status": {textContent: ""}, "zoom-status": {textContent: ""}
+};
+let replacements = 0;
+elements["pdf-frame"] = {
+  src: "", cloneNode() { return {...this}; },
+  replaceWith(next) { elements["pdf-frame"] = next; replacements += 1; }
+};
+const byId = (id) => elements[id];
+const controls = Array.from({length: 5}, () => ({
+  addEventListener(_name, handler) { this.handler = handler; }, click() { this.handler(); }
+}));
+elements["pdf-toolbar"] = {querySelectorAll() { return controls; }};
+let activeFile = {extension: ".pdf", page_count: PAGE_COUNT};
+let pdfPage = 1;
+let pdfZoom = 100;
+'''.replace("PAGE_COUNT", json.dumps(page_count))
+    cases = "\n".join(f"controls[{index}].click();" for index in actions)
+    report = r'''
+process.stdout.write(JSON.stringify({page: pdfPage, zoom: pdfZoom,
+  pageStatus: elements["page-status"].textContent,
+  zoomStatus: elements["zoom-status"].textContent,
+  src: elements["pdf-frame"].src, replacements}));
+'''
+    result = subprocess.run(["node", "-e", harness + update + listeners + cases + report],
+        text=True, capture_output=True, check=True)
+    return json.loads(result.stdout)
+
+
+def test_pdf_controls_reload_viewer_and_keep_toolbar_fragment_in_sync():
+    states = [run_pdf_controls(2, actions) for actions in ([1], [1, 0], [3, 3], [2], [4])]
+    assert states[0] == {"page": 2, "zoom": 100, "pageStatus": "2 / 2",
+        "zoomStatus": "100%", "src": "/file?mode=preview#page=2&zoom=100", "replacements": 1}
+    assert states[1]["pageStatus"] == "1 / 2" and "#page=1&zoom=100" in states[1]["src"]
+    assert states[2]["zoomStatus"] == "120%" and states[2]["src"].endswith("zoom=120")
+    assert states[3]["zoomStatus"] == "90%" and states[3]["src"].endswith("zoom=90")
+    assert states[4]["zoomStatus"] == "Vừa khung" and states[4]["src"].endswith("zoom=page-width")
+    assert [state["replacements"] for state in states] == [1, 2, 2, 1, 1]
+
+
+def test_pdf_controls_bound_known_unknown_pages_and_zoom():
+    upper = run_pdf_controls(2, [1, 1] + [3] * 11)
+    lower = run_pdf_controls(None, [0] + [2] * 6)
+    assert (upper["page"], upper["zoom"], upper["pageStatus"]) == (2, 200, "2 / 2")
+    assert upper["src"].endswith("#page=2&zoom=200") and upper["replacements"] == 13
+    assert (lower["page"], lower["zoom"], lower["pageStatus"]) == (1, 50, "1 / ?")
+    assert lower["src"].endswith("#page=1&zoom=50") and lower["replacements"] == 7

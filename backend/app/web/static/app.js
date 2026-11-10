@@ -364,16 +364,21 @@ function addDetailField(label, value, content) {
   byId("detail-fields").append(row);
 }
 
-function updatePdf() {
+function updatePdf(zoom = pdfZoom) {
   if (!activeFile || activeFile.extension !== ".pdf") return;
   const knownPages = activeFile.page_count;
   if (knownPages) pdfPage = Math.min(pdfPage, knownPages);
   pdfPage = Math.max(1, pdfPage);
   pdfZoom = Math.min(200, Math.max(50, pdfZoom));
+  const fragment = zoom === "page-width" ? `#page=${pdfPage}&zoom=page-width`
+    : `#page=${pdfPage}&zoom=${pdfZoom}`;
+  const source = byId("document-download").href.replace("mode=download", "mode=preview") + fragment;
+  const frame = byId("pdf-frame");
+  const replacement = frame.cloneNode(false);
+  replacement.src = source;
+  frame.replaceWith(replacement);
   byId("page-status").textContent = `${pdfPage} / ${knownPages || "?"}`;
-  byId("zoom-status").textContent = `${pdfZoom}%`;
-  byId("pdf-frame").src = `${byId("document-download").href.replace("mode=download", "mode=preview")}`
-    + `#page=${pdfPage}&zoom=${pdfZoom}`;
+  byId("zoom-status").textContent = zoom === "page-width" ? "Vừa khung" : `${pdfZoom}%`;
 }
 
 function showDocument(file) {
@@ -591,7 +596,7 @@ pdfControls[0].addEventListener("click", () => { pdfPage -= 1; updatePdf(); });
 pdfControls[1].addEventListener("click", () => { pdfPage += 1; updatePdf(); });
 pdfControls[2].addEventListener("click", () => { pdfZoom -= 10; updatePdf(); });
 pdfControls[3].addEventListener("click", () => { pdfZoom += 10; updatePdf(); });
-pdfControls[4].addEventListener("click", () => { pdfZoom = 100; updatePdf(); });
+pdfControls[4].addEventListener("click", () => { updatePdf("page-width"); });
 window.addEventListener("hashchange", routeDetail);
 
 for (const id of ["position", "doc-status", "evaluation"]) {
