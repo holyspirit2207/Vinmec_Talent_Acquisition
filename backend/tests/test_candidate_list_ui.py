@@ -1,0 +1,241 @@
+import re
+import subprocess
+from html.parser import HTMLParser
+from pathlib import Path
+
+STATIC = Path(__file__).parents[1] / "app/web/static"
+HTML = (STATIC / "index.html").read_text()
+CSS = (STATIC / "app.css").read_text()
+JS = (STATIC / "app.js").read_text()
+
+
+class Tags(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = []
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+
+def test_candidate_shell_and_exact_navigation_copy():
+    for text in ("Hồ sơ ứng viên", "Ứng viên", "Vị trí tuyển dụng", "Đồng bộ", "Cài đặt", "Sắp có"):
+        assert text in HTML
+    assert 'aria-current="page"' in HTML
+    assert HTML.count('aria-disabled="true"') >= 4
+
+    parser = Tags()
+    parser.feed(HTML)
+    disabled = [attrs for tag, attrs in parser.tags if tag == "a" and attrs.get("aria-disabled") == "true"]
+    assert len(disabled) == 3
+    assert all("href" not in attrs and attrs.get("tabindex") == "0" for attrs in disabled)
+
+
+def test_table_has_approved_six_columns_and_no_row_menu():
+    parser = Tags()
+    parser.feed(HTML)
+    headings = [attrs for tag, attrs in parser.tags if tag == "th"]
+    assert len(headings) == 9
+    assert all(item.get("scope") == "col" for item in headings)
+    assert "row-menu" not in HTML + JS
+
+
+def test_banners_and_source_strip_are_permanent():
+    assert "Không có xác thực" in HTML and "Dữ liệu thật" in HTML
+    assert 'id="real-data-banner"' in HTML and 'id="source-counts"' in HTML
+    assert "updated-at" in JS and "/api/candidates" in JS
+
+
+def test_safe_dom_rendering_and_no_sensitive_fields():
+    assert "innerHTML" not in JS
+    assert "textContent" in JS and "createElement" in JS
+    for field in ("phone", "email", "address", "date_of_birth", "identity"):
+        assert field not in JS.lower()
+
+
+def test_dialog_accessibility_and_existing_upload_routes():
+    assert 'role="dialog"' in HTML and 'aria-modal="true"' in HTML
+    for route in ('"/api/uploads"', '"DELETE"', 'route: "sheet"', 'route: "attachments"'):
+        assert route in JS
+    for marker in ("Escape", "shiftKey", "restoreFocus", "trapDialogFocus"):
+        assert marker in JS
+
+
+def test_filters_paging_and_empty_action():
+    for marker in ("q", "position", "doc-status", "evaluation", "pageSize", "empty-action"):
+        assert marker in HTML + JS
+    assert "aria-live" in HTML
+
+
+def test_empty_action_is_idempotent_and_removed_for_populated_results():
+    harness = r'''
+class Node {
+  constructor() { this.children = []; this.options = this.children; this.classList = { toggle() {} }; }
+  append(...items) { for (const item of items) { item.parentNode = this; this.children.push(item); } }
+  replaceChildren(...items) { this.children = []; this.options = this.children; this.append(...items); }
+  removeChild(item) { this.children = this.children.filter((child) => child !== item); }
+  addEventListener() {}
+  setAttribute() {}
+}
+const elements = Object.fromEntries(
+  ["candidate-rows", "range", "result-count", "empty-state", "pager", "position"]
+    .map((id) => [id, new Node()])
+);
+elements.position.append(new Node());
+const document = {
+  createElement: () => new Node(),
+  getElementById: (id) => id === "empty-action"
+    ? elements["empty-state"].children.find((item) => item.id === id) || null
+    : elements[id]
+};
+const byId = (id) => document.getElementById(id);
+const make = () => new Node();
+const button = (_text, id) => Object.assign(new Node(), { id });
+const openDialog = () => {};
+const cell = () => {};
+const chip = () => new Node();
+const selectRow = () => {};
+'''
+    start = JS.index("function renderList(data)")
+    depth = 0
+    end = None
+    for index in range(JS.index("{", start), len(JS)):
+        depth += (JS[index] == "{") - (JS[index] == "}")
+        if depth == 0:
+            end = index + 1
+            break
+    render_list = JS[start:end]
+    cases = r'''
+const empty = { items: [], total: 0, page: 1, page_size: 25, facets: { position: [] } };
+renderList(empty);
+renderList(empty);
+if (elements["empty-state"].children.filter((item) => item.id === "empty-action").length !== 1) process.exit(1);
+renderList({
+  items: [{ name: "Ứng viên", code: "UV-001", position: "Bác sĩ", years_experience: 2,
+    file_count: 1, doc_status: "du_ho_so", cv_evaluation: "dat" }],
+  total: 1, page: 1, page_size: 25, facets: { position: [] }
+});
+if (elements["empty-state"].children.some((item) => item.id === "empty-action")) process.exit(2);
+'''
+    result = subprocess.run(["node", "-e", harness + render_list + cases], check=False)
+    assert result.returncode == 0
+
+
+def test_mobile_cards_no_page_overflow_and_targets():
+    assert "@media (max-width: 860px)" in CSS
+    assert "display: grid" in CSS and "min-height: 44px" in CSS
+    assert "overflow-x: clip" in CSS and "dataset.label" in JS
+
+
+def luminance(colour):
+    channels = [int(colour[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+    channels = [
+        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        for value in channels
+    ]
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def contrast(foreground, background):
+    light, dark = sorted((luminance(foreground), luminance(background)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def test_required_primary_and_chip_pairs_have_computed_contrast():
+    pairs = (
+        ("#ffffff", "#0e5fa8"),
+        ("#166534", "#dcfce7"),
+        ("#92400e", "#fef3c7"),
+        ("#475569", "#e8eef4"),
+        ("#0b4f8c", "#e4f0fb"),
+    )
+    for foreground, background in pairs:
+        assert (foreground in CSS.lower() or foreground == "#ffffff" and "#fff" in CSS.lower())
+        assert background in CSS.lower()
+        assert contrast(foreground, background) >= 4.5
+    assert "system-ui" in CSS
+    assert not re.search(r"https?://|@import", HTML + CSS + JS)
+
+
+def test_skip_link_reduced_motion_and_full_tab_path():
+    assert HTML.index("skip-link") < HTML.index("no-auth")
+    assert 'lang="vi"' in HTML and ":focus-visible" in CSS
+    assert "prefers-reduced-motion" in CSS
+    assert HTML.count('tabindex="0"') >= 5
+    assert 'document.querySelector(".no-auth").tabIndex = 0' in JS
+    assert 'class="real-data" role="alert" tabindex="0"' in HTML
+    assert "row.tabIndex = 0" in JS and 'row.setAttribute("aria-label"' in JS
+    assert "#pager button" in CSS and "selectRow(row)" in JS
+
+
+def test_delete_session_restores_complete_upload_and_session_state():
+    assert 'for (const id of ["sheet-file", "attachment-files", "attachment-folder"])' in JS
+    for marker in (
+        'byId("candidate-attachments").replaceChildren()',
+        'byId("unmatched-attachments").replaceChildren()',
+        'byId("attachment-count").textContent = "0 tệp"',
+        'byId("unmatched-section").hidden = true',
+        'byId("attachment-view").hidden = true',
+        'byId("upload-badge").textContent = "Chưa có phiên"',
+        'byId("delete-upload").hidden = true',
+        "clearUploadError()",
+        "resetCandidateFilters()",
+    ):
+        assert marker in JS
+    assert "Đã xoá phiên và toàn bộ tệp đã tải lên." in JS
+
+
+def test_update_time_only_follows_successful_upload_and_retention_is_separate():
+    assert 'id="updated-at" hidden' in HTML
+    assert "Tự xoá sau 60 phút không dùng" in HTML
+    assert "updated.hidden = !showUpdatedTime" in JS
+    assert "renderUploadResult(result, true)" in JS
+    assert ".then((data) => renderUploadResult(data, false))" in JS
+    assert 'setSource();' in JS
+
+
+def test_upload_attachment_and_export_continuity():
+    for marker in (
+        'accept=".xlsx"',
+        'accept=".pdf,.docx" multiple',
+        "webkitdirectory",
+        "renderUploadResult",
+        "unmatched_attachments",
+        'fileLink(uploadSessionId, file, "preview", "Xem PDF")',
+        'fileLink(uploadSessionId, file, "download", "Tải xuống")',
+        'start("/api/ui/jobs")',
+        "setTimeout(poll, 1000)",
+        "/retry",
+        "/download",
+        'json("/api/ui/sources")',
+        "job.real_data",
+    ):
+        assert marker in HTML + JS
+    for message in (
+        "Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.",
+        "Tệp tải lên vượt giới hạn cho phép.",
+        "Phiên tải lên không còn tồn tại.",
+    ):
+        assert message in JS
+
+
+def test_legacy_export_safe_fields_remain():
+    for marker in (
+        "candidate_code",
+        "attachment_count",
+        "item.status",
+        'body: path.endsWith("/jobs")',
+    ):
+        assert marker in JS
+    assert 'id="attachment-view"' in HTML
+
+
+def test_static_sources_are_conventionally_formatted():
+    for name in ("index.html", "app.css", "app.js"):
+        lines = (STATIC / name).read_text().splitlines()
+        long_lines = [line for line in lines if len(line) > 120]
+        if name == "index.html":
+            assert long_lines == [line for line in lines if 'class="no-auth" role="note"' in line]
+        else:
+            assert not long_lines, name
+        assert len(lines) > 100, name

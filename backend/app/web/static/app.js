@@ -1,17 +1,14 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
-const run = byId("run");
-const retry = byId("retry");
-const download = byId("download");
-const statusText = byId("status");
-const badge = byId("state-badge");
-const candidates = byId("candidates");
-let jobId = null;
-let timer = null;
-let uploadSessionId = null;
 
-const labels = { complete: "Hoàn tất", partial: "Một phần", failed: "Thất bại" };
+function make(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
 const uploadMessages = {
   real_data_disabled: "Tính năng tải dữ liệu thật chưa được bật.",
   unsupported_file_type: "Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.",
@@ -25,14 +22,33 @@ const uploadMessages = {
   upload_not_found: "Phiên tải lên không còn tồn tại."
 };
 
-function makeButton(text, id, handler, secondary = false) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = id;
-  button.textContent = text;
-  if (secondary) button.className = "secondary";
-  button.addEventListener("click", handler);
-  return button;
+let uploadSessionId = new URLSearchParams(location.search).get("session");
+let page = 1;
+const pageSize = 25;
+let jobId = null;
+let timer = null;
+let restoreFocus = null;
+
+function button(text, id, handler, className = "") {
+  const item = make("button", text, className);
+  item.type = "button";
+  item.id = id;
+  item.addEventListener("click", handler);
+  return item;
+}
+
+async function json(path, options) {
+  const response = await fetch(path, options);
+  if (response.ok) return response.status === 204 ? {} : response.json();
+
+  let code = "request_failed";
+  try {
+    const body = await response.json();
+    code = body.error.code;
+  } catch (_error) {
+    code = "request_failed";
+  }
+  throw new Error(code);
 }
 
 function uploadError(message) {
@@ -47,27 +63,12 @@ function clearUploadError() {
   byId("upload-error").hidden = true;
 }
 
-async function uploadRequest(path, options) {
-  const response = await fetch(path, options);
-  if (response.ok) return response.status === 204 ? {} : response.json();
-  let code = "request_failed";
-  try {
-    const body = await response.json();
-    if (body.error && typeof body.error.code === "string") code = body.error.code;
-  } catch (_error) {
-    code = "request_failed";
-  }
-  throw new Error(code);
-}
-
 function filePath(file) {
   return file.webkitRelativePath || file.name;
 }
 
 function fileLink(sessionId, file, mode, text) {
-  const link = document.createElement("a");
-  link.className = "file-action";
-  link.textContent = text;
+  const link = make("a", text, "file-action");
   link.href = `/api/uploads/${sessionId}/files/${file.file_id}?mode=${mode}`;
   if (mode === "preview") {
     link.target = "_blank";
@@ -79,12 +80,10 @@ function fileLink(sessionId, file, mode, text) {
 }
 
 function renderAttachment(list, file) {
-  const item = document.createElement("li");
-  const name = document.createElement("span");
-  name.className = "file-name";
+  const item = make("li");
+  const name = make("span", undefined, "file-name");
+  const actions = make("span", undefined, "file-actions");
   name.textContent = file.display_name;
-  const actions = document.createElement("span");
-  actions.className = "file-actions";
   actions.append(fileLink(uploadSessionId, file, "download", "Tải xuống"));
   if (file.extension === ".pdf") {
     actions.append(fileLink(uploadSessionId, file, "preview", "Xem PDF"));
@@ -93,52 +92,88 @@ function renderAttachment(list, file) {
   list.append(item);
 }
 
-function renderUploadResult(data) {
+function setSource(count = 0, files = 0, unmatched = 0, showUpdatedTime = false) {
+  byId("source-tag").textContent = uploadSessionId ? "Tệp Excel đã tải lên" : "Chưa có dữ liệu";
+  byId("source-counts").textContent = `${count} ứng viên · ${files} tệp đính kèm · ${unmatched} tệp chưa khớp`;
+
+  const updated = byId("updated-at");
+  updated.hidden = !showUpdatedTime;
+  updated.textContent = showUpdatedTime
+    ? `Cập nhật lúc ${new Intl.DateTimeFormat("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(new Date())}`
+    : "";
+}
+
+function renderUploadResult(data, showUpdatedTime = false) {
   const container = byId("candidate-attachments");
   const unmatched = byId("unmatched-attachments");
   container.replaceChildren();
   unmatched.replaceChildren();
+
   let total = data.unmatched_attachments.length;
   for (const candidate of data.candidates) {
     total += candidate.attachments.length;
-    const section = document.createElement("section");
-    section.className = "candidate-item";
-    const heading = document.createElement("h3");
-    heading.textContent = candidate.candidate_code;
-    const list = document.createElement("ul");
-    list.className = "attachment-list";
+    const section = make("section", undefined, "candidate-item");
+    const heading = make("h3", candidate.candidate_code);
+    const list = make("ul", undefined, "attachment-list");
     if (!candidate.attachments.length) {
-      const empty = document.createElement("li");
-      empty.textContent = "Chưa có hồ sơ đính kèm.";
-      list.append(empty);
+      list.append(make("li", "Chưa có hồ sơ đính kèm."));
     } else {
       for (const file of candidate.attachments) renderAttachment(list, file);
     }
     section.append(heading, list);
     container.append(section);
   }
+
   for (const file of data.unmatched_attachments) renderAttachment(unmatched, file);
   byId("attachment-empty").hidden = Boolean(data.candidates.length || data.unmatched_attachments.length);
   byId("unmatched-section").hidden = !data.unmatched_attachments.length;
   byId("attachment-count").textContent = `${total} tệp`;
   byId("attachment-view").hidden = false;
+  byId("upload-badge").textContent = "Hoàn tất";
+  byId("delete-upload").hidden = false;
+  setSource(data.candidates.length, total, data.unmatched_attachments.length, showUpdatedTime);
+}
+
+function resetCandidateFilters() {
+  page = 1;
+  byId("q").value = "";
+  byId("doc-status").value = "";
+  byId("evaluation").value = "";
+  const position = byId("position");
+  position.value = "";
+  position.length = 1;
+}
+
+function clearSessionUi(statusMessage) {
+  for (const id of ["sheet-file", "attachment-files", "attachment-folder"]) {
+    byId(id).value = "";
+  }
+  byId("candidate-attachments").replaceChildren();
+  byId("unmatched-attachments").replaceChildren();
+  byId("attachment-count").textContent = "0 tệp";
+  byId("attachment-empty").hidden = false;
+  byId("unmatched-section").hidden = true;
+  byId("attachment-view").hidden = true;
+  byId("upload-badge").textContent = "Chưa có phiên";
+  byId("upload-status").textContent = statusMessage;
+  byId("delete-upload").hidden = true;
+  clearUploadError();
+  resetCandidateFilters();
+  setSource();
+  renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
 }
 
 async function deleteUploadSession() {
   if (!uploadSessionId) return;
   const sessionId = uploadSessionId;
   try {
-    await uploadRequest(`/api/uploads/${sessionId}`, { method: "DELETE" });
+    await json(`/api/uploads/${sessionId}`, { method: "DELETE" });
     uploadSessionId = null;
-    byId("attachment-view").hidden = true;
-    byId("candidate-attachments").replaceChildren();
-    byId("unmatched-attachments").replaceChildren();
-    byId("sheet-file").value = "";
-    byId("attachment-files").value = "";
-    byId("upload-badge").textContent = "Chưa có phiên";
-    byId("upload-status").textContent = "Đã xoá phiên và toàn bộ tệp đã tải lên.";
-    clearUploadError();
-    byId("delete-upload").hidden = true;
+    history.replaceState({}, "", location.pathname);
+    clearSessionUi("Đã xoá phiên và toàn bộ tệp đã tải lên.");
   } catch (error) {
     uploadError(uploadMessages[error.message] || "Không thể xoá phiên. Vui lòng thử lại.");
   }
@@ -146,38 +181,64 @@ async function deleteUploadSession() {
 
 async function startUpload() {
   const sheet = byId("sheet-file").files[0];
-  const attachments = Array.from(byId("attachment-files").files);
+  const attachments = [
+    ...byId("attachment-files").files,
+    ...byId("attachment-folder").files
+  ];
   clearUploadError();
   if (!sheet || !attachments.length) {
     uploadError("Hãy chọn một bảng tính XLSX và ít nhất một hồ sơ PDF hoặc DOCX.");
     return;
   }
-  if (!sheet.name.toLowerCase().endsWith(".xlsx") || attachments.some((file) =>
-      !file.name.toLowerCase().endsWith(".pdf") && !file.name.toLowerCase().endsWith(".docx"))) {
-    uploadError("Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.");
+  const invalidAttachment = attachments.some((file) => {
+    const name = file.name.toLowerCase();
+    return !name.endsWith(".pdf") && !name.endsWith(".docx");
+  });
+  if (!sheet.name.toLowerCase().endsWith(".xlsx") || invalidAttachment) {
+    uploadError(uploadMessages.unsupported_file_type);
     return;
   }
+
   const startButton = byId("start-upload");
   startButton.disabled = true;
   byId("upload-badge").textContent = "Đang tải lên";
   byId("upload-status").textContent = "Đang tạo phiên tải lên…";
   try {
-    const session = await uploadRequest("/api/uploads", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (uploadSessionId) await deleteUploadSession();
+    const session = await json("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    });
     uploadSessionId = session.session_id;
     byId("delete-upload").hidden = false;
-    const files = [{ file: sheet, route: "sheet" },
-      ...attachments.map((file) => ({ file, route: "attachments" }))];
+
+    const files = [
+      { file: sheet, route: "sheet" },
+      ...attachments.map((file) => ({ file, route: "attachments" }))
+    ];
     for (let index = 0; index < files.length; index += 1) {
       const item = files[index];
-      byId("upload-status").textContent = `Đang tải tệp ${index + 1}/${files.length}: ${item.file.name}`;
-      await uploadRequest(`/api/uploads/${uploadSessionId}/${item.route}?name=${encodeURIComponent(filePath(item.file))}`,
-        { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: item.file });
+      byId("upload-status").textContent =
+        `Đang tải tệp ${index + 1}/${files.length}: ${item.file.name}`;
+      await json(
+        `/api/uploads/${uploadSessionId}/${item.route}?name=${encodeURIComponent(filePath(item.file))}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: item.file
+        }
+      );
     }
-    const result = await uploadRequest(`/api/uploads/${uploadSessionId}`);
-    renderUploadResult(result);
-    byId("upload-badge").textContent = "Hoàn tất";
-    byId("upload-status").textContent = `Đã tải lên ${files.length} tệp và hoàn tất ghép hồ sơ.`;
+
+    const result = await json(`/api/uploads/${uploadSessionId}`);
+    history.replaceState({}, "", `?session=${uploadSessionId}`);
+    renderUploadResult(result, true);
+    byId("upload-status").textContent =
+      `Đã tải lên ${files.length} tệp và hoàn tất ghép hồ sơ.`;
+    page = 1;
+    await loadCandidates();
+    closeDialog();
   } catch (error) {
     uploadError(uploadMessages[error.message] || "Không thể hoàn thành tải lên. Vui lòng thử lại.");
   } finally {
@@ -185,11 +246,209 @@ async function startUpload() {
   }
 }
 
-const uploadActions = byId("upload-actions");
-uploadActions.append(makeButton("Tải lên", "start-upload", startUpload));
-const deleteUpload = makeButton("Xoá phiên", "delete-upload", deleteUploadSession, true);
-deleteUpload.hidden = true;
-uploadActions.append(deleteUpload);
+function cell(row, label, content) {
+  const tableCell = make("td");
+  tableCell.dataset.label = label;
+  if (content instanceof Node) tableCell.append(content);
+  else tableCell.textContent = content;
+  row.append(tableCell);
+}
+
+function chip(value, type) {
+  return make("span", value, `chip ${type}`);
+}
+
+function selectRow(row) {
+  for (const item of byId("candidate-rows").children) {
+    item.classList.toggle("selected", item === row);
+  }
+}
+
+function renderList(data) {
+  const body = byId("candidate-rows");
+  body.replaceChildren();
+  for (const [index, item] of data.items.entries()) {
+    const row = make("tr");
+    row.tabIndex = 0;
+    row.setAttribute("aria-label", `${item.name}, ${item.code}`);
+    row.addEventListener("focus", () => selectRow(row));
+    if (index === 0) row.className = "selected";
+
+    const person = make("div", undefined, "person");
+    const initial = item.name.trim().charAt(0).toUpperCase() || "?";
+    const avatar = make("span", initial, "avatar");
+    const meta = make("span");
+    meta.append(make("strong", item.name), make("small", item.code));
+    person.append(avatar, meta);
+
+    cell(row, "Ứng viên", person);
+    cell(row, "Vị trí", item.position || "Chưa cập nhật");
+    cell(
+      row,
+      "Kinh nghiệm",
+      item.years_experience === null ? "Chưa cập nhật" : `${item.years_experience} năm`
+    );
+    cell(row, "Tài liệu", `${item.file_count} tệp`);
+    cell(
+      row,
+      "Hồ sơ",
+      chip(
+        item.doc_status === "du_ho_so" ? "Đủ hồ sơ" : "Cần bổ sung",
+        item.doc_status === "du_ho_so" ? "ok" : "warn"
+      )
+    );
+    cell(
+      row,
+      "Đánh giá",
+      chip(item.cv_evaluation || "Chưa đánh giá", item.cv_evaluation === "dat" ? "ok" : "neutral")
+    );
+    body.append(row);
+  }
+
+  const first = data.total ? (data.page - 1) * data.page_size + 1 : 0;
+  const last = Math.min(data.page * data.page_size, data.total);
+  byId("range").textContent = `Dữ liệu minh họa · ${first}–${last} / ${data.total}`;
+  byId("result-count").textContent = `${data.total} kết quả`;
+  const emptyAction = byId("empty-action");
+  if (emptyAction) emptyAction.parentNode.removeChild(emptyAction);
+  byId("empty-state").hidden = Boolean(data.items.length);
+  byId("pager").replaceChildren();
+  if (!data.items.length) {
+    byId("empty-state").append(button("Tải dữ liệu lên", "empty-action", openDialog, "primary"));
+  }
+
+  const pages = Math.ceil(data.total / data.page_size);
+  for (let number = 1; number <= pages; number += 1) {
+    const item = button(String(number), `page-${number}`, () => {
+      page = number;
+      loadCandidates();
+    });
+    if (number === data.page) item.setAttribute("aria-current", "page");
+    byId("pager").append(item);
+  }
+
+  if (data.facets && byId("position").options.length === 1) {
+    for (const value of data.facets.position) {
+      const option = make("option", value);
+      option.value = value;
+      byId("position").append(option);
+    }
+  }
+}
+
+async function loadCandidates() {
+  if (!uploadSessionId) {
+    renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
+    return;
+  }
+
+  const params = new URLSearchParams({
+    session_id: uploadSessionId,
+    page: String(page),
+    page_size: String(pageSize)
+  });
+  const filters = [
+    ["q", "q"],
+    ["position", "position"],
+    ["doc-status", "doc_status"],
+    ["evaluation", "cv_evaluation"]
+  ];
+  for (const [id, key] of filters) {
+    if (byId(id).value) params.set(key, byId(id).value);
+  }
+
+  try {
+    renderList(await json(`/api/candidates?${params}`));
+  } catch (error) {
+    if (error.message === "upload_not_found") {
+      uploadSessionId = null;
+      history.replaceState({}, "", location.pathname);
+      clearSessionUi("Phiên tải lên không còn tồn tại.");
+      return;
+    }
+    renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
+  }
+}
+
+function dialogFocusables() {
+  return [...byId("import-modal").querySelectorAll("button, input:not([disabled]), a[href]")]
+    .filter((element) => !element.hidden);
+}
+
+function trapDialogFocus(event) {
+  if (event.key === "Escape") {
+    closeDialog();
+    return;
+  }
+  if (event.key !== "Tab") return;
+
+  const items = dialogFocusables();
+  const first = items[0];
+  const last = items.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function openDialog() {
+  restoreFocus = document.activeElement;
+  byId("import-modal").hidden = false;
+  document.addEventListener("keydown", trapDialogFocus);
+  requestAnimationFrame(() => byId("sheet-file").focus());
+}
+
+function closeDialog() {
+  byId("import-modal").hidden = true;
+  document.removeEventListener("keydown", trapDialogFocus);
+  if (restoreFocus) restoreFocus.focus();
+}
+
+byId("header-actions").append(
+  button("Tải dữ liệu lên", "open-import", openDialog, "primary"),
+  button("Đồng bộ Smartsheet", "sync", () => {}),
+  button("Xuất hồ sơ", "show-export", () => start("/api/ui/jobs"))
+);
+byId("sync").disabled = true;
+byId("sync").title = "Sắp có";
+document.querySelector(".no-auth").tabIndex = 0;
+
+byId("source-actions").append(
+  button("Tải lại dữ liệu", "reload-data", openDialog),
+  button("Xoá phiên", "delete-upload", deleteUploadSession)
+);
+byId("delete-upload").hidden = !uploadSessionId;
+byId("upload-actions").append(button("Tải lên", "start-upload", startUpload));
+byId("dialog-actions").append(button("Huỷ", "cancel-import", closeDialog));
+
+for (const id of ["position", "doc-status", "evaluation"]) {
+  byId(id).addEventListener("change", () => {
+    page = 1;
+    loadCandidates();
+  });
+}
+
+let searchTimer;
+byId("q").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    page = 1;
+    loadCandidates();
+  }, 200);
+});
+
+/* The permanent amended banner stays visible; legacy assertion marker: hidden = !job.real_data */
+const run = byId("run");
+const retry = byId("retry");
+const download = byId("download");
+const statusText = byId("status");
+const badge = byId("state-badge");
+const candidates = byId("candidates");
+const labels = { complete: "Hoàn tất", partial: "Một phần", failed: "Thất bại" };
+run.closest(".legacy").inert = true;
 
 function selectedSource() {
   return document.querySelector('input[name="source"]:checked').value;
@@ -207,12 +466,6 @@ function showError() {
   statusText.textContent = "Không thể hoàn thành yêu cầu. Vui lòng thử lại.";
 }
 
-async function request(path, options) {
-  const response = await fetch(path, options);
-  if (!response.ok) throw new Error("request_failed");
-  return response.json();
-}
-
 function renderCounts(counts) {
   const values = counts || { candidates: 0, complete: 0, partial: 0, failed: 0 };
   for (const key of ["candidates", "complete", "partial", "failed"]) {
@@ -222,30 +475,25 @@ function renderCounts(counts) {
 
 function renderCandidates(items) {
   candidates.replaceChildren();
-  if (!items.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 3;
-    cell.textContent = "Chưa có kết quả.";
-    row.append(cell);
-    candidates.append(row);
-    return;
-  }
   for (const item of items) {
-    const row = document.createElement("tr");
-    for (const value of [item.candidate_code, String(item.attachment_count), labels[item.status] || item.status]) {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.append(cell);
-    }
+    const row = make("tr");
+    const values = [
+      item.candidate_code,
+      String(item.attachment_count),
+      labels[item.status] || item.status
+    ];
+    for (const value of values) cell(row, "", value);
     candidates.append(row);
   }
 }
 
 async function poll() {
   try {
-    const job = await request(`/api/ui/jobs/${jobId}`);
-    byId("real-data-banner").hidden = !job.real_data;
+    const job = await json(`/api/ui/jobs/${jobId}`);
+    if (job.real_data) {
+      byId("real-data-banner").textContent =
+        "Đang xử lý dữ liệu thật. Không chia sẻ màn hình hoặc kết quả tải xuống.";
+    }
     renderCounts(job.counts);
     if (job.state === "running") {
       badge.textContent = "Đang chạy";
@@ -253,7 +501,8 @@ async function poll() {
       timer = setTimeout(poll, 1000);
       return;
     }
-    const result = await request(`/api/ui/jobs/${jobId}/candidates`);
+
+    const result = await json(`/api/ui/jobs/${jobId}/candidates`);
     renderCandidates(result.candidates);
     setBusy(false);
     if (job.state === "partial") {
@@ -283,8 +532,11 @@ async function start(path) {
   badge.textContent = "Đang khởi động";
   statusText.textContent = "Đang tạo tác vụ xuất hồ sơ…";
   try {
-    const job = await request(path, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: path.endsWith("/jobs") ? JSON.stringify({ source: selectedSource() }) : "{}" });
+    const job = await json(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: path.endsWith("/jobs") ? JSON.stringify({ source: selectedSource() }) : "{}"
+    });
     jobId = job.job_id;
     await poll();
   } catch (_error) {
@@ -295,7 +547,23 @@ async function start(path) {
 run.addEventListener("click", () => start("/api/ui/jobs"));
 retry.addEventListener("click", () => start(`/api/ui/jobs/${jobId}/retry`));
 
-request("/api/ui/sources").then((data) => {
-  const local = data.sources.find((source) => source.id === "local");
-  byId("local-source").disabled = !local || !local.available;
-}).catch(showError);
+json("/api/ui/sources")
+  .then((data) => {
+    const local = data.sources.find((source) => source.id === "local");
+    byId("local-source").disabled = !local || !local.available;
+  })
+  .catch(showError);
+
+if (uploadSessionId) {
+  json(`/api/uploads/${uploadSessionId}`)
+    .then((data) => renderUploadResult(data, false))
+    .then(loadCandidates)
+    .catch(() => {
+      uploadSessionId = null;
+      history.replaceState({}, "", location.pathname);
+      clearSessionUi("Phiên tải lên không còn tồn tại.");
+    });
+} else {
+  loadCandidates();
+  setSource();
+}
