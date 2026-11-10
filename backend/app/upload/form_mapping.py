@@ -1,0 +1,146 @@
+"""Privacy boundary for rows exported by the Vinmec application form."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import re
+import unicodedata
+
+
+FORM_HEADERS = (
+    "Primary Column", "Ngày nộp CV", "Đánh giá CV", "Kết quả phỏng vấn",
+    "Bệnh viện mong muốn làm việc:", "Vị trí ứng tuyển thuộc Khối:",
+    "(Khối Chuyên môn) Vị trí ứng tuyển:",
+    "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển",
+    "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:",
+    "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Họ tên Anh/Chị:",
+    "Số giấy phép hành nghề:", "Tóm tắt về kinh nghiệm của Anh/Chị:",
+    "Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:", "Bằng cấp cao nhất:",
+    "EMAIL của Anh/Chị thường sử dụng:", "Số điện thoại Anh/Chị:",
+    "Địa chỉ hiện tại:", "Anh/Chị đã có Chứng chỉ hành nghề chưa?", "Giới tính:",
+    "Chuyên ngành đào tạo:", "Anh/Chị đã từng ứng tuyển vào Vinmec chưa?",
+    "Ngày tháng năm sinh:", "Số CMT/ CCCD:", "Tên trường học:",
+    "Thời gian dự kiến hoàn thiện Chứng chỉ hành nghề:",
+    "Ngày cấp giấy phép hành nghề:", "CME/CNE/SPECIALIST CERTIFICATE:",
+    "Thời gian có thể nhận việc:", "Thu nhập hiện tại của Anh/Chị? (Triệu)",
+    "Thu nhập mong muốn của Anh/Chị? (Triệu)",
+    "Anh/Chị biết đến tin tuyển dụng qua kênh nào?", "Nơi làm việc của CBNV:",
+    "Thông tin CBNV:", "BẢO VỆ DỮ LIỆU CÁ NHÂN",
+    "Hình thức làm việc Anh/Chị mong muốn:",
+)
+
+NAME = "Họ tên Anh/Chị:"
+BLOCK = "Vị trí ứng tuyển thuộc Khối:"
+HOSPITAL = "Bệnh viện mong muốn làm việc:"
+PROFESSIONAL_POSITION = "(Khối Chuyên môn) Vị trí ứng tuyển:"
+PROFESSIONAL_DEPARTMENT = "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển"
+SUPPORT_POSITION = "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:"
+SUPPORT_DEPARTMENT = "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:"
+LICENCE = "Số giấy phép hành nghề:"
+YEARS = "Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:"
+DEGREE = "Bằng cấp cao nhất:"
+CERTIFICATE = "Anh/Chị đã có Chứng chỉ hành nghề chưa?"
+CONSENT = "BẢO VỆ DỮ LIỆU CÁ NHÂN"
+
+# These source columns are intentionally never represented by CandidateRecord.
+SENSITIVE_HEADERS = frozenset({
+    LICENCE, "EMAIL của Anh/Chị thường sử dụng:", "Số điện thoại Anh/Chị:",
+    "Địa chỉ hiện tại:", "Ngày tháng năm sinh:", "Số CMT/ CCCD:",
+    "Ngày cấp giấy phép hành nghề:", "Thu nhập hiện tại của Anh/Chị? (Triệu)",
+    "Thu nhập mong muốn của Anh/Chị? (Triệu)", "Thông tin CBNV:",
+})
+
+
+def normalize_header(value: str) -> str:
+    """Return the comparison form used for every incoming header."""
+    return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
+
+
+_CANONICAL = {normalize_header(header): header for header in FORM_HEADERS}
+FORM_MATCH_MIN_HEADERS = len(FORM_HEADERS) - 1
+
+
+class FormMappingError(ValueError):
+    """A coded structural error which never includes row values."""
+
+    code = "missing_required_header"
+
+    def __init__(self, header: str):
+        self.header = header
+        super().__init__(header)
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateRecord:
+    candidate_code: str
+    full_name: str
+    hospital: str
+    block: str
+    position: str
+    department: str
+    licence_present: bool
+    experience_years: int | None
+    highest_degree: str
+    practising_certificate: bool | None
+    consent: bool | None
+
+
+def recognized_headers(headers: list[str]) -> dict[str, int]:
+    """Map recognised canonical headers to their input column indexes."""
+    result: dict[str, int] = {}
+    for index, value in enumerate(headers):
+        canonical = _CANONICAL.get(normalize_header(value))
+        if canonical is not None and canonical not in result:
+            result[canonical] = index
+    return result
+
+
+def looks_like_form(headers: list[str]) -> bool:
+    """Identify near-complete form exports, including one missing required header."""
+    return len(recognized_headers(headers)) >= FORM_MATCH_MIN_HEADERS
+
+
+def _boolean(value: str) -> bool | None:
+    normalized = normalize_header(value)
+    if normalized in {"có", "đã có", "true", "yes", "1"}:
+        return True
+    if normalized in {"không", "chưa", "chưa có", "false", "no", "0"}:
+        return False
+    return None
+
+
+def _years(value: str) -> int | None:
+    stripped = value.strip()
+    return int(stripped) if re.fullmatch(r"[0-9]+", stripped) else None
+
+
+def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRecord]:
+    """Drop unapproved columns and return import-order candidate records."""
+    columns = recognized_headers(headers)
+    for required in (NAME, BLOCK):
+        if required not in columns:
+            raise FormMappingError(required)
+
+    def value(row: list[str], header: str) -> str:
+        index = columns.get(header)
+        return row[index].strip() if index is not None and index < len(row) else ""
+
+    records = []
+    for number, row in enumerate(rows, 1):
+        block = value(row, BLOCK)
+        professional = normalize_header(block) == normalize_header("Chuyên môn")
+        position_header = PROFESSIONAL_POSITION if professional else SUPPORT_POSITION
+        department_header = PROFESSIONAL_DEPARTMENT if professional else SUPPORT_DEPARTMENT
+        records.append(CandidateRecord(
+            candidate_code=f"UV-{number:05d}", full_name=value(row, NAME),
+            hospital=value(row, HOSPITAL), block=block, position=value(row, position_header),
+            department=value(row, department_header), licence_present=bool(value(row, LICENCE)),
+            experience_years=_years(value(row, YEARS)), highest_degree=value(row, DEGREE),
+            practising_certificate=_boolean(value(row, CERTIFICATE)),
+            consent=_boolean(value(row, CONSENT)),
+        ))
+    return records
+
+
+def serialize_records(records: list[CandidateRecord]) -> list[dict]:
+    return [asdict(record) for record in records]

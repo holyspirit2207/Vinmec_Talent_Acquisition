@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.upload.candidates import candidate_listing
+from app.upload.form_mapping import FormMappingError
 from app.upload.store import UploadError, UploadStore, valid_id
 
 
@@ -17,6 +18,8 @@ POST_BODY_MAX_BYTES = 64
 
 
 def _error(exc: UploadError) -> JSONResponse:
+    if exc.code == "missing_required_header":
+        return JSONResponse({"error": {"code": exc.code}}, status_code=exc.status)
     return JSONResponse({"error": {"code": exc.code, "message": exc.message}}, status_code=exc.status)
 
 
@@ -99,6 +102,8 @@ async def _put(request: Request, session_id: str, name: str, kind: str):
         _validate_ids(session_id)
         return await _store(request).store_stream(session_id, kind, name, request.stream(),
             request.headers.get("content-length"))
+    except FormMappingError as exc:
+        return _error(UploadError(422, exc.code, exc.header))
     except UploadError as exc:
         return _error(exc)
 
@@ -119,6 +124,12 @@ def get_upload(request: Request, session_id: str):
         _validate_ids(session_id)
         sheet_file, meta = _store(request).open_sheet(session_id)
         try:
+            if "candidate_records" in meta:
+                attachments = [item for item in meta["files"].values()
+                    if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
+                return {"candidates": [{**record, "attachments": []}
+                    for record in meta["candidate_records"]],
+                    "unmatched_attachments": attachments}
             return candidate_listing(sheet_file, meta)
         finally:
             if sheet_file is not None:
