@@ -18,6 +18,41 @@
       <p>Chọn nguồn, chạy tác vụ và tải gói ZIP khi hoàn tất.</p>
     </header>
 
+    <section class="card upload-card" aria-labelledby="upload-heading">
+      <div class="section-heading">
+        <h2 id="upload-heading">Tải hồ sơ lên</h2>
+        <span id="upload-badge" class="badge">Chưa có phiên</span>
+      </div>
+      <p>Chọn bảng tính ứng viên và các hồ sơ PDF hoặc DOCX. Dữ liệu chỉ được xử lý trên máy này.</p>
+      <div class="upload-fields">
+        <div class="file-field">
+          <label for="sheet-file">Bảng tính ứng viên (.xlsx)</label>
+          <input id="sheet-file" type="file" accept=".xlsx">
+        </div>
+        <div class="file-field">
+          <label for="attachment-files">Hồ sơ đính kèm (nhiều tệp .pdf hoặc .docx)</label>
+          <input id="attachment-files" type="file" accept=".pdf,.docx" multiple>
+          <small>Nếu chọn từ thư mục, cấu trúc thư mục mã ứng viên sẽ được giữ lại.</small>
+        </div>
+      </div>
+      <div id="upload-actions" class="actions"></div>
+      <p id="upload-status" class="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p>
+      <p id="upload-error" class="upload-error" role="alert" hidden></p>
+    </section>
+
+    <section id="attachment-view" class="card" aria-labelledby="attachments-heading" hidden>
+      <div class="section-heading">
+        <h2 id="attachments-heading">Hồ sơ theo ứng viên</h2>
+        <span id="attachment-count" class="badge">0 tệp</span>
+      </div>
+      <p id="attachment-empty">Chưa có ứng viên hoặc tệp đính kèm trong phiên.</p>
+      <div id="candidate-attachments" class="candidate-list"></div>
+      <section id="unmatched-section" aria-labelledby="unmatched-heading" hidden>
+        <h3 id="unmatched-heading">Tệp chưa khớp ứng viên</h3>
+        <ul id="unmatched-attachments" class="attachment-list"></ul>
+      </section>
+    </section>
+
     <section class="card controls" aria-labelledby="source-heading">
       <fieldset>
         <legend id="source-heading">Nguồn dữ liệu</legend>
