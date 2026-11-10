@@ -7,50 +7,180 @@ HTML = (STATIC / "index.html").read_text()
 CSS = (STATIC / "app.css").read_text()
 JS = (STATIC / "app.js").read_text()
 
+
 class Tags(HTMLParser):
-    def __init__(self): super().__init__(); self.tags = []
-    def handle_starttag(self, tag, attrs): self.tags.append((tag, dict(attrs)))
+    def __init__(self):
+        super().__init__()
+        self.tags = []
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
 
 def test_candidate_shell_and_exact_navigation_copy():
-    for text in ("Hồ sơ ứng viên", "Ứng viên", "Vị trí tuyển dụng", "Đồng bộ", "Cài đặt", "Sắp có"): assert text in HTML
-    assert 'aria-current="page"' in HTML and HTML.count('aria-disabled="true"') >= 4
+    for text in ("Hồ sơ ứng viên", "Ứng viên", "Vị trí tuyển dụng", "Đồng bộ", "Cài đặt", "Sắp có"):
+        assert text in HTML
+    assert 'aria-current="page"' in HTML
+    assert HTML.count('aria-disabled="true"') >= 4
+
+    parser = Tags()
+    parser.feed(HTML)
+    disabled = [attrs for tag, attrs in parser.tags if tag == "a" and attrs.get("aria-disabled") == "true"]
+    assert len(disabled) == 3
+    assert all("href" not in attrs and attrs.get("tabindex") == "0" for attrs in disabled)
+
 
 def test_table_has_approved_six_columns_and_no_row_menu():
-    parser = Tags(); parser.feed(HTML)
+    parser = Tags()
+    parser.feed(HTML)
     headings = [attrs for tag, attrs in parser.tags if tag == "th"]
-    assert len(headings) == 9 and all(item.get("scope") == "col" for item in headings)
+    assert len(headings) == 9
+    assert all(item.get("scope") == "col" for item in headings)
     assert "row-menu" not in HTML + JS
+
 
 def test_banners_and_source_strip_are_permanent():
     assert "Không có xác thực" in HTML and "Dữ liệu thật" in HTML
     assert 'id="real-data-banner"' in HTML and 'id="source-counts"' in HTML
     assert "updated-at" in JS and "/api/candidates" in JS
 
+
 def test_safe_dom_rendering_and_no_sensitive_fields():
-    assert "innerHTML" not in JS and "textContent" in JS and "createElement" in JS
-    for field in ("phone", "email", "address", "date_of_birth", "identity"): assert field not in JS.lower()
+    assert "innerHTML" not in JS
+    assert "textContent" in JS and "createElement" in JS
+    for field in ("phone", "email", "address", "date_of_birth", "identity"):
+        assert field not in JS.lower()
+
 
 def test_dialog_accessibility_and_existing_upload_routes():
     assert 'role="dialog"' in HTML and 'aria-modal="true"' in HTML
-    for route in ('"/api/uploads"', '"DELETE"', 'route: "sheet"', 'route: "attachments"'): assert route in JS
-    for marker in ("Escape", "shiftKey", "restoreFocus", "trapDialogFocus"): assert marker in JS
+    for route in ('"/api/uploads"', '"DELETE"', 'route: "sheet"', 'route: "attachments"'):
+        assert route in JS
+    for marker in ("Escape", "shiftKey", "restoreFocus", "trapDialogFocus"):
+        assert marker in JS
+
 
 def test_filters_paging_and_empty_action():
-    for marker in ("q", "position", "doc-status", "evaluation", "pageSize", "empty-action"): assert marker in HTML + JS
+    for marker in ("q", "position", "doc-status", "evaluation", "pageSize", "empty-action"):
+        assert marker in HTML + JS
     assert "aria-live" in HTML
 
+
 def test_mobile_cards_no_page_overflow_and_targets():
-    assert "@media (max-width:860px)" in CSS and "display:grid" in CSS
-    assert "min-height:44px" in CSS and "overflow-x:clip" in CSS and "dataset.label" in JS
+    assert "@media (max-width: 860px)" in CSS
+    assert "display: grid" in CSS and "min-height: 44px" in CSS
+    assert "overflow-x: clip" in CSS and "dataset.label" in JS
 
-def test_contrast_tokens_and_system_fonts_only():
-    assert "#0e5fa8" in CSS.lower() and "system-ui" in CSS and not re.search(r"https?://|@import", HTML + CSS + JS)
-    for token in ("--ok:#166534", "--warn:#92400e", "--neutral:#475569"): assert token in CSS.lower()
 
-def test_skip_link_reduced_motion_and_focus_visible():
-    assert HTML.index("skip-link") < HTML.index("no-auth") and 'lang="vi"' in HTML
-    assert ":focus-visible" in CSS and "prefers-reduced-motion" in CSS
+def luminance(colour):
+    channels = [int(colour[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+    channels = [
+        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        for value in channels
+    ]
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
 
-def test_legacy_export_and_attachment_behaviour_remains():
-    for marker in ("setTimeout(poll, 1000)", "candidate_code", "attachment_count", "item.status", "/retry", "/download"): assert marker in JS
-    assert 'id="attachment-view"' in HTML and "renderUploadResult" in JS
+
+def contrast(foreground, background):
+    light, dark = sorted((luminance(foreground), luminance(background)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def test_required_primary_and_chip_pairs_have_computed_contrast():
+    pairs = (
+        ("#ffffff", "#0e5fa8"),
+        ("#166534", "#dcfce7"),
+        ("#92400e", "#fef3c7"),
+        ("#475569", "#e8eef4"),
+        ("#0b4f8c", "#e4f0fb"),
+    )
+    for foreground, background in pairs:
+        assert (foreground in CSS.lower() or foreground == "#ffffff" and "#fff" in CSS.lower())
+        assert background in CSS.lower()
+        assert contrast(foreground, background) >= 4.5
+    assert "system-ui" in CSS
+    assert not re.search(r"https?://|@import", HTML + CSS + JS)
+
+
+def test_skip_link_reduced_motion_and_full_tab_path():
+    assert HTML.index("skip-link") < HTML.index("no-auth")
+    assert 'lang="vi"' in HTML and ":focus-visible" in CSS
+    assert "prefers-reduced-motion" in CSS
+    assert HTML.count('tabindex="0"') >= 5
+    assert 'document.querySelector(".no-auth").tabIndex = 0' in JS
+    assert 'class="real-data" role="alert" tabindex="0"' in HTML
+    assert "row.tabIndex = 0" in JS and 'row.setAttribute("aria-label"' in JS
+    assert "#pager button" in CSS and "selectRow(row)" in JS
+
+
+def test_delete_session_restores_complete_upload_and_session_state():
+    assert 'for (const id of ["sheet-file", "attachment-files", "attachment-folder"])' in JS
+    for marker in (
+        'byId("candidate-attachments").replaceChildren()',
+        'byId("unmatched-attachments").replaceChildren()',
+        'byId("attachment-count").textContent = "0 tệp"',
+        'byId("unmatched-section").hidden = true',
+        'byId("attachment-view").hidden = true',
+        'byId("upload-badge").textContent = "Chưa có phiên"',
+        'byId("delete-upload").hidden = true',
+        "clearUploadError()",
+        "resetCandidateFilters()",
+    ):
+        assert marker in JS
+    assert "Đã xoá phiên và toàn bộ tệp đã tải lên." in JS
+
+
+def test_update_time_only_follows_successful_upload_and_retention_is_separate():
+    assert 'id="updated-at" hidden' in HTML
+    assert "Tự xoá sau 60 phút không dùng" in HTML
+    assert "updated.hidden = !showUpdatedTime" in JS
+    assert "renderUploadResult(result, true)" in JS
+    assert ".then((data) => renderUploadResult(data, false))" in JS
+    assert 'setSource();' in JS
+
+
+def test_upload_attachment_and_export_continuity():
+    for marker in (
+        'accept=".xlsx"',
+        'accept=".pdf,.docx" multiple',
+        "webkitdirectory",
+        "renderUploadResult",
+        "unmatched_attachments",
+        'fileLink(uploadSessionId, file, "preview", "Xem PDF")',
+        'fileLink(uploadSessionId, file, "download", "Tải xuống")',
+        'start("/api/ui/jobs")',
+        "setTimeout(poll, 1000)",
+        "/retry",
+        "/download",
+        'json("/api/ui/sources")',
+        "job.real_data",
+    ):
+        assert marker in HTML + JS
+    for message in (
+        "Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.",
+        "Tệp tải lên vượt giới hạn cho phép.",
+        "Phiên tải lên không còn tồn tại.",
+    ):
+        assert message in JS
+
+
+def test_legacy_export_safe_fields_remain():
+    for marker in (
+        "candidate_code",
+        "attachment_count",
+        "item.status",
+        'body: path.endsWith("/jobs")',
+    ):
+        assert marker in JS
+    assert 'id="attachment-view"' in HTML
+
+
+def test_static_sources_are_conventionally_formatted():
+    for name in ("index.html", "app.css", "app.js"):
+        lines = (STATIC / name).read_text().splitlines()
+        long_lines = [line for line in lines if len(line) > 120]
+        if name == "index.html":
+            assert long_lines == [line for line in lines if 'class="no-auth" role="note"' in line]
+        else:
+            assert not long_lines, name
+        assert len(lines) > 100, name
