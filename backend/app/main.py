@@ -10,6 +10,8 @@ from .web.guard import LoopbackGuardMiddleware
 from .web.jobs import JobManager
 from .web.page import router as page_router
 from .web.routes import router
+from .web.uploads import router as upload_router
+from .upload.store import UploadError, UploadStore
 
 log = logging.getLogger(__name__)
 
@@ -21,6 +23,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(LoopbackGuardMiddleware)
     app.include_router(page_router)
     app.include_router(router)
+    app.include_router(upload_router)
+
+    try:
+        UploadStore(app.state.settings.data_dir).purge_all()
+    except UploadError as exc:
+        log.warning("Upload startup cleanup skipped error_code=%s", exc.code)
 
     @app.exception_handler(Exception)
     async def internal_error(_request: Request, _exc: Exception):

@@ -1,0 +1,473 @@
+"""Private, bounded upload storage using server-chosen paths only."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import threading
+import unicodedata
+from uuid import uuid4
+import zipfile
+import xml.etree.ElementTree as ET
+
+
+ID_RE = re.compile(r"[0-9a-f]{32}")
+SHEET_MAX_BYTES = 10 * 1024 * 1024
+ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+SESSION_MAX_BYTES = 100 * 1024 * 1024
+ATTACHMENT_MAX_COUNT = 50
+MAX_LIVE_SESSIONS = 3
+SESSION_IDLE_TTL_SECONDS = 60 * 60
+ZIP_MAX_ENTRIES = 1000
+ZIP_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+_BLOCKED_INNER_SUFFIXES = {".xls", ".xlsx", ".xlsm", ".csv", ".doc", ".docx",
+    ".pdf", ".html", ".svg", ".zip", ".exe"}
+
+
+def valid_id(value: str) -> bool:
+    """Validate an opaque ID without constructing or inspecting any path."""
+    return ID_RE.fullmatch(value) is not None
+
+
+def _lock(key: str) -> threading.RLock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.RLock())
+
+
+class UploadError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        self.status, self.code, self.message = status, code, message
+        super().__init__(code)
+
+
+def sanitize_display_name(value: str) -> str:
+    value = unicodedata.normalize("NFC", value.replace("\x00", ""))
+    value = re.split(r"[/\\]", value)[-1]
+    value = re.sub(r"^[A-Za-z]:", "", value)
+    value = "".join(char for char in value if not unicodedata.category(char).startswith("C"))
+    value = " ".join(value.split())[:120].strip()
+    return value or "tep-khong-ten"
+
+
+class UploadStore:
+    def __init__(self, data_dir: Path | str):
+        self.root = (Path(data_dir).resolve() / "uploads").resolve()
+        self.repo_root = Path(__file__).resolve().parents[3]
+        self.root_lock = _lock(str(self.root))
+
+    def ensure_available(self) -> None:
+        if self.root == self.repo_root or self.root.is_relative_to(self.repo_root):
+            raise UploadError(503, "unsafe_data_dir", "Hãy đặt DATA_DIR bên ngoài repository")
+
+    @staticmethod
+    def _lstat(path: Path) -> os.stat_result:
+        try:
+            return path.lstat()
+        except OSError:
+            raise UploadError(404, "upload_not_found", "Không tìm thấy dữ liệu tải lên")
+
+    @classmethod
+    def _regular(cls, path: Path) -> None:
+        mode = cls._lstat(path).st_mode
+        if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+            raise UploadError(404, "upload_not_found", "Không tìm thấy dữ liệu tải lên")
+
+    @classmethod
+    def _directory(cls, path: Path) -> None:
+        mode = cls._lstat(path).st_mode
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            raise UploadError(404, "upload_not_found", "Không tìm thấy dữ liệu tải lên")
+
+    @staticmethod
+    def _open(path: Path, flags: int, mode: int = 0o600):
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+        writing = bool(flags & (os.O_WRONLY | os.O_RDWR))
+        return os.fdopen(os.open(path, flags, mode), "wb" if writing else "rb")
+
+    def _session_fd(self, session: Path) -> int:
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        directory = getattr(os, "O_DIRECTORY", 0)
+        root_fd = os.open(self.root, os.O_RDONLY | directory | nofollow)
+        try:
+            return os.open(session.name, os.O_RDONLY | directory | nofollow, dir_fd=root_fd)
+        finally:
+            os.close(root_fd)
+
+    def _open_session_file(self, session: Path, parts: tuple[str, ...], flags: int,
+            mode: int = 0o600):
+        if os.name != "posix":
+            return self._open(session.joinpath(*parts), flags, mode)
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        directory = getattr(os, "O_DIRECTORY", 0)
+        current = self._session_fd(session)
+        try:
+            for part in parts[:-1]:
+                next_fd = os.open(part, os.O_RDONLY | directory | nofollow, dir_fd=current)
+                os.close(current)
+                current = next_fd
+            fd = os.open(parts[-1], flags | nofollow, mode, dir_fd=current)
+        finally:
+            os.close(current)
+        writing = bool(flags & (os.O_WRONLY | os.O_RDWR))
+        return os.fdopen(fd, "wb" if writing else "rb")
+
+    def _unlink_session_file(self, session: Path, folder: str, filename: str) -> None:
+        if os.name != "posix":
+            (session / folder / filename).unlink(missing_ok=True)
+            return
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        directory = getattr(os, "O_DIRECTORY", 0)
+        session_fd = self._session_fd(session)
+        try:
+            folder_fd = os.open(folder, os.O_RDONLY | directory | nofollow, dir_fd=session_fd)
+            try:
+                try: os.unlink(filename, dir_fd=folder_fd)
+                except FileNotFoundError: pass
+            finally:
+                os.close(folder_fd)
+        finally:
+            os.close(session_fd)
+
+    def _unlink_root_name(self, name: str) -> None:
+        if os.name != "posix":
+            (self.root / name).unlink()
+            return
+        root_fd = os.open(self.root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            os.unlink(name, dir_fd=root_fd)
+        finally:
+            os.close(root_fd)
+
+    def _validate_tree(self, session: Path) -> None:
+        self._directory(session)
+        for folder in (session / "sheet", session / "attachments"):
+            self._directory(folder)
+        self._regular(session / "meta.json")
+        for child in session.rglob("*"):
+            mode = self._lstat(child).st_mode
+            if stat.S_ISLNK(mode) or not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                raise UploadError(404, "upload_not_found", "Không tìm thấy dữ liệu tải lên")
+
+    def _session(self, session_id: str, *, existing: bool = True) -> Path:
+        if not valid_id(session_id):
+            raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+        path = self.root / session_id
+        if existing:
+            self._validate_tree(path)
+        return path
+
+    @staticmethod
+    def _chmod(path: Path, mode: int) -> None:
+        if os.name == "posix":
+            path.chmod(mode)
+
+    def _read_meta(self, session: Path) -> dict:
+        try:
+            self._regular(session / "meta.json")
+            with self._open_session_file(session, ("meta.json",), os.O_RDONLY) as handle:
+                return json.loads(handle.read().decode("utf-8"))
+        except (OSError, ValueError, TypeError):
+            raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+
+    def _write_meta(self, session: Path, meta: dict) -> None:
+        self._directory(session)
+        path = session / "meta.json"
+        temporary_name = f".meta-{uuid4().hex}.tmp"
+        temporary = session / temporary_name
+        try:
+            with self._open_session_file(session, (temporary_name,),
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
+                handle.write(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            if os.name == "posix":
+                session_fd = self._session_fd(session)
+                try:
+                    os.replace(temporary_name, "meta.json", src_dir_fd=session_fd, dst_dir_fd=session_fd)
+                finally:
+                    os.close(session_fd)
+            else:
+                self._regular(temporary)
+                os.replace(temporary, path)
+        finally:
+            if os.name == "posix":
+                session_fd = self._session_fd(session)
+                try:
+                    try: os.unlink(temporary_name, dir_fd=session_fd)
+                    except FileNotFoundError: pass
+                finally:
+                    os.close(session_fd)
+            else:
+                temporary.unlink(missing_ok=True)
+
+    def _touch(self, session: Path, meta: dict) -> None:
+        meta["accessed_at"] = datetime.now(timezone.utc).timestamp()
+        self._write_meta(session, meta)
+
+    def create_session(self) -> dict[str, str]:
+        self.ensure_available()
+        with self.root_lock:
+            self.sweep_expired()
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._chmod(self.root, stat.S_IRWXU)
+            live = [path for path in self.root.iterdir() if valid_id(path.name)
+                and not path.is_symlink() and path.is_dir()]
+            if len(live) >= MAX_LIVE_SESSIONS:
+                raise UploadError(409, "too_many_sessions", "Đã đạt giới hạn phiên tải lên")
+            session_id = uuid4().hex
+            session = self._session(session_id, existing=False)
+            try:
+                session.mkdir(mode=0o700)
+                for name in ("sheet", "attachments"):
+                    (session / name).mkdir(mode=0o700)
+                now = datetime.now(timezone.utc).timestamp()
+                self._write_meta(session, {"session_id": session_id, "created_at": now,
+                    "accessed_at": now, "files": {}})
+            except BaseException:
+                if session.exists() and not session.is_symlink():
+                    try:
+                        self._delete(session)
+                    except UploadError as cleanup_error:
+                        raise cleanup_error
+                raise
+        return {"session_id": session_id}
+
+    def get_session(self, session_id: str, *, touch: bool = True) -> tuple[Path, dict]:
+        with _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            if touch:
+                self._touch(session, meta)
+        return session, meta
+
+    @staticmethod
+    def _extension(name: str, allowed: set[str]) -> str:
+        lower = name.casefold()
+        suffixes = Path(lower).suffixes
+        extension = suffixes[-1] if suffixes else ""
+        if extension not in allowed or any(value in _BLOCKED_INNER_SUFFIXES for value in suffixes[:-1]):
+            raise UploadError(415, "unsupported_file_type", "Loại tệp không được hỗ trợ")
+        return extension
+
+    @staticmethod
+    def _validate_content(source, extension: str) -> None:
+        try:
+            with source as handle:
+                if extension == ".pdf":
+                    if handle.read(5) != b"%PDF-":
+                        raise UploadError(415, "invalid_file_content", "Nội dung tệp không hợp lệ")
+                    return
+                if handle.read(4) != b"PK\x03\x04":
+                    raise UploadError(415, "invalid_file_content", "Nội dung tệp không hợp lệ")
+                handle.seek(0)
+                with zipfile.ZipFile(handle) as archive:
+                    entries = archive.infolist()
+                    if len(entries) > ZIP_MAX_ENTRIES or sum(item.file_size for item in entries) > ZIP_MAX_UNCOMPRESSED_BYTES:
+                        raise UploadError(415, "unsafe_archive", "Tệp nén vượt giới hạn an toàn")
+                    names = set(archive.namelist())
+                    required = "xl/workbook.xml" if extension == ".xlsx" else "word/document.xml"
+                    if "[Content_Types].xml" not in names or required not in names:
+                        raise UploadError(415, "invalid_file_content", "Nội dung tệp không hợp lệ")
+                    ET.fromstring(archive.read("[Content_Types].xml"))
+                    ET.fromstring(archive.read(required))
+        except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError):
+            raise UploadError(415, "invalid_file_content", "Nội dung tệp không hợp lệ")
+
+    async def store_stream(self, session_id: str, kind: str, name: str, stream,
+            content_length: str | None) -> dict:
+        display_name = sanitize_display_name(name)
+        type_name = unicodedata.normalize("NFC", name.replace("\x00", ""))
+        type_name = re.split(r"[/\\]", type_name)[-1]
+        type_name = "".join(char for char in type_name
+            if not unicodedata.category(char).startswith("C"))
+        type_name = " ".join(type_name.split())
+        allowed = {".xlsx"} if kind == "sheet" else {".pdf", ".docx"}
+        extension = self._extension(type_name, allowed)
+        file_limit = SHEET_MAX_BYTES if kind == "sheet" else ATTACHMENT_MAX_BYTES
+        try:
+            declared = int(content_length) if content_length is not None else None
+        except ValueError:
+            raise UploadError(400, "invalid_content_length", "Content-Length không hợp lệ")
+        if declared is not None and (declared < 0 or declared > file_limit):
+            raise UploadError(413, "upload_too_large", "Tệp tải lên vượt giới hạn")
+        file_id = uuid4().hex
+        folder = "sheet" if kind == "sheet" else "attachments"
+        lock = _lock(f"{self.root}/{session_id}")
+        reservation = declared if declared is not None else file_limit
+        with lock:
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            files = meta["files"]
+            relevant = [item for item in files.values() if item["kind"] == kind]
+            if kind == "sheet" and relevant:
+                raise UploadError(409, "sheet_exists", "Phiên đã có tệp bảng tính")
+            if kind == "attachment" and len(relevant) >= ATTACHMENT_MAX_COUNT:
+                raise UploadError(409, "attachment_limit", "Đã đạt giới hạn tệp đính kèm")
+            reserved_total = sum(item.get("reserved_size", item.get("size", 0))
+                for item in files.values())
+            if reserved_total + reservation > SESSION_MAX_BYTES:
+                raise UploadError(413, "upload_too_large", "Tệp tải lên vượt giới hạn")
+            parent = re.split(r"[/\\]", unicodedata.normalize("NFC", name.replace("\x00", "")))
+            parent_name = parent[-2] if len(parent) > 1 else ""
+            item = {"file_id": file_id, "kind": kind, "extension": extension,
+                "display_name": display_name, "candidate_folder": sanitize_display_name(parent_name),
+                "size": 0, "reserved_size": reservation, "state": "uploading"}
+            files[file_id] = item
+            self._touch(session, meta)
+            self._directory(session / folder)
+            filename = f"{file_id}{extension}"
+        size = 0
+        try:
+            with self._open_session_file(session, (folder, filename),
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
+                async for chunk in stream:
+                    size += len(chunk)
+                    if size > file_limit or size > reservation:
+                        raise UploadError(413, "upload_too_large", "Tệp tải lên vượt giới hạn")
+                    handle.write(chunk)
+            self._validate_content(self._open_session_file(session, (folder, filename), os.O_RDONLY), extension)
+        except BaseException as original:
+            cleanup_failed = False
+            try: self._unlink_session_file(session, folder, filename)
+            except OSError: cleanup_failed = True
+            with lock:
+                try:
+                    session = self._session(session_id)
+                    meta = self._read_meta(session)
+                    meta["files"].pop(file_id, None)
+                    self._touch(session, meta)
+                except UploadError:
+                    cleanup_failed = True
+            if cleanup_failed:
+                raise UploadError(409, "cleanup_incomplete", "Không thể hoàn tất dọn dẹp tệp") from original
+            raise
+        with lock:
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            item = meta["files"].get(file_id)
+            if item is None:
+                self._unlink_session_file(session, folder, filename)
+                raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+            item.update({"size": size, "state": "ready"})
+            item.pop("reserved_size", None)
+            self._touch(session, meta)
+        return item
+
+    def find_file(self, session_id: str, file_id: str) -> tuple[object, dict]:
+        if not valid_id(file_id):
+            raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
+        with _lock(f"{self.root}/{session_id}"):
+            session, meta = self.get_session(session_id)
+            item = meta["files"].get(file_id)
+            if item is None or item.get("state", "ready") != "ready":
+                raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
+            folder = "sheet" if item["kind"] == "sheet" else "attachments"
+            path = session / folder / f"{file_id}{item['extension']}"
+            self._regular(path)
+            try:
+                handle = self._open_session_file(session,
+                    (folder, f"{file_id}{item['extension']}"), os.O_RDONLY)
+            except OSError:
+                raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
+            return handle, item
+
+    def open_sheet(self, session_id: str) -> tuple[object | None, dict]:
+        with _lock(f"{self.root}/{session_id}"):
+            session, meta = self.get_session(session_id)
+            sheet = next((item for item in meta["files"].values()
+                if item["kind"] == "sheet" and item.get("state", "ready") == "ready"), None)
+            if sheet is None:
+                return None, meta
+            path = session / "sheet" / f"{sheet['file_id']}{sheet['extension']}"
+            self._regular(path)
+            try:
+                return self._open_session_file(session,
+                    ("sheet", f"{sheet['file_id']}{sheet['extension']}"), os.O_RDONLY), meta
+            except OSError:
+                raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
+
+    def delete_session(self, session_id: str) -> None:
+        with self.root_lock, _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            self._delete(session)
+
+    def _delete(self, session: Path) -> None:
+        if session.parent != self.root or not valid_id(session.name):
+            raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+        mode = self._lstat(session).st_mode
+        if stat.S_ISLNK(mode):
+            self._unlink_root_name(session.name)
+            return
+        if not stat.S_ISDIR(mode):
+            raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+        if os.name == "posix":
+            root_fd = os.open(self.root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+                | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                current = os.stat(session.name, dir_fd=root_fd, follow_symlinks=False)
+                if not stat.S_ISDIR(current.st_mode):
+                    raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+                try:
+                    shutil.rmtree(session.name, dir_fd=root_fd)
+                except OSError:
+                    raise UploadError(409, "cleanup_conflict", "Không thể xóa phiên an toàn")
+            finally:
+                os.close(root_fd)
+        else:
+            self._directory(session)
+            shutil.rmtree(session)
+
+    def sweep_expired(self, *, now: float | None = None) -> None:
+        self.ensure_available()
+        if not self.root.is_dir():
+            return
+        current = datetime.now(timezone.utc).timestamp() if now is None else now
+        failed = False
+        with self.root_lock:
+            for path in self.root.iterdir():
+                if not valid_id(path.name):
+                    continue
+                with _lock(f"{self.root}/{path.name}"):
+                    try:
+                        if path.is_symlink():
+                            self._unlink_root_name(path.name)
+                            continue
+                        session = self._session(path.name)
+                        meta = self._read_meta(session)
+                    except (KeyError, TypeError, ValueError, UploadError):
+                        continue
+                    if current - float(meta["accessed_at"]) > SESSION_IDLE_TTL_SECONDS:
+                        try:
+                            self._delete(session)
+                        except UploadError:
+                            failed = True
+        if failed:
+            raise UploadError(409, "cleanup_incomplete", "Không thể hoàn tất dọn dẹp phiên")
+
+    def purge_all(self) -> None:
+        self.ensure_available()
+        if not self.root.is_dir():
+            return
+        failed = False
+        with self.root_lock:
+            for path in self.root.iterdir():
+                if not valid_id(path.name):
+                    continue
+                with _lock(f"{self.root}/{path.name}"):
+                    try:
+                        if path.is_symlink():
+                            self._unlink_root_name(path.name)
+                        else:
+                            self._delete(path)
+                    except UploadError:
+                        failed = True
+        if failed:
+            raise UploadError(409, "cleanup_incomplete", "Không thể hoàn tất dọn dẹp phiên")
