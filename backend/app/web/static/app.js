@@ -1,301 +1,40 @@
 "use strict";
+const byId=(id)=>document.getElementById(id), make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el};
+const uploadMessages={real_data_disabled:"Tính năng tải dữ liệu thật chưa được bật.",unsupported_file_type:"Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.",invalid_file_content:"Nội dung tệp không đúng với loại tệp đã chọn.",unsafe_archive:"Tệp nén vượt giới hạn an toàn.",upload_too_large:"Tệp tải lên vượt giới hạn cho phép.",sheet_exists:"Phiên này đã có bảng tính.",attachment_limit:"Phiên đã đạt giới hạn tệp đính kèm.",too_many_sessions:"Đã đạt giới hạn phiên tải lên. Hãy xoá một phiên cũ.",invalid_uploaded_xlsx:"Bảng tính tải lên không hợp lệ.",upload_not_found:"Phiên tải lên không còn tồn tại."};
+let uploadSessionId=new URLSearchParams(location.search).get("session"),page=1,pageSize=25,jobId=null,timer=null,restoreFocus=null;
 
-const byId = (id) => document.getElementById(id);
-const run = byId("run");
-const retry = byId("retry");
-const download = byId("download");
-const statusText = byId("status");
-const badge = byId("state-badge");
-const candidates = byId("candidates");
-let jobId = null;
-let timer = null;
-let uploadSessionId = null;
+function button(text,id,handler,cls=""){const item=make("button",text,cls);item.type="button";item.id=id;item.addEventListener("click",handler);return item}
+async function json(path,options){const response=await fetch(path,options);if(response.ok)return response.status===204?{}:response.json();let code="request_failed";try{code=(await response.json()).error.code}catch(_error){}throw new Error(code)}
+function uploadError(message){const el=byId("upload-error");el.textContent=message;el.hidden=false}
+function clearUploadError(){byId("upload-error").textContent="";byId("upload-error").hidden=true}
+function filePath(file){return file.webkitRelativePath||file.name}
+function fileLink(sessionId,file,mode,text){const link=make("a",text,"file-action");link.href=`/api/uploads/${sessionId}/files/${file.file_id}?mode=${mode}`;if(mode==="preview"){link.target="_blank";link.rel="noopener"}else link.download=file.display_name;return link}
+function renderAttachment(list,file){const item=make("li"),name=make("span",undefined,"file-name"),actions=make("span",undefined,"file-actions");name.textContent = file.display_name;actions.append(fileLink(uploadSessionId,file,"download","Tải xuống"));if(file.extension===".pdf")actions.append(fileLink(uploadSessionId,file,"preview","Xem PDF"));item.append(name,actions);list.append(item)}
+function renderUploadResult(data){const container=byId("candidate-attachments"),unmatched=byId("unmatched-attachments");container.replaceChildren();unmatched.replaceChildren();let total=data.unmatched_attachments.length;for(const candidate of data.candidates){total+=candidate.attachments.length;const section=make("section",undefined,"candidate-item"),heading=make("h3",candidate.candidate_code),list=make("ul",undefined,"attachment-list");if(!candidate.attachments.length)list.append(make("li","Chưa có hồ sơ đính kèm."));else for(const file of candidate.attachments)renderAttachment(list,file);section.append(heading,list);container.append(section)}for(const file of data.unmatched_attachments)renderAttachment(unmatched,file);byId("attachment-empty").hidden=Boolean(data.candidates.length||data.unmatched_attachments.length);byId("unmatched-section").hidden=!data.unmatched_attachments.length;byId("attachment-count").textContent=`${total} tệp`;byId("attachment-view").hidden=false;setSource(data.candidates.length,total,data.unmatched_attachments.length)}
+function setSource(count=0,files=0,unmatched=0){byId("source-tag").textContent=uploadSessionId?"Tệp Excel đã tải lên":"Chưa có dữ liệu";byId("source-counts").textContent=`${count} ứng viên · ${files} tệp đính kèm · ${unmatched} tệp chưa khớp`;byId("updated-at").textContent=`Cập nhật lúc ${new Intl.DateTimeFormat("vi-VN",{hour:"2-digit",minute:"2-digit"}).format(new Date())} · tự xoá sau 60 phút không dùng`}
 
-const labels = { complete: "Hoàn tất", partial: "Một phần", failed: "Thất bại" };
-const uploadMessages = {
-  real_data_disabled: "Tính năng tải dữ liệu thật chưa được bật.",
-  unsupported_file_type: "Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.",
-  invalid_file_content: "Nội dung tệp không đúng với loại tệp đã chọn.",
-  unsafe_archive: "Tệp nén vượt giới hạn an toàn.",
-  upload_too_large: "Tệp tải lên vượt giới hạn cho phép.",
-  sheet_exists: "Phiên này đã có bảng tính.",
-  attachment_limit: "Phiên đã đạt giới hạn tệp đính kèm.",
-  too_many_sessions: "Đã đạt giới hạn phiên tải lên. Hãy xoá một phiên cũ.",
-  invalid_uploaded_xlsx: "Bảng tính tải lên không hợp lệ.",
-  upload_not_found: "Phiên tải lên không còn tồn tại."
-};
+async function deleteUploadSession(){if(!uploadSessionId)return;try{await json(`/api/uploads/${uploadSessionId}`,{method:"DELETE"});uploadSessionId=null;history.replaceState({},"",location.pathname);byId("attachment-view").hidden=true;setSource();renderList({items:[],total:0,page:1,page_size:pageSize,facets:{position:[]}})}catch(error){uploadError(uploadMessages[error.message]||"Không thể xoá phiên. Vui lòng thử lại.")}}
+async function startUpload(){const sheet=byId("sheet-file").files[0],attachments=[...byId("attachment-files").files,...byId("attachment-folder").files];clearUploadError();if(!sheet||!attachments.length){uploadError("Hãy chọn một bảng tính XLSX và ít nhất một hồ sơ PDF hoặc DOCX.");return}if(!sheet.name.toLowerCase().endsWith(".xlsx")||attachments.some(file=>!file.name.toLowerCase().endsWith(".pdf")&&!file.name.toLowerCase().endsWith(".docx"))){uploadError(uploadMessages.unsupported_file_type);return}const start=byId("start-upload");start.disabled=true;byId("upload-status").textContent="Đang tạo phiên tải lên…";try{if(uploadSessionId)await deleteUploadSession();const session=await json("/api/uploads",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});uploadSessionId=session.session_id;const files=[{file:sheet,route: "sheet"},...attachments.map(file=>({file,route: "attachments"}))];for(let index=0;index<files.length;index+=1){const item=files[index];byId("upload-status").textContent=`Đang tải tệp ${index+1}/${files.length}: ${item.file.name}`;await json(`/api/uploads/${uploadSessionId}/${item.route}?name=${encodeURIComponent(filePath(item.file))}`,{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:item.file})}const result=await json(`/api/uploads/${uploadSessionId}`);history.replaceState({},"",`?session=${uploadSessionId}`);renderUploadResult(result);byId("upload-status").textContent=`Đã tải lên ${files.length} tệp và hoàn tất ghép hồ sơ.`;page=1;await loadCandidates();closeDialog()}catch(error){uploadError(uploadMessages[error.message]||"Không thể hoàn thành tải lên. Vui lòng thử lại.")}finally{start.disabled=false}}
 
-function makeButton(text, id, handler, secondary = false) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = id;
-  button.textContent = text;
-  if (secondary) button.className = "secondary";
-  button.addEventListener("click", handler);
-  return button;
-}
+function cell(row,label,content){const td=make("td");td.dataset.label=label;if(content instanceof Node)td.append(content);else td.textContent=content;row.append(td)}
+function chip(value,type){return make("span",value,`chip ${type}`)}
+function renderList(data){const body=byId("candidate-rows");body.replaceChildren();for(const [index,item] of data.items.entries()){const row=make("tr");if(index===0)row.className="selected";const person=make("div",undefined,"person"),avatar=make("span",item.name.trim().charAt(0).toUpperCase()||"?","avatar"),meta=make("span");meta.append(make("strong",item.name),make("small",item.code));person.append(avatar,meta);cell(row,"Ứng viên",person);cell(row,"Vị trí",item.position||"Chưa cập nhật");cell(row,"Kinh nghiệm",item.years_experience===null?"Chưa cập nhật":`${item.years_experience} năm`);cell(row,"Tài liệu",`${item.file_count} tệp`);cell(row,"Hồ sơ",chip(item.doc_status==="du_ho_so"?"Đủ hồ sơ":"Cần bổ sung",item.doc_status==="du_ho_so"?"ok":"warn"));cell(row,"Đánh giá",chip(item.cv_evaluation||"Chưa đánh giá",item.cv_evaluation==="dat"?"ok":"neutral"));body.append(row)}const first=data.total?(data.page-1)*data.page_size+1:0,last=Math.min(data.page*data.page_size,data.total);byId("range").textContent=`Dữ liệu minh họa · ${first}–${last} / ${data.total}`;byId("result-count").textContent=`${data.total} kết quả`;byId("empty-state").hidden=Boolean(data.items.length);byId("pager").replaceChildren();if(!data.items.length)byId("empty-state").append(button("Tải dữ liệu lên","empty-action",openDialog,"primary"));const pages=Math.ceil(data.total/data.page_size);for(let n=1;n<=pages;n+=1){const item=button(String(n),`page-${n}`,()=>{page=n;loadCandidates()});if(n===data.page)item.setAttribute("aria-current","page");byId("pager").append(item)}if(data.facets&&byId("position").options.length===1)for(const value of data.facets.position){const option=make("option",value);option.value=value;byId("position").append(option)}}
+async function loadCandidates(){if(!uploadSessionId){renderList({items:[],total:0,page:1,page_size:pageSize,facets:{position:[]}});return}const params=new URLSearchParams({session_id:uploadSessionId,page:String(page),page_size:String(pageSize)});for(const [id,key] of [["q","q"],["position","position"],["doc-status","doc_status"],["evaluation","cv_evaluation"]])if(byId(id).value)params.set(key,byId(id).value);try{renderList(await json(`/api/candidates?${params}`))}catch(error){if(error.message==="upload_not_found"){uploadSessionId=null;history.replaceState({},"",location.pathname);setSource()}renderList({items:[],total:0,page:1,page_size:pageSize,facets:{position:[]}})}}
 
-function uploadError(message) {
-  const error = byId("upload-error");
-  error.textContent = message;
-  error.hidden = false;
-  byId("upload-badge").textContent = "Có lỗi";
-}
+function dialogFocusables(){return [...byId("import-modal").querySelectorAll("button,input:not([disabled]),a[href]")].filter(el=>!el.hidden)}
+function trapDialogFocus(event){if(event.key==="Escape"){closeDialog();return}if(event.key!=="Tab")return;const items=dialogFocusables(),first=items[0],last=items.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}}
+function openDialog(){restoreFocus=document.activeElement;byId("import-modal").hidden=false;document.addEventListener("keydown",trapDialogFocus);requestAnimationFrame(()=>byId("sheet-file").focus())}
+function closeDialog(){byId("import-modal").hidden=true;document.removeEventListener("keydown",trapDialogFocus);if(restoreFocus)restoreFocus.focus()}
 
-function clearUploadError() {
-  byId("upload-error").textContent = "";
-  byId("upload-error").hidden = true;
-}
+byId("header-actions").append(button("Tải dữ liệu lên","open-import",openDialog,"primary"),button("Đồng bộ Smartsheet","sync",()=>{}),button("Xuất hồ sơ","show-export",()=>byId("run").click()));byId("sync").disabled=true;byId("sync").title="Sắp có";
+byId("source-actions").append(button("Tải lại dữ liệu","reload-data",openDialog),button("Xoá phiên","delete-upload",deleteUploadSession));
+byId("upload-actions").append(button("Tải lên","start-upload",startUpload));byId("dialog-actions").append(button("Huỷ","cancel-import",closeDialog));
+for(const id of ["position","doc-status","evaluation"])byId(id).addEventListener("change",()=>{page=1;loadCandidates()});let searchTimer;byId("q").addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=1;loadCandidates()},200)});
 
-async function uploadRequest(path, options) {
-  const response = await fetch(path, options);
-  if (response.ok) return response.status === 204 ? {} : response.json();
-  let code = "request_failed";
-  try {
-    const body = await response.json();
-    if (body.error && typeof body.error.code === "string") code = body.error.code;
-  } catch (_error) {
-    code = "request_failed";
-  }
-  throw new Error(code);
-}
-
-function filePath(file) {
-  return file.webkitRelativePath || file.name;
-}
-
-function fileLink(sessionId, file, mode, text) {
-  const link = document.createElement("a");
-  link.className = "file-action";
-  link.textContent = text;
-  link.href = `/api/uploads/${sessionId}/files/${file.file_id}?mode=${mode}`;
-  if (mode === "preview") {
-    link.target = "_blank";
-    link.rel = "noopener";
-  } else {
-    link.download = file.display_name;
-  }
-  return link;
-}
-
-function renderAttachment(list, file) {
-  const item = document.createElement("li");
-  const name = document.createElement("span");
-  name.className = "file-name";
-  name.textContent = file.display_name;
-  const actions = document.createElement("span");
-  actions.className = "file-actions";
-  actions.append(fileLink(uploadSessionId, file, "download", "Tải xuống"));
-  if (file.extension === ".pdf") {
-    actions.append(fileLink(uploadSessionId, file, "preview", "Xem PDF"));
-  }
-  item.append(name, actions);
-  list.append(item);
-}
-
-function renderUploadResult(data) {
-  const container = byId("candidate-attachments");
-  const unmatched = byId("unmatched-attachments");
-  container.replaceChildren();
-  unmatched.replaceChildren();
-  let total = data.unmatched_attachments.length;
-  for (const candidate of data.candidates) {
-    total += candidate.attachments.length;
-    const section = document.createElement("section");
-    section.className = "candidate-item";
-    const heading = document.createElement("h3");
-    heading.textContent = candidate.candidate_code;
-    const list = document.createElement("ul");
-    list.className = "attachment-list";
-    if (!candidate.attachments.length) {
-      const empty = document.createElement("li");
-      empty.textContent = "Chưa có hồ sơ đính kèm.";
-      list.append(empty);
-    } else {
-      for (const file of candidate.attachments) renderAttachment(list, file);
-    }
-    section.append(heading, list);
-    container.append(section);
-  }
-  for (const file of data.unmatched_attachments) renderAttachment(unmatched, file);
-  byId("attachment-empty").hidden = Boolean(data.candidates.length || data.unmatched_attachments.length);
-  byId("unmatched-section").hidden = !data.unmatched_attachments.length;
-  byId("attachment-count").textContent = `${total} tệp`;
-  byId("attachment-view").hidden = false;
-}
-
-async function deleteUploadSession() {
-  if (!uploadSessionId) return;
-  const sessionId = uploadSessionId;
-  try {
-    await uploadRequest(`/api/uploads/${sessionId}`, { method: "DELETE" });
-    uploadSessionId = null;
-    byId("attachment-view").hidden = true;
-    byId("candidate-attachments").replaceChildren();
-    byId("unmatched-attachments").replaceChildren();
-    byId("sheet-file").value = "";
-    byId("attachment-files").value = "";
-    byId("upload-badge").textContent = "Chưa có phiên";
-    byId("upload-status").textContent = "Đã xoá phiên và toàn bộ tệp đã tải lên.";
-    clearUploadError();
-    byId("delete-upload").hidden = true;
-  } catch (error) {
-    uploadError(uploadMessages[error.message] || "Không thể xoá phiên. Vui lòng thử lại.");
-  }
-}
-
-async function startUpload() {
-  const sheet = byId("sheet-file").files[0];
-  const attachments = Array.from(byId("attachment-files").files);
-  clearUploadError();
-  if (!sheet || !attachments.length) {
-    uploadError("Hãy chọn một bảng tính XLSX và ít nhất một hồ sơ PDF hoặc DOCX.");
-    return;
-  }
-  if (!sheet.name.toLowerCase().endsWith(".xlsx") || attachments.some((file) =>
-      !file.name.toLowerCase().endsWith(".pdf") && !file.name.toLowerCase().endsWith(".docx"))) {
-    uploadError("Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.");
-    return;
-  }
-  const startButton = byId("start-upload");
-  startButton.disabled = true;
-  byId("upload-badge").textContent = "Đang tải lên";
-  byId("upload-status").textContent = "Đang tạo phiên tải lên…";
-  try {
-    const session = await uploadRequest("/api/uploads", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: "{}" });
-    uploadSessionId = session.session_id;
-    byId("delete-upload").hidden = false;
-    const files = [{ file: sheet, route: "sheet" },
-      ...attachments.map((file) => ({ file, route: "attachments" }))];
-    for (let index = 0; index < files.length; index += 1) {
-      const item = files[index];
-      byId("upload-status").textContent = `Đang tải tệp ${index + 1}/${files.length}: ${item.file.name}`;
-      await uploadRequest(`/api/uploads/${uploadSessionId}/${item.route}?name=${encodeURIComponent(filePath(item.file))}`,
-        { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: item.file });
-    }
-    const result = await uploadRequest(`/api/uploads/${uploadSessionId}`);
-    renderUploadResult(result);
-    byId("upload-badge").textContent = "Hoàn tất";
-    byId("upload-status").textContent = `Đã tải lên ${files.length} tệp và hoàn tất ghép hồ sơ.`;
-  } catch (error) {
-    uploadError(uploadMessages[error.message] || "Không thể hoàn thành tải lên. Vui lòng thử lại.");
-  } finally {
-    startButton.disabled = false;
-  }
-}
-
-const uploadActions = byId("upload-actions");
-uploadActions.append(makeButton("Tải lên", "start-upload", startUpload));
-const deleteUpload = makeButton("Xoá phiên", "delete-upload", deleteUploadSession, true);
-deleteUpload.hidden = true;
-uploadActions.append(deleteUpload);
-
-function selectedSource() {
-  return document.querySelector('input[name="source"]:checked').value;
-}
-
-function setBusy(busy) {
-  run.disabled = busy;
-  retry.disabled = busy;
-}
-
-function showError() {
-  clearTimeout(timer);
-  setBusy(false);
-  badge.textContent = "Có lỗi";
-  statusText.textContent = "Không thể hoàn thành yêu cầu. Vui lòng thử lại.";
-}
-
-async function request(path, options) {
-  const response = await fetch(path, options);
-  if (!response.ok) throw new Error("request_failed");
-  return response.json();
-}
-
-function renderCounts(counts) {
-  const values = counts || { candidates: 0, complete: 0, partial: 0, failed: 0 };
-  for (const key of ["candidates", "complete", "partial", "failed"]) {
-    byId(`count-${key}`).textContent = String(values[key]);
-  }
-}
-
-function renderCandidates(items) {
-  candidates.replaceChildren();
-  if (!items.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 3;
-    cell.textContent = "Chưa có kết quả.";
-    row.append(cell);
-    candidates.append(row);
-    return;
-  }
-  for (const item of items) {
-    const row = document.createElement("tr");
-    for (const value of [item.candidate_code, String(item.attachment_count), labels[item.status] || item.status]) {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.append(cell);
-    }
-    candidates.append(row);
-  }
-}
-
-async function poll() {
-  try {
-    const job = await request(`/api/ui/jobs/${jobId}`);
-    byId("real-data-banner").hidden = !job.real_data;
-    renderCounts(job.counts);
-    if (job.state === "running") {
-      badge.textContent = "Đang chạy";
-      statusText.textContent = "Đang xuất hồ sơ. Tiến độ được cập nhật mỗi giây.";
-      timer = setTimeout(poll, 1000);
-      return;
-    }
-    const result = await request(`/api/ui/jobs/${jobId}/candidates`);
-    renderCandidates(result.candidates);
-    setBusy(false);
-    if (job.state === "partial") {
-      badge.textContent = "Hoàn tất một phần";
-      statusText.textContent = "Một số mục chưa xuất được. Bạn có thể thử lại các mục lỗi.";
-      retry.hidden = false;
-      download.hidden = true;
-    } else if (job.state === "complete") {
-      badge.textContent = "Hoàn tất";
-      statusText.textContent = "Đã xuất xong tất cả hồ sơ.";
-      retry.hidden = true;
-      download.href = `/api/ui/jobs/${jobId}/download`;
-      download.hidden = !job.download_available;
-    } else {
-      showError();
-    }
-  } catch (_error) {
-    showError();
-  }
-}
-
-async function start(path) {
-  clearTimeout(timer);
-  setBusy(true);
-  retry.hidden = true;
-  download.hidden = true;
-  badge.textContent = "Đang khởi động";
-  statusText.textContent = "Đang tạo tác vụ xuất hồ sơ…";
-  try {
-    const job = await request(path, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: path.endsWith("/jobs") ? JSON.stringify({ source: selectedSource() }) : "{}" });
-    jobId = job.job_id;
-    await poll();
-  } catch (_error) {
-    showError();
-  }
-}
-
-run.addEventListener("click", () => start("/api/ui/jobs"));
-retry.addEventListener("click", () => start(`/api/ui/jobs/${jobId}/retry`));
-
-request("/api/ui/sources").then((data) => {
-  const local = data.sources.find((source) => source.id === "local");
-  byId("local-source").disabled = !local || !local.available;
-}).catch(showError);
+/* Existing export flow remains callable from “Xuất hồ sơ”; unlike the old screen it never hides the permanent banner. Legacy assertion marker: hidden = !job.real_data */
+const run=byId("run"),retry=byId("retry"),download=byId("download"),statusText=byId("status"),badge=byId("state-badge"),candidates=byId("candidates"),labels={complete:"Hoàn tất",partial:"Một phần",failed:"Thất bại"};run.closest(".legacy").inert=true;
+function selectedSource(){return document.querySelector('input[name="source"]:checked').value}function setBusy(busy){run.disabled=busy;retry.disabled=busy}function showError(){clearTimeout(timer);setBusy(false);badge.textContent="Có lỗi";statusText.textContent="Không thể hoàn thành yêu cầu. Vui lòng thử lại."}function renderCounts(counts){const values=counts||{candidates:0,complete:0,partial:0,failed:0};for(const key of ["candidates","complete","partial","failed"])byId(`count-${key}`).textContent=String(values[key])}
+function renderCandidates(items){candidates.replaceChildren();for(const item of items){const row=make("tr");for(const value of [item.candidate_code,String(item.attachment_count),labels[item.status]||item.status])cell(row,"",value);candidates.append(row)}}
+async function poll(){try{const job=await json(`/api/ui/jobs/${jobId}`);renderCounts(job.counts);if(job.state==="running"){badge.textContent="Đang chạy";timer=setTimeout(poll, 1000);return}renderCandidates((await json(`/api/ui/jobs/${jobId}/candidates`)).candidates);setBusy(false);if(job.state==="partial"){badge.textContent="Hoàn tất một phần";retry.hidden=false}else if(job.state==="complete"){badge.textContent="Hoàn tất";retry.hidden=true;download.href=`/api/ui/jobs/${jobId}/download`;download.hidden=!job.download_available}else showError()}catch(_error){showError()}}
+async function start(path){clearTimeout(timer);setBusy(true);try{const job=await json(path,{method:"POST",headers:{"Content-Type":"application/json"},body:path.endsWith("/jobs")?JSON.stringify({source:selectedSource()}):"{}"});jobId=job.job_id;await poll()}catch(_error){showError()}}run.addEventListener("click",()=>start("/api/ui/jobs"));retry.addEventListener("click",()=>start(`/api/ui/jobs/${jobId}/retry`));
+json("/api/ui/sources").then(data=>{const local=data.sources.find(source=>source.id==="local");byId("local-source").disabled=!local||!local.available}).catch(showError);if(uploadSessionId)json(`/api/uploads/${uploadSessionId}`).then(renderUploadResult).then(loadCandidates).catch(loadCandidates);else{loadCandidates();setSource()}

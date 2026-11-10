@@ -1,95 +1,34 @@
 <!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Xuất hồ sơ ứng viên — Demo</title>
-  <link rel="stylesheet" href="/ui/app.css">
-  <script src="/ui/app.js" defer></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hồ sơ ứng viên</title><link rel="stylesheet" href="/ui/app.css"><script src="/ui/app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Bỏ qua đến nội dung chính</a>
   <div class="no-auth" role="note"><strong>Không có xác thực.</strong> Chỉ sử dụng trên máy này (loopback 127.0.0.1). Không chia sẻ dịch vụ lên mạng.</div>
-  <div id="real-data-banner" class="real-data" role="alert" hidden>Đang xử lý dữ liệu thật. Không chia sẻ màn hình hoặc kết quả tải xuống.</div>
-  <main id="main">
-    <header>
-      <p class="eyebrow">Công cụ nội bộ · dữ liệu demo tổng hợp</p>
-      <h1>Xuất hồ sơ ứng viên</h1>
-      <p>Chọn nguồn, chạy tác vụ và tải gói ZIP khi hoàn tất.</p>
-    </header>
-
-    <section class="card upload-card" aria-labelledby="upload-heading">
-      <div class="section-heading">
-        <h2 id="upload-heading">Tải hồ sơ lên</h2>
-        <span id="upload-badge" class="badge">Chưa có phiên</span>
-      </div>
-      <p>Chọn bảng tính ứng viên và các hồ sơ PDF hoặc DOCX. Dữ liệu chỉ được xử lý trên máy này.</p>
-      <div class="upload-fields">
-        <div class="file-field">
-          <label for="sheet-file">Bảng tính ứng viên (.xlsx)</label>
-          <input id="sheet-file" type="file" accept=".xlsx">
-        </div>
-        <div class="file-field">
-          <label for="attachment-files">Hồ sơ đính kèm (nhiều tệp .pdf hoặc .docx)</label>
-          <input id="attachment-files" type="file" accept=".pdf,.docx" multiple>
-          <small>Nếu chọn từ thư mục, cấu trúc thư mục mã ứng viên sẽ được giữ lại.</small>
-        </div>
-      </div>
-      <div id="upload-actions" class="actions"></div>
-      <p id="upload-status" class="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p>
-      <p id="upload-error" class="upload-error" role="alert" hidden></p>
-    </section>
-
-    <section id="attachment-view" class="card" aria-labelledby="attachments-heading" hidden>
-      <div class="section-heading">
-        <h2 id="attachments-heading">Hồ sơ theo ứng viên</h2>
-        <span id="attachment-count" class="badge">0 tệp</span>
-      </div>
-      <p id="attachment-empty">Chưa có ứng viên hoặc tệp đính kèm trong phiên.</p>
-      <div id="candidate-attachments" class="candidate-list"></div>
-      <section id="unmatched-section" aria-labelledby="unmatched-heading" hidden>
-        <h3 id="unmatched-heading">Tệp chưa khớp ứng viên</h3>
-        <ul id="unmatched-attachments" class="attachment-list"></ul>
+  <div id="real-data-banner" class="real-data" role="alert">Dữ liệu thật có thể chứa thông tin nhạy cảm. Không chia sẻ màn hình hoặc kết quả tải xuống.</div>
+  <div class="shell">
+    <aside class="side"><div class="brand"><span class="mark" aria-hidden="true">HS</span><span><strong>Hồ sơ tuyển dụng</strong><small>Công cụ nội bộ</small></span></div>
+      <nav aria-label="Điều hướng chính"><a href="#main" aria-current="page">Ứng viên</a><a href="#" aria-disabled="true">Vị trí tuyển dụng <small>Sắp có</small></a><a href="#" aria-disabled="true">Đồng bộ <small>Sắp có</small></a><a href="#" aria-disabled="true">Cài đặt <small>Sắp có</small></a></nav>
+    </aside>
+    <main id="main">
+      <header class="head"><div><p class="eyebrow">Dữ liệu minh họa</p><h1>Hồ sơ ứng viên</h1><p>Quản lý thông tin và tài liệu theo từng ứng viên</p></div><div id="header-actions" class="actions"></div></header>
+      <section class="card source" aria-label="Nguồn dữ liệu"><div><span id="source-tag" class="tag">Chưa có dữ liệu</span> <strong id="source-counts">0 ứng viên · 0 tệp đính kèm · 0 tệp chưa khớp</strong><small id="updated-at">Chưa cập nhật</small></div><div id="source-actions" class="actions"></div></section>
+      <section class="card tools" aria-label="Tìm kiếm và bộ lọc">
+        <label>Tìm tên hoặc mã ứng viên<input id="q" type="search" placeholder="Tìm tên hoặc mã ứng viên"></label>
+        <label>Vị trí<select id="position"><option value="">Tất cả vị trí</option></select></label>
+        <label>Tình trạng hồ sơ<select id="doc-status"><option value="">Tất cả tình trạng</option><option value="du_ho_so">Đủ hồ sơ</option><option value="can_bo_sung">Cần bổ sung</option></select></label>
+        <label>Đánh giá<select id="evaluation"><option value="">Tất cả đánh giá</option><option value="chua_danh_gia">Chưa đánh giá</option><option value="dat">Đạt</option></select></label>
       </section>
-    </section>
-
-    <section class="card controls" aria-labelledby="source-heading">
-      <fieldset>
-        <legend id="source-heading">Nguồn dữ liệu</legend>
-        <label><input type="radio" name="source" value="demo" checked autofocus> Demo tổng hợp</label>
-        <label><input id="local-source" type="radio" name="source" value="local" disabled> Dữ liệu cục bộ thật</label>
-      </fieldset>
-      <button id="run" type="button">Chạy demo</button>
-    </section>
-
-    <section class="card" aria-labelledby="progress-heading">
-      <div class="section-heading">
-        <h2 id="progress-heading">Tiến độ</h2>
-        <span id="state-badge" class="badge">Sẵn sàng</span>
-      </div>
-      <p id="status" aria-live="polite">Chưa có tác vụ nào. Chọn nguồn và nhấn “Chạy demo”.</p>
-      <dl class="counts">
-        <div><dt>Ứng viên</dt><dd id="count-candidates">0</dd></div>
-        <div><dt>Hoàn tất</dt><dd id="count-complete">0</dd></div>
-        <div><dt>Một phần</dt><dd id="count-partial">0</dd></div>
-        <div><dt>Thất bại</dt><dd id="count-failed">0</dd></div>
-      </dl>
-      <div class="actions">
-        <button id="retry" class="secondary" type="button" hidden>Thử lại mục lỗi</button>
-        <a id="download" class="button-link" href="#" hidden>Tải gói ZIP</a>
-      </div>
-    </section>
-
-    <section class="card table-card" aria-labelledby="results-heading">
-      <h2 id="results-heading">Kết quả</h2>
-      <div class="table-scroll">
-        <table>
-          <caption>Trạng thái xuất theo mã ứng viên</caption>
-          <thead><tr><th scope="col">Mã ứng viên</th><th scope="col">Tệp đính kèm</th><th scope="col">Trạng thái</th></tr></thead>
-          <tbody id="candidates"><tr id="empty-row"><td colspan="3">Chưa có kết quả.</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-  </main>
-</body>
-</html>
+      <section class="card list-card" aria-labelledby="results-heading"><h2 id="results-heading">Danh sách ứng viên</h2><p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
+        <div class="table-scroll" role="region" aria-label="Bảng ứng viên" tabindex="0"><table><caption>Danh sách ứng viên theo bộ lọc</caption><thead><tr><th scope="col">Ứng viên</th><th scope="col">Vị trí</th><th scope="col">Kinh nghiệm</th><th scope="col">Tài liệu</th><th scope="col">Hồ sơ</th><th scope="col">Đánh giá</th></tr></thead><tbody id="candidate-rows"></tbody></table></div>
+        <div id="empty-state" class="empty"><strong>Chưa có ứng viên</strong><span>Hãy tải dữ liệu tổng hợp để bắt đầu.</span></div>
+        <footer class="foot"><span id="range">Dữ liệu minh họa · 0–0 / 0</span><nav id="pager" aria-label="Phân trang"></nav></footer>
+      </section>
+      <section id="attachment-view" class="card" aria-labelledby="attachments-heading" hidden><h2 id="attachments-heading">Hồ sơ theo ứng viên</h2><span id="attachment-count" class="tag">0 tệp</span><p id="attachment-empty">Chưa có tệp đính kèm.</p><div id="candidate-attachments"></div><section id="unmatched-section" hidden><h3>Tệp chưa khớp ứng viên</h3><ul id="unmatched-attachments"></ul></section></section>
+      <section class="legacy" aria-label="Xuất hồ sơ hiện có"><fieldset><legend id="source-heading">Nguồn dữ liệu</legend><label><input type="radio" name="source" value="demo" checked autofocus> Demo tổng hợp</label><label><input id="local-source" type="radio" name="source" value="local" disabled> Dữ liệu cục bộ thật</label></fieldset><button id="run" type="button">Chạy demo</button><button id="retry" type="button" hidden>Thử lại mục lỗi</button><a id="download" href="#" hidden>Tải gói ZIP</a><span id="state-badge">Sẵn sàng</span><p id="status" aria-live="polite">Chưa có tác vụ nào.</p><span id="count-candidates">0</span><span id="count-complete">0</span><span id="count-partial">0</span><span id="count-failed">0</span><table><caption>Trạng thái xuất theo mã ứng viên</caption><thead><tr><th scope="col">Mã ứng viên</th><th scope="col">Tệp đính kèm</th><th scope="col">Trạng thái</th></tr></thead><tbody id="candidates"></tbody></table></section>
+    </main>
+  </div>
+  <div id="import-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="import-title" hidden><div class="panel"><h2 id="import-title">Tải dữ liệu lên</h2><p>Chọn cách đưa dữ liệu vào. Tải lại sẽ thay thế dữ liệu hiện tại.</p><section class="way"><h3><span class="tag">Cách 1</span> Tải tệp lên</h3><label for="sheet-file">Bảng tính ứng viên (.xlsx)</label><input id="sheet-file" type="file" accept=".xlsx"><label for="attachment-files">Hồ sơ đính kèm (.pdf hoặc .docx)</label><input id="attachment-files" type="file" accept=".pdf,.docx" multiple><label for="attachment-folder">Hoặc chọn thư mục hồ sơ</label><input id="attachment-folder" type="file" accept=".pdf,.docx" multiple webkitdirectory><p id="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p><p id="upload-error" role="alert" hidden></p><div id="upload-actions" class="actions"></div></section><section class="way off" aria-disabled="true"><h3><span class="tag">Cách 2</span> Đồng bộ Smartsheet <small>Sắp có</small></h3></section><p class="fine">Dữ liệu chỉ được xử lý trên máy này và tự xoá sau 60 phút không sử dụng.</p><div id="dialog-actions" class="actions"></div></div></div>
+</body></html>
