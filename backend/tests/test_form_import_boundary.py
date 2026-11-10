@@ -10,7 +10,7 @@ from app.demo_data.generator import _xlsx, generate, generate_vinmec_form
 from app.main import create_app
 from app.upload import store as store_module
 from app.upload.form_mapping import (
-    CandidateRecord, FormMappingError, SENSITIVE_HEADERS, looks_like_form,
+    CandidateRecord, FORM_MATCH_MIN_HEADERS, FormMappingError, SENSITIVE_HEADERS, looks_like_form,
     map_form_rows, normalize_header, recognized_headers, serialize_records,
 )
 
@@ -84,6 +84,11 @@ def _upload(api, session_id, path, *, declared=None):
         headers["content-length"] = str(declared)
     return api.put(f"/api/uploads/{session_id}/sheet", params={"name": path.name},
         content=content, headers=headers)
+
+
+def _upload_content(api, session_id, content, name="synthetic.xlsx"):
+    return api.put(f"/api/uploads/{session_id}/sheet", params={"name": name},
+        content=content, headers={"content-type": "application/octet-stream"})
 
 
 def test_all_36_exact_headers_are_recognised():
@@ -169,9 +174,36 @@ def test_codes_follow_import_order_and_ignore_primary_column():
         "UV-00001", "UV-00002", "UV-00003"]
 
 
-def test_form_detection_requires_multiple_known_headers():
+def test_form_detection_requires_high_confidence_match():
     assert looks_like_form(EXPECTED_HEADERS)
-    assert not looks_like_form(["Primary Column", "Unrelated"])
+    assert FORM_MATCH_MIN_HEADERS == 35
+
+
+@pytest.mark.parametrize("headers", [
+    ["Ngày nộp CV", "Đánh giá CV"],
+    EXPECTED_HEADERS[:12],
+    EXPECTED_HEADERS[:34],
+])
+def test_near_miss_header_sets_remain_non_form(headers):
+    assert not looks_like_form(headers)
+
+
+@pytest.mark.parametrize("header_count", [2, 12, 34])
+def test_near_miss_uploads_keep_existing_file_behaviour(tmp_path, header_count):
+    workbook = tmp_path / f"near-miss-{header_count}.xlsx"
+    _xlsx(workbook, [EXPECTED_HEADERS[:header_count], ["synthetic"] * header_count])
+    data_dir = tmp_path / "data"; api = _client(data_dir); session_id = _session(api)
+    response = _upload(api, session_id, workbook)
+    assert response.status_code == 200 and response.json()["kind"] == "sheet"
+    session = data_dir / "uploads" / session_id
+    assert len(list((session / "sheet").iterdir())) == 1
+    assert "candidate_records" not in json.loads((session / "meta.json").read_text())
+
+
+def test_one_missing_header_reaches_form_validation_boundary():
+    headers = EXPECTED_HEADERS[:-1]
+    assert looks_like_form(headers)
+    assert len(recognized_headers(headers)) == FORM_MATCH_MIN_HEADERS
 
 
 def test_serialise_records_uses_dataclass_fields_only():
@@ -215,13 +247,33 @@ def test_missing_header_upload_returns_code_only_and_logs_no_values(tmp_path, ca
     assert response.status_code == 422
     assert response.json() == {"error": {"code": "missing_required_header"}}
     assert secret not in caplog.text
+    assert not any(path.is_file() and secret.encode() in path.read_bytes()
+        for path in (tmp_path / "data").rglob("*"))
+
+
+def test_mapping_exception_leaves_no_raw_workbook_or_sensitive_value(tmp_path, monkeypatch):
+    source = generate_vinmec_form(tmp_path / "source.xlsx", row_count=1)
+    content = source.read_bytes(); source.unlink()
+    data_dir = tmp_path / "data"; api = _client(data_dir); session_id = _session(api)
+
+    def fail_mapping(*args, **kwargs):
+        raise RuntimeError("synthetic mapping interruption")
+
+    monkeypatch.setattr(store_module, "map_form_rows", fail_mapping)
+    with pytest.raises(RuntimeError, match="synthetic mapping interruption"):
+        _upload_content(api, session_id, content)
+    files = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert not any(path.suffix == ".xlsx" for path in files)
+    assert not any(marker in path.read_bytes() for path in files
+        for marker in (b"@example.invalid", b"SYN-", b"CBNV"))
 
 
 def test_oversized_sheet_uses_existing_vietnamese_error(tmp_path):
-    workbook = generate_vinmec_form(tmp_path / "form.xlsx", row_count=1)
     api = _client(tmp_path / "data"); session_id = _session(api)
-    response = _upload(api, session_id, workbook, declared=store_module.SHEET_MAX_BYTES + 1)
+    content = b"PK\x03\x04" + b"x" * store_module.SHEET_MAX_BYTES
+    response = _upload_content(api, session_id, content)
     assert store_module.SHEET_MAX_BYTES == 10 * 1024 * 1024
+    assert len(content) > store_module.SHEET_MAX_BYTES
     assert response.status_code == 413
     assert response.json()["error"]["code"] == "upload_too_large"
     assert "Tệp tải lên vượt giới hạn" in response.json()["error"]["message"]

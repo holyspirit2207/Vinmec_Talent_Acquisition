@@ -57,6 +57,7 @@ def normalize_header(value: str) -> str:
 
 
 _CANONICAL = {normalize_header(header): header for header in FORM_HEADERS}
+FORM_MATCH_MIN_HEADERS = len(FORM_HEADERS) - 1
 
 
 class FormMappingError(ValueError):
@@ -95,9 +96,8 @@ def recognized_headers(headers: list[str]) -> dict[str, int]:
 
 
 def looks_like_form(headers: list[str]) -> bool:
-    """Identify form exports while allowing required-header errors to surface."""
-    known = recognized_headers(headers)
-    return len(known) >= 2 and any(header != "Primary Column" for header in known)
+    """Identify near-complete form exports, including one missing required header."""
+    return len(recognized_headers(headers)) >= FORM_MATCH_MIN_HEADERS
 
 
 def _boolean(value: str) -> bool | None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -329,24 +330,36 @@ class UploadStore:
             filename = f"{file_id}{extension}"
         size = 0
         try:
-            with self._open_session_file(session, (folder, filename),
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
+            records = None
+            if kind == "sheet":
+                payload = bytearray()
                 async for chunk in stream:
                     size += len(chunk)
                     if size > file_limit or size > reservation:
                         raise UploadError(413, "upload_too_large", "Tệp tải lên vượt giới hạn")
-                    handle.write(chunk)
-            self._validate_content(self._open_session_file(session, (folder, filename), os.O_RDONLY), extension)
-            records = None
-            if kind == "sheet":
+                    payload.extend(chunk)
+                self._validate_content(BytesIO(payload), extension)
                 try:
-                    with self._open_session_file(session, (folder, filename), os.O_RDONLY) as handle:
-                        headers, rows = read_xlsx(handle)
+                    headers, rows = read_xlsx(BytesIO(payload))
                     if looks_like_form(headers):
                         records = serialize_records(map_form_rows(headers, rows))
                 except XlsxError:
                     # Existing non-form behaviour reports malformed workbooks on listing.
                     pass
+                if records is None:
+                    with self._open_session_file(session, (folder, filename),
+                            os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
+                        handle.write(payload)
+            else:
+                with self._open_session_file(session, (folder, filename),
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
+                    async for chunk in stream:
+                        size += len(chunk)
+                        if size > file_limit or size > reservation:
+                            raise UploadError(413, "upload_too_large", "Tệp tải lên vượt giới hạn")
+                        handle.write(chunk)
+                self._validate_content(self._open_session_file(
+                    session, (folder, filename), os.O_RDONLY), extension)
         except BaseException as original:
             cleanup_failed = False
             try: self._unlink_session_file(session, folder, filename)
@@ -370,7 +383,6 @@ class UploadStore:
                 self._unlink_session_file(session, folder, filename)
                 raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
             if records is not None:
-                self._unlink_session_file(session, folder, filename)
                 meta["files"].pop(file_id)
                 meta["candidate_records"] = records
                 item = {"kind": "form", "record_count": len(records)}
