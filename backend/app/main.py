@@ -27,8 +27,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     try:
         UploadStore(app.state.settings.data_dir).purge_all()
-    except UploadError:
-        pass
+    except UploadError as exc:
+        log.warning("Upload startup cleanup skipped error_code=%s", exc.code)
 
     @app.exception_handler(Exception)
     async def internal_error(_request: Request, _exc: Exception):

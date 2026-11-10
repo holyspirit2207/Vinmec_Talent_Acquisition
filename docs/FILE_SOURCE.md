@@ -38,3 +38,8 @@ và khởi động ứng dụng đều xóa phiên; không có dữ liệu tải
 | Header an toàn và PDF-only preview | `test_m3_upload_download_headers`, `test_m3_upload_preview_pdf_only` |
 | Loopback, Origin, gate và repository guard | `test_m3_upload_loopback_and_real_data_gate`, `test_m3_upload_refuses_data_dir_in_repo`, `test_m3_upload_rejects_cross_origin_and_simple_content_types` |
 | DELETE, TTL và startup purge | `test_m3_upload_delete_session`, `test_m3_upload_ttl_and_startup_purge` |
+
+Các thao tác đồng thời dùng reservation metadata nguyên tử và khóa stdlib theo root/phiên. Trên
+POSIX, mở tệp và xóa phiên đi qua dir-fd với `O_NOFOLLOW`; symlink ở phiên hoặc mọi cấp con bị
+từ chối, nên một ID hợp lệ không thể chuyển hướng sang phiên khác. Lỗi dọn dẹp chỉ ghi mã nhóm
+không nhạy cảm, không ghi tên tệp, đường dẫn hay nội dung.

@@ -1,17 +1,19 @@
 """Candidate listing for an uploaded workbook and server-stored attachments."""
 
-from pathlib import Path
-
 from app.export.sanitize import sanitize_name
+from app.filesource.xlsx import XlsxError
 from app.filesource.xlsx import read_xlsx
 
 
-def candidate_listing(session: Path, meta: dict) -> dict:
-    sheet = next((item for item in meta["files"].values() if item["kind"] == "sheet"), None)
-    attachments = [item for item in meta["files"].values() if item["kind"] == "attachment"]
-    if sheet is None:
+def candidate_listing(sheet_file, meta: dict) -> dict:
+    attachments = [item for item in meta["files"].values()
+        if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
+    if sheet_file is None:
         return {"candidates": [], "unmatched_attachments": attachments}
-    rows = read_xlsx(session / "sheet" / f"{sheet['file_id']}{sheet['extension']}")[1]
+    try:
+        rows = read_xlsx(sheet_file)[1]
+    except XlsxError as exc:
+        raise ValueError("invalid_uploaded_xlsx") from exc
     candidates = []
     matched: set[str] = set()
     for row in rows:
