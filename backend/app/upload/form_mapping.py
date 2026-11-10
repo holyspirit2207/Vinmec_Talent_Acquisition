@@ -41,6 +41,8 @@ YEARS = "Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:"
 DEGREE = "Bằng cấp cao nhất:"
 CERTIFICATE = "Anh/Chị đã có Chứng chỉ hành nghề chưa?"
 CONSENT = "BẢO VỆ DỮ LIỆU CÁ NHÂN"
+CV_EVALUATION = "Đánh giá CV"
+INTERVIEW_RESULT = "Kết quả phỏng vấn"
 
 # These source columns are intentionally never represented by CandidateRecord.
 SENSITIVE_HEADERS = frozenset({
@@ -83,6 +85,8 @@ class CandidateRecord:
     highest_degree: str
     practising_certificate: bool | None
     consent: bool | None
+    cv_evaluation: str
+    interview_result: str
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -114,6 +118,13 @@ def _years(value: str) -> int | None:
     return int(stripped) if re.fullmatch(r"[0-9]+", stripped) else None
 
 
+def _approved_evaluation(value: str) -> str:
+    normalized = unicodedata.normalize("NFC", value)
+    clean = "".join(char for char in normalized
+        if not unicodedata.category(char).startswith("C"))
+    return clean.strip()[:60]
+
+
 def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRecord]:
     """Drop unapproved columns and return import-order candidate records."""
     columns = recognized_headers(headers)
@@ -138,6 +149,8 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
             experience_years=_years(value(row, YEARS)), highest_degree=value(row, DEGREE),
             practising_certificate=_boolean(value(row, CERTIFICATE)),
             consent=_boolean(value(row, CONSENT)),
+            cv_evaluation=_approved_evaluation(value(row, CV_EVALUATION)),
+            interview_result=_approved_evaluation(value(row, INTERVIEW_RESULT)),
         ))
     return records
 

@@ -118,6 +118,43 @@ def test_candidate_record_has_no_sensitive_source_fields():
     assert not {"licence_number", "email", "phone", "address", "birth_date",
         "identity_number", "current_income", "desired_income", "employee_info"} & names
     assert len(SENSITIVE_HEADERS) == 10
+    assert len(names) == 13
+    assert names - {"candidate_code", "full_name", "hospital", "block", "position",
+        "department", "licence_present", "experience_years", "highest_degree",
+        "practising_certificate", "consent"} == {"cv_evaluation", "interview_result"}
+
+
+@pytest.mark.parametrize(("header", "attribute"), [
+    ("Đánh giá CV", "cv_evaluation"),
+    ("Kết quả phỏng vấn", "interview_result"),
+])
+def test_approved_evaluations_are_stripped_nfc_control_free_and_capped(header, attribute):
+    raw = " \x00" + unicodedata.normalize("NFD", "Đạt") + "\n" + "x" * 80 + " "
+    record = map_form_rows(EXPECTED_HEADERS, [_row(**{
+        "Họ tên Anh/Chị:": "Synthetic", "Vị trí ứng tuyển thuộc Khối:": "Hỗ trợ",
+        header: raw,
+    })])[0]
+    value = getattr(record, attribute)
+    assert value.startswith("Đạt") and len(value) == 60
+    assert unicodedata.is_normalized("NFC", value)
+    assert not any(unicodedata.category(char).startswith("C") for char in value)
+
+
+def test_approved_evaluations_are_empty_when_columns_are_absent():
+    headers = [header for header in EXPECTED_HEADERS
+        if header not in {"Đánh giá CV", "Kết quả phỏng vấn"}]
+    values = {"Họ tên Anh/Chị:": "Synthetic", "Vị trí ứng tuyển thuộc Khối:": "Hỗ trợ"}
+    record = map_form_rows(headers, [[values.get(header, "") for header in headers]])[0]
+    assert (record.cv_evaluation, record.interview_result) == ("", "")
+
+
+def test_approved_evaluations_do_not_reach_mapping_errors_or_logs(caplog):
+    secret = "SYNTHETIC-EVALUATION-SECRET"
+    headers = [header for header in EXPECTED_HEADERS if header != "Họ tên Anh/Chị:"]
+    row = [secret if header in {"Đánh giá CV", "Kết quả phỏng vấn"} else "" for header in headers]
+    with pytest.raises(FormMappingError):
+        map_form_rows(headers, [row])
+    assert secret not in caplog.text
 
 
 def test_sensitive_values_are_dropped_and_licence_becomes_presence():

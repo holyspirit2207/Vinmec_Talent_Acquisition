@@ -11,6 +11,7 @@ from .web.jobs import JobManager
 from .web.page import router as page_router
 from .web.routes import router
 from .web.uploads import router as upload_router
+from .web.candidates_api import router as candidates_router
 from .upload.store import UploadError, UploadStore
 
 log = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(page_router)
     app.include_router(router)
     app.include_router(upload_router)
+    app.include_router(candidates_router)
 
     try:
         UploadStore(app.state.settings.data_dir).purge_all()

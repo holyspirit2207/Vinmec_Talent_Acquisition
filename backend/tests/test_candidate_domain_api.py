@@ -1,0 +1,159 @@
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+import pytest
+
+from app.config import Settings
+from app.main import create_app
+from app.upload.completeness import (
+    CompletenessConfigError, completeness, load_rules, type_documents,
+)
+from app.upload.store import UploadStore
+
+
+def _record(number=1, **overrides):
+    value = {"candidate_code": f"UV-{number:05d}", "full_name": f"Ứng Viên {number}",
+        "hospital": "Synthetic", "block": "Hỗ trợ", "position": "Điều phối",
+        "department": "Phòng", "licence_present": False, "experience_years": number,
+        "highest_degree": "", "practising_certificate": None, "consent": True,
+        "cv_evaluation": "", "interview_result": f"SECRET-INTERVIEW-{number}"}
+    value.update(overrides)
+    return value
+
+
+def _client(tmp_path, records, files=None):
+    data = tmp_path / "data"
+    app = create_app(Settings(data_dir=data, ui_real_data_enabled=True))
+    store = UploadStore(data)
+    session_id = store.create_session()["session_id"]
+    session, meta = store.get_session(session_id, touch=False)
+    meta["candidate_records"] = records
+    meta["files"] = files or {}
+    store._write_meta(session, meta)
+
+    async def local(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("127.0.0.1", 50000)}
+        await app(scope, receive, send)
+    return TestClient(local, base_url="http://127.0.0.1:8000"), session_id, data
+
+
+def _get(api, session_id, **params):
+    return api.get("/api/candidates", params={"session_id": session_id, **params})
+
+
+@pytest.mark.parametrize(("block", "names", "status", "missing"), [
+    ("Hỗ trợ", ["CV Nguyen.pdf"], "du_ho_so", []),
+    ("Hỗ trợ", [], "can_bo_sung", ["cv"]),
+    ("Chuyên môn", ["cv.pdf", "bằng cấp.pdf", "CCHN.pdf"], "du_ho_so", []),
+    ("Chuyên môn", ["CV.pdf"], "can_bo_sung", ["degree", "practising_certificate"]),
+])
+def test_default_completeness_for_both_blocks(tmp_path, block, names, status, missing):
+    result = completeness(block, "Position", names, load_rules(tmp_path))
+    assert (result["doc_status"], result["missing"]) == (status, missing)
+
+
+def test_position_override_wins_over_block(tmp_path):
+    (tmp_path / "completeness_rules.json").write_text(json.dumps({
+        "blocks": {"Hỗ trợ": ["cv", "degree"]}, "positions": {"Điều phối": []}}))
+    assert completeness("Hỗ trợ", "Điều phối", [], load_rules(tmp_path))["doc_status"] == "du_ho_so"
+
+
+def test_block_override_applies_without_position_override(tmp_path):
+    (tmp_path / "completeness_rules.json").write_text(json.dumps({
+        "blocks": {"Hỗ trợ": ["degree"]}, "positions": {}}))
+    result = completeness("Hỗ trợ", "Khác", [], load_rules(tmp_path))
+    assert result["missing"] == ["degree"]
+
+
+def test_unknown_block_is_rule_missing(tmp_path):
+    result = completeness("Không rõ", "Không rõ", [], load_rules(tmp_path))
+    assert result == {"doc_status": "can_bo_sung", "missing": [], "reason": "rule_missing"}
+
+
+@pytest.mark.parametrize("value", ["not json", "{}", '{"blocks":{},"positions":{"x":["bad"]}}'])
+def test_invalid_override_never_falls_back(tmp_path, value):
+    (tmp_path / "completeness_rules.json").write_text(value)
+    with pytest.raises(CompletenessConfigError, match="completeness_config_invalid"):
+        load_rules(tmp_path)
+
+
+def test_document_typing_is_diacritic_insensitive_and_retains_unmatched():
+    names = ["CV.pdf", "Bằng cấp.pdf", "Giấy phép hành nghề.pdf", "ảnh.pdf"]
+    typed = type_documents(names)
+    assert typed == {"cv": ["CV.pdf"], "degree": ["Bằng cấp.pdf"],
+        "practising_certificate": ["Giấy phép hành nghề.pdf"], "unmatched": ["ảnh.pdf"]}
+
+
+def test_defaults_are_marked_pending_hr_confirmation():
+    value = json.loads((Path(__file__).parents[1] / "app/upload/completeness_defaults.json").read_text())
+    assert value["status"] == "pending_hr_confirmation"
+
+
+def test_api_defaults_and_exact_item_keys(tmp_path):
+    api, session, _ = _client(tmp_path, [_record()])
+    response = _get(api, session)
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["total"], body["page"], body["page_size"]) == (1, 1, 25)
+    assert set(body["items"][0]) == {"code", "name", "khoi", "position", "department",
+        "years_experience", "file_count", "doc_status", "cv_evaluation"}
+
+
+def test_api_pages_3000_rows_and_out_of_range(tmp_path):
+    api, session, _ = _client(tmp_path, [_record(i) for i in range(1, 3001)])
+    page = _get(api, session, page=2, page_size=100).json()
+    assert page["total"] == 3000 and page["items"][0]["code"] == "UV-00101"
+    assert _get(api, session, page=31, page_size=100).json()["items"] == []
+
+
+def test_page_size_101_is_coded_422_without_echo(tmp_path):
+    api, session, _ = _client(tmp_path, [_record()])
+    response = _get(api, session, page_size=101)
+    assert response.status_code == 422
+    assert response.json() == {"error": {"code": "invalid_page_size"}} and b"101" not in response.content
+
+
+@pytest.mark.parametrize("q", ["ung vien 1", "ỨNG VIÊN 1", "uv-00001"])
+def test_search_name_or_code_is_case_and_diacritic_insensitive(tmp_path, q):
+    api, session, _ = _client(tmp_path, [_record(1), _record(2)])
+    assert _get(api, session, q=q).json()["total"] == 1
+
+
+def test_filters_combine_with_and_and_facets_are_distinct(tmp_path):
+    records = [_record(1, position="A", cv_evaluation="Đạt"),
+        _record(2, position="A", cv_evaluation=""), _record(3, position="B")]
+    api, session, _ = _client(tmp_path, records)
+    body = _get(api, session, position="A", doc_status="can_bo_sung",
+        cv_evaluation="chua_danh_gia").json()
+    assert [item["code"] for item in body["items"]] == ["UV-00002"]
+    assert body["facets"] == {"position": ["A", "B"], "doc_status": ["can_bo_sung"],
+        "cv_evaluation": ["chua_danh_gia", "Đạt"]}
+
+
+def test_full_response_scan_never_exposes_interview_result(tmp_path):
+    api, session, _ = _client(tmp_path, [_record(i) for i in range(1, 132)])
+    content = b"".join(_get(api, session, page=page, page_size=100).content for page in (1, 2))
+    assert b"interview_result" not in content and b"SECRET-INTERVIEW" not in content
+
+
+def test_unknown_session_is_coded_404(tmp_path):
+    api, _session, _ = _client(tmp_path, [])
+    response = _get(api, "0" * 32)
+    assert response.status_code == 404 and response.json() == {"error": {"code": "upload_not_found"}}
+
+
+@pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
+def test_candidate_endpoint_is_get_only(tmp_path, method):
+    api, session, _ = _client(tmp_path, [])
+    assert getattr(api, method)("/api/candidates", params={"session_id": session}).status_code == 405
+
+
+def test_invalid_runtime_override_returns_code_without_values(tmp_path, caplog):
+    api, session, data = _client(tmp_path, [_record(cv_evaluation="PRIVATE-CELL")])
+    (data / "completeness_rules.json").write_text("PRIVATE-CELL")
+    response = _get(api, session)
+    assert response.status_code == 500
+    assert response.json() == {"error": {"code": "completeness_config_invalid"}}
+    assert "PRIVATE-CELL" not in caplog.text and b"PRIVATE-CELL" not in response.content
