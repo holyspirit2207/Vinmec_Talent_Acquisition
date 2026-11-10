@@ -15,6 +15,28 @@ PDF_MARKER = "DU LIEU GIA / SYNTHETIC"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 _ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 
+VINMEC_FORM_HEADERS = [
+    "Primary Column", "Ngày nộp CV", "Đánh giá CV", "Kết quả phỏng vấn",
+    "Bệnh viện mong muốn làm việc:", "Vị trí ứng tuyển thuộc Khối:",
+    "(Khối Chuyên môn) Vị trí ứng tuyển:",
+    "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển",
+    "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:",
+    "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Họ tên Anh/Chị:",
+    "Số giấy phép hành nghề:", "Tóm tắt về kinh nghiệm của Anh/Chị:",
+    "Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:", "Bằng cấp cao nhất:",
+    "EMAIL của Anh/Chị thường sử dụng:", "Số điện thoại Anh/Chị:",
+    "Địa chỉ hiện tại:", "Anh/Chị đã có Chứng chỉ hành nghề chưa?", "Giới tính:",
+    "Chuyên ngành đào tạo:", "Anh/Chị đã từng ứng tuyển vào Vinmec chưa?",
+    "Ngày tháng năm sinh:", "Số CMT/ CCCD:", "Tên trường học:",
+    "Thời gian dự kiến hoàn thiện Chứng chỉ hành nghề:",
+    "Ngày cấp giấy phép hành nghề:", "CME/CNE/SPECIALIST CERTIFICATE:",
+    "Thời gian có thể nhận việc:", "Thu nhập hiện tại của Anh/Chị? (Triệu)",
+    "Thu nhập mong muốn của Anh/Chị? (Triệu)",
+    "Anh/Chị biết đến tin tuyển dụng qua kênh nào?", "Nơi làm việc của CBNV:",
+    "Thông tin CBNV:", "BẢO VỆ DỮ LIỆU CÁ NHÂN",
+    "Hình thức làm việc Anh/Chị mong muốn:",
+]
+
 _NAMES = [
     "Ứng Viên Giả Mây Lam", "Ứng Viên Giả Nắng Hồng", "Ứng Viên Giả Gió Biếc",
     "Ứng Viên Giả Sao Khuya", "Ứng Viên Giả Trăng Non", "Ứng Viên Giả Mưa Xuân",
@@ -32,7 +54,16 @@ def _zip(path: Path, parts: dict[str, str]) -> None:
             archive.writestr(info, content.encode("utf-8"))
 
 
-def _xlsx(path: Path, rows: list[list[str]]) -> None:
+def _column_name(number: int) -> str:
+    name = ""
+    while number:
+        number, remainder = divmod(number - 1, 26)
+        name = chr(65 + remainder) + name
+    return name
+
+
+def _xlsx(path: Path, rows: list[list[str]], *, sheet_name: str = "Candidates",
+        empty_sheets: tuple[str, ...] = ()) -> None:
     shared: list[str] = []
     indexes: dict[str, int] = {}
     def index(value: str) -> int:
@@ -44,21 +75,76 @@ def _xlsx(path: Path, rows: list[list[str]]) -> None:
     for row_number, row in enumerate(rows, 1):
         cells = []
         for column_number, value in enumerate(row, 1):
-            column = chr(64 + column_number)
+            column = _column_name(column_number)
             cells.append(f'<c r="{column}{row_number}" t="s"><v>{index(value)}</v></c>')
         xml_rows.append(f'<row r="{row_number}">{"".join(cells)}</row>')
     sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         f'<sheetData>{"".join(xml_rows)}</sheetData></worksheet>')
     strings = "".join(f'<si><t xml:space="preserve">{escape(value)}</t></si>' for value in shared)
-    _zip(path, {
-        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    content_types = ''.join(f'<Override PartName="/xl/worksheets/sheet{number}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        for number in range(1, len(empty_sheets) + 2))
+    sheets = ''.join(f'<sheet name="{escape(name)}" sheetId="{number}" r:id="rId{number}"/>'
+        for number, name in enumerate((sheet_name, *empty_sheets), 1))
+    relationships = ''.join(f'<Relationship Id="rId{number}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{number}.xml"/>'
+        for number in range(1, len(empty_sheets) + 2))
+    parts = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>' + content_types + '</Types>',
         "_rels/.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-        "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Candidates" sheetId="1" r:id="rId1"/></sheets></workbook>',
-        "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>',
+        "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets + '</sheets></workbook>',
+        "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + relationships + f'<Relationship Id="rId{len(empty_sheets) + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>',
         "xl/worksheets/sheet1.xml": sheet,
         "xl/sharedStrings.xml": f'<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{sum(map(len, rows))}" uniqueCount="{len(shared)}">{strings}</sst>',
-    })
+    }
+    empty_sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData></sheetData></worksheet>')
+    parts.update({f"xl/worksheets/sheet{number}.xml": empty_sheet
+        for number in range(2, len(empty_sheets) + 2)})
+    _zip(path, parts)
+
+
+def generate_vinmec_form(out: Path | str, row_count: int = 30, seed: int = 2207) -> Path:
+    """Write a deterministic workbook of conspicuously synthetic form responses."""
+    if not 1 <= row_count <= 5000:
+        raise ValueError("row_count must be between 1 and 5000")
+    path = Path(out)
+    if path.suffix.lower() != ".xlsx":
+        path.mkdir(parents=True, exist_ok=True)
+        path /= "GIA-he-thong-ung-tuyen-online-Vinmec.xlsx"
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    rng = random.Random(seed)
+    professional_positions = ("Bác sĩ minh họa", "Điều dưỡng minh họa", "Kỹ thuật viên minh họa")
+    professional_departments = ("Khoa tổng hợp giả", "Khoa ngoại giả", "Khoa xét nghiệm giả")
+    support_positions = ("Chuyên viên minh họa", "Nhân viên minh họa", "Điều phối viên minh họa")
+    support_departments = ("Phòng vận hành giả", "Phòng nhân sự giả", "Phòng tài chính giả")
+    degrees = ("Trung cấp", "Cao đẳng", "Đại học", "Sau đại học")
+    rows = [VINMEC_FORM_HEADERS]
+    for index in range(row_count):
+        number = index + 1
+        professional = index % 2 == 0
+        position_number = (index // 2) % 3
+        position = (professional_positions if professional else support_positions)[position_number]
+        department = (professional_departments if professional else support_departments)[position_number]
+        years = round(index * 30 / max(row_count - 1, 1))
+        rows.append([
+            f"SYN-{number:04}", f"{1 + index % 28:02}/10/2026",
+            "Đạt minh họa" if index % 3 else "", "Mời phỏng vấn minh họa" if index % 4 else "",
+            f"Cơ sở minh họa {1 + index % 3}", "Chuyên môn" if professional else "Hỗ trợ",
+            position if professional else "", department if professional else "",
+            department if not professional else "", position, f"Ứng viên Minh họa {number:04}",
+            f"SYN-{rng.randrange(100000, 999999)}", "Kinh nghiệm hoàn toàn minh họa", str(years),
+            degrees[index % len(degrees)], f"ung-vien-{number:04}@example.invalid",
+            f"000000{number:04}", f"Địa chỉ minh họa {number:04}", "Có" if index % 2 else "Chưa",
+            "Không cung cấp", "Chuyên ngành minh họa", "Chưa", f"{1 + index % 28:02}/01/{1970 + index % 30}",
+            f"000{number:009}", "Trường minh họa", "Không áp dụng" if index % 2 else "12/2027",
+            f"{1 + index % 28:02}/02/2020" if index % 2 else "", "SYN-CME minh họa",
+            "Trong 30 ngày", str(10 + index % 20), str(15 + index % 20), "Kênh minh họa",
+            "Không áp dụng", "CBNV minh họa", "Có" if index % 2 else "Không", "Toàn thời gian",
+        ])
+    _xlsx(path, rows, sheet_name="Hệ thống ứng tuyển online Vinme", empty_sheets=("Comments",))
+    return path
 
 
 def _docx(path: Path, lines: list[str], *, table: bool = False) -> None:
