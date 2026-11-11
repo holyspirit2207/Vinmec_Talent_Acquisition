@@ -58,6 +58,12 @@ def test_unparseable_or_invalid_input_fails_closed(text):
     assert result.total_months is None and "unparsed_segments" in result.flags
 
 
+@pytest.mark.parametrize("text", ["Sep 2026 - Dec 2026", "2026 - 2027"])
+def test_future_experience_fails_closed(text):
+    result = parse_experience(text, TODAY)
+    assert result.total_months is None and "unparsed_segments" in result.flags
+
+
 def test_input_is_rejected_before_matching_when_over_cap(monkeypatch):
     class NoMatch:
         def fullmatch(self, _value):

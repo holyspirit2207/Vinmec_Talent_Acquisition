@@ -57,7 +57,8 @@ def _month(value: str, today: date, *, end: bool) -> tuple[int, int, bool] | Non
         return today.year, today.month, False
     if value.isdigit():
         year = int(value)
-        return (year, 12 if end else 1, True) if 1950 <= year <= today.year + 1 else None
+        resolved = year, 12 if end else 1, True
+        return resolved if 1950 <= year and resolved[:2] <= (today.year, today.month) else None
     if value.startswith("thang "):
         value = value[6:]
     if "/" in value:
@@ -66,7 +67,8 @@ def _month(value: str, today: date, *, end: bool) -> tuple[int, int, bool] | Non
     else:
         month_text, year_text = value.split()
         month, year = _MONTHS[month_text], int(year_text)
-    return (year, month, False) if 1 <= month <= 12 and 1950 <= year <= today.year + 1 else None
+    return (year, month, False) if (1 <= month <= 12 and 1950 <= year
+        and (year, month) <= (today.year, today.month)) else None
 
 
 def _label(value: tuple[int, int, bool]) -> str:
