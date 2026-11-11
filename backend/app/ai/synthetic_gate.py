@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import hmac
+import os
 from pathlib import Path
 import stat
 
@@ -21,14 +22,20 @@ class SyntheticGateResult:
 
 
 def _key(data_dir: Path) -> bytes | None:
-    path = data_dir / KEY_FILENAME
+    descriptor = None
     try:
-        details = path.stat()
+        root = data_dir.resolve(strict=True)
+        path = root / KEY_FILENAME
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        details = os.fstat(descriptor)
         if not stat.S_ISREG(details.st_mode) or details.st_mode & 0o077:
             return None
-        key = path.read_bytes()
+        key = os.read(descriptor, 33)
     except (OSError, ValueError):
         return None
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
     return key if len(key) == 32 else None
 
 

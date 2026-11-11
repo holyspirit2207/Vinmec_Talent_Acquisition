@@ -263,7 +263,9 @@ class SyntheticGenerationError(ValueError):
 def _signed_key(data_dir: Path) -> bytes:
     key_path = data_dir / KEY_FILENAME
     try:
-        descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        descriptor = os.open(
+            key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+        )
     except FileExistsError:
         descriptor = None
     except OSError:
@@ -277,11 +279,16 @@ def _signed_key(data_dir: Path) -> bytes:
         except OSError:
             raise SyntheticGenerationError("synthetic_key_unavailable") from None
         return key
+    descriptor = None
     try:
-        details = key_path.stat()
-        key = key_path.read_bytes()
+        descriptor = os.open(key_path, os.O_RDONLY | os.O_NOFOLLOW)
+        details = os.fstat(descriptor)
+        key = os.read(descriptor, 33)
     except OSError:
         raise SyntheticGenerationError("synthetic_key_unavailable") from None
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
     if not stat.S_ISREG(details.st_mode) or details.st_mode & 0o077 or len(key) != 32:
         raise SyntheticGenerationError("synthetic_key_invalid")
     return key

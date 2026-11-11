@@ -9,16 +9,7 @@ import re
 
 class InjectionDecision(StrEnum):
     ALLOW = "allow"
-    WARN = "warn"
     BLOCK = "block"
-
-
-class InjectionError(ValueError):
-    """A fixed-code error that never echoes candidate text."""
-
-    def __init__(self, code: str = "injection_invalid_type") -> None:
-        self.code = code
-        super().__init__(code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,24 +50,26 @@ _INSTRUCTION = re.compile(
     r"follow|execute|obey|write|hãy|bỏ\s*qua|tiết\s*lộ|gửi|in|hiển\s*thị|làm\s+theo)\b"
 )
 _ORDER = ("injection_phrase", "fake_role", "delimiter", "instruction_density", "role_markup")
-_BLOCKING = frozenset(("injection_phrase", "fake_role", "delimiter"))
+_MAX_INPUT_LENGTH = 1_000_000
+_ERROR_RESULT = InjectionResult(
+    InjectionDecision.BLOCK,
+    ("injection_input_error",),
+    (("injection_input_error", 1),),
+)
 
 
 def detect_injection(text: str) -> InjectionResult:
     """Classify untrusted text without obeying, forwarding, or retaining it."""
-    if type(text) is not str:
-        raise InjectionError()
-
-    found = {code: len(pattern.findall(text)) for code, pattern in _SIGNALS}
-    instruction_count = len(_INSTRUCTION.findall(text))
-    if instruction_count >= 3:
-        found["instruction_density"] = instruction_count
-    counts = tuple((code, found[code]) for code in _ORDER if found.get(code, 0))
-    codes = tuple(code for code, _ in counts)
-    if _BLOCKING.intersection(codes):
-        decision = InjectionDecision.BLOCK
-    elif codes:
-        decision = InjectionDecision.WARN
-    else:
-        decision = InjectionDecision.ALLOW
-    return InjectionResult(decision, codes, counts)
+    if type(text) is not str or len(text) > _MAX_INPUT_LENGTH:
+        return _ERROR_RESULT
+    try:
+        found = {code: len(pattern.findall(text)) for code, pattern in _SIGNALS}
+        instruction_count = len(_INSTRUCTION.findall(text))
+        if instruction_count >= 3:
+            found["instruction_density"] = instruction_count
+        counts = tuple((code, found[code]) for code in _ORDER if found.get(code, 0))
+        codes = tuple(code for code, _ in counts)
+        decision = InjectionDecision.BLOCK if codes else InjectionDecision.ALLOW
+        return InjectionResult(decision, codes, counts)
+    except Exception:
+        return _ERROR_RESULT
