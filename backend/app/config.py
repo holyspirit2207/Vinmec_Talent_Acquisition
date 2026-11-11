@@ -37,6 +37,11 @@ class Settings(BaseModel):
     ui_real_data_enabled: bool = False
     source_xlsx_path: Path | None = Field(default=None, exclude=True, repr=False)
     attachments_dir: Path | None = Field(default=None, exclude=True, repr=False)
+    ai_enabled: bool = False
+    ai_base_url: str = ""
+    ai_model: str = ""
+    ai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    ai_allowed_hosts: str = ""
 
     @field_validator("candidate_code_column_title", mode="before")
     @classmethod
@@ -50,6 +55,7 @@ class Settings(BaseModel):
     ) -> "Settings":
         source = {**_dotenv(Path(env_file)), **dict(os.environ if environ is None else environ)}
         token = source.get("SMARTSHEET_API_TOKEN") or None
+        ai_enabled = source.get("AI_ENABLED", "") in {"1", "true"}
         return cls(
             app_host=source.get("APP_HOST", "127.0.0.1"),
             app_port=source.get("APP_PORT", "8000"),
@@ -62,6 +68,11 @@ class Settings(BaseModel):
             ui_real_data_enabled=source.get("UI_REAL_DATA_ENABLED", "0") == "1",
             source_xlsx_path=source.get("SOURCE_XLSX_PATH") or None,
             attachments_dir=source.get("ATTACHMENTS_DIR") or None,
+            ai_enabled=ai_enabled,
+            ai_base_url=source.get("AI_BASE_URL", ""),
+            ai_model=source.get("AI_MODEL", ""),
+            ai_api_key=source.get("AI_API_KEY") or None,
+            ai_allowed_hosts=source.get("AI_ALLOWED_HOSTS", ""),
         )
 
 
