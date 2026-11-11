@@ -17,7 +17,8 @@ def _record(number=1, **overrides):
         "hospital": "Synthetic", "block": "Hỗ trợ", "position": "Điều phối",
         "department": "Phòng", "licence_present": False, "experience_years": number,
         "highest_degree": "", "practising_certificate": None, "consent": True,
-        "cv_evaluation": "", "interview_result": f"SECRET-INTERVIEW-{number}"}
+        "cv_evaluation": "", "interview_result": f"SECRET-INTERVIEW-{number}",
+        "submitted_date": "2026-08-04", "experience_summary": ""}
     value.update(overrides)
     return value
 
@@ -168,3 +169,53 @@ def test_invalid_runtime_override_returns_code_without_values(tmp_path, caplog):
     assert response.status_code == 500
     assert response.json() == {"error": {"code": "completeness_config_invalid"}}
     assert "PRIVATE-CELL" not in caplog.text and b"PRIVATE-CELL" not in response.content
+
+
+def test_detail_adds_row_local_experience_without_changing_existing_fields(tmp_path):
+    first = _record(1, experience_years=0,
+        experience_summary="Feb 2026 - Jun 2026", position="Điều phối")
+    second = _record(2, experience_years="20", experience_summary="Jan 2000 - now")
+    api, session, data = _client(tmp_path, [first, second])
+    (data / "completeness_rules.json").write_text(json.dumps({"blocks": {}, "positions": {
+        "Điều phối": {"required": [], "optional": [], "min_experience_years": 1,
+            "min_education": None}}, "aliases": {}}))
+
+    body = api.get(f"/api/candidates/{first['candidate_code']}",
+        params={"session_id": session}).json()
+    experience_value = body.pop("experience")
+    assert experience_value == {"total_months": 5, "stated_years": 0.0,
+        "status": ["matches", "below_minimum"]}
+    assert body["experience_summary"] == first["experience_summary"]
+    assert body["years_experience"] == first["experience_years"]
+    assert second["experience_summary"] not in json.dumps(body)
+
+
+def test_list_response_is_byte_identical_for_experience_enrichment(tmp_path):
+    record = _record(experience_summary="PRIVATE-RANGE Jan 2020 - now")
+    api, session, _ = _client(tmp_path, [record])
+    before = _get(api, session).content
+    detail = api.get(f"/api/candidates/{record['candidate_code']}", params={"session_id": session})
+    after = _get(api, session).content
+    assert before == after and b"experience_summary" not in before
+    assert detail.status_code == 200
+
+
+def test_experience_source_never_leaks_to_flags_logs_or_errors(tmp_path, caplog):
+    secret = "PRIVATE-SYNTHETIC-FRAGMENT"
+    record = _record(experience_summary=secret)
+    api, session, _ = _client(tmp_path, [record])
+    response = api.get(f"/api/candidates/{record['candidate_code']}", params={"session_id": session})
+    value = response.json()["experience"]
+    assert value == {"total_months": None, "stated_years": 1.0,
+        "status": ["unparsed_segments"]}
+    assert secret not in repr(value) and secret not in caplog.text
+
+
+def test_invalid_submitted_date_keeps_stated_value_but_does_not_guess_total(tmp_path):
+    record = _record(experience_years=2, experience_summary="Jan 2020 - now",
+        submitted_date="not-a-date")
+    api, session, _ = _client(tmp_path, [record])
+    value = api.get(f"/api/candidates/{record['candidate_code']}",
+        params={"session_id": session}).json()["experience"]
+    assert value == {"total_months": None, "stated_years": 2.0,
+        "status": ["unparsed_segments"]}
