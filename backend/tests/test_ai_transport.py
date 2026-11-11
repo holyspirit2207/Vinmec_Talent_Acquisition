@@ -1,13 +1,16 @@
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, fields, is_dataclass
 import socket
+from types import MappingProxyType
 
 import pytest
 
 from app.ai.prompt import MAX_TOKENS, SYSTEM_PROMPT, TEMPERATURE, PromptRequest
+import app.ai.transport as transport
 from app.ai.transport import (
     MAX_ATTEMPTS,
     MAX_RESPONSE_BYTES,
     ConnectionResponse,
+    TransportPolicy,
     TransportResult,
     TransportTimeout,
     send_prompt,
@@ -231,3 +234,95 @@ def test_results_and_factory_values_are_deeply_immutable_scalars_or_tuples():
     assert all(isinstance(value, (bool, int, float, str, tuple)) for value in factory.requests[0].__getstate__())
     with pytest.raises((FrozenInstanceError, AttributeError)):
         result.body = b"changed"
+
+
+def _assert_scalar_tuple_tree(value):
+    forbidden = (dict, list, set, MappingProxyType)
+    assert not isinstance(value, forbidden)
+    if isinstance(value, tuple):
+        for item in value:
+            _assert_scalar_tuple_tree(item)
+        return
+    if is_dataclass(value) and not isinstance(value, type):
+        for field in fields(value):
+            _assert_scalar_tuple_tree(getattr(value, field.name))
+        return
+    assert isinstance(value, (bool, int, float, str, bytes, type(None)))
+
+
+def test_policy_request_response_and_result_have_only_recursive_scalar_tuple_state():
+    policy = transport._snapshot_policy()
+    result, _, factory, _ = invoke()
+    values = (policy, factory.requests[0], response(), result)
+    for value in values:
+        _assert_scalar_tuple_tree(value)
+    assert isinstance(policy, TransportPolicy)
+
+
+def test_inflight_policy_snapshots_every_behavior_constant(monkeypatch):
+    original_policy = transport._snapshot_policy()
+    requests = []
+
+    replacements = {
+        "TRANSPORT_REFUSED": "changed",
+        "REQUEST_METHOD": "DELETE",
+        "REQUEST_PATH": "/changed",
+        "CONNECT_TIMEOUT_SECONDS": -1.0,
+        "READ_TIMEOUT_SECONDS": -1.0,
+        "MAX_RESPONSE_BYTES": 0,
+        "MAX_ATTEMPTS": 1,
+        "TLS_VERIFY_REQUIRED": False,
+        "RETRY_STATUSES": (),
+        "REDIRECT_STATUSES": (),
+        "SUCCESS_STATUSES": (),
+        "HOST_HEADER": "Changed-Host",
+        "AUTHORIZATION_HEADER": "Changed-Authorization",
+        "AUTHORIZATION_PREFIX": "Changed ",
+        "CONTENT_TYPE_HEADER": "Changed-Type",
+        "JSON_CONTENT_TYPE": "changed/type",
+        "JSON_SEPARATORS": (";", "="),
+    }
+
+    def resolver(_host):
+        return (PUBLIC_IP,)
+
+    responses = [response(429), response()]
+
+    def factory(request):
+        requests.append(request)
+        if len(requests) == 1:
+            for name, value in replacements.items():
+                monkeypatch.setattr(transport, name, value)
+        return responses.pop(0)
+
+    result = send_prompt(configured(), prompt(), resolver, factory, FakeClock())
+    assert result.ok is True
+    assert len(requests) == 2
+    assert requests[0] is requests[1]
+    request = requests[0]
+    objects = (original_policy, request, result)
+    snapshots = tuple(
+        tuple(getattr(value, field.name) for field in fields(value)) for value in objects
+    )
+    for name, value in replacements.items():
+        changed_again = not value if isinstance(value, bool) else f"{value!s}-again"
+        monkeypatch.setattr(transport, name, changed_again)
+    assert snapshots == tuple(
+        tuple(getattr(value, field.name) for field in fields(value)) for value in objects
+    )
+    assert request.method == original_policy.method
+    assert request.path == original_policy.path
+    assert request.connect_timeout == original_policy.connect_timeout
+    assert request.read_timeout == original_policy.read_timeout
+    assert request.tls_verify is original_policy.tls_verify
+    assert request.headers == (
+        (original_policy.host_header, "example.invalid"),
+        (
+            original_policy.authorization_header,
+            f"{original_policy.authorization_prefix}FAKE_KEY_NEVER_REAL",
+        ),
+        (original_policy.content_type_header, original_policy.json_content_type),
+    )
+    assert result == TransportResult(True, 200, b'{"ok":true}', "")
+    for value in (original_policy, request, result):
+        _assert_scalar_tuple_tree(value)

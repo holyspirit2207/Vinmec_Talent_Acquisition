@@ -13,18 +13,54 @@ from app.ai.url_policy import AIConfig, _safe_address, validate_ai_config
 
 
 TRANSPORT_REFUSED: Final = "ai_transport_refused"
+REQUEST_METHOD: Final = "POST"
 REQUEST_PATH: Final = "/v1/chat/completions"
 CONNECT_TIMEOUT_SECONDS: Final = 3.0
 READ_TIMEOUT_SECONDS: Final = 10.0
 MAX_RESPONSE_BYTES: Final = 1_000_000
 MAX_ATTEMPTS: Final = 3
+TLS_VERIFY_REQUIRED: Final = True
+RETRY_STATUSES: Final = (429, *range(500, 600))
+REDIRECT_STATUSES: Final = tuple(range(300, 400))
+SUCCESS_STATUSES: Final = tuple(range(200, 300))
+HOST_HEADER: Final = "Host"
+AUTHORIZATION_HEADER: Final = "Authorization"
+AUTHORIZATION_PREFIX: Final = "Bearer "
+CONTENT_TYPE_HEADER: Final = "Content-Type"
+JSON_CONTENT_TYPE: Final = "application/json"
+JSON_SEPARATORS: Final = (",", ":")
 
 
 class TransportTimeout(Exception):
     """Content-free timeout signal for injected connection factories."""
 
-    def __init__(self) -> None:
-        super().__init__(TRANSPORT_REFUSED)
+
+@dataclass(frozen=True, slots=True, repr=False)
+class TransportPolicy:
+    """One scalar/tuple-only snapshot of every transport behavior constant."""
+
+    refusal: str
+    method: str
+    path: str
+    connect_timeout: float
+    read_timeout: float
+    max_response_bytes: int
+    max_attempts: int
+    tls_verify: bool
+    retry_statuses: tuple[int, ...]
+    redirect_statuses: tuple[int, ...]
+    success_statuses: tuple[int, ...]
+    host_header: str
+    authorization_header: str
+    authorization_prefix: str
+    content_type_header: str
+    json_content_type: str
+    json_separators: tuple[str, str]
+
+    def __repr__(self) -> str:
+        return "TransportPolicy(redacted)"
+
+    __str__ = __repr__
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -83,11 +119,33 @@ ConnectionFactory = Callable[[ConnectionRequest], ConnectionResponse]
 Clock = Callable[[], float]
 
 
-def _refused() -> TransportResult:
-    return TransportResult()
+def _snapshot_policy() -> TransportPolicy:
+    return TransportPolicy(
+        TRANSPORT_REFUSED,
+        REQUEST_METHOD,
+        REQUEST_PATH,
+        CONNECT_TIMEOUT_SECONDS,
+        READ_TIMEOUT_SECONDS,
+        MAX_RESPONSE_BYTES,
+        MAX_ATTEMPTS,
+        TLS_VERIFY_REQUIRED,
+        tuple(RETRY_STATUSES),
+        tuple(REDIRECT_STATUSES),
+        tuple(SUCCESS_STATUSES),
+        HOST_HEADER,
+        AUTHORIZATION_HEADER,
+        AUTHORIZATION_PREFIX,
+        CONTENT_TYPE_HEADER,
+        JSON_CONTENT_TYPE,
+        tuple(JSON_SEPARATORS),
+    )
 
 
-def _prompt_body(prompt: object) -> str | None:
+def _refused(policy: TransportPolicy) -> TransportResult:
+    return TransportResult(False, 0, b"", policy.refusal)
+
+
+def _prompt_body(prompt: object, policy: TransportPolicy) -> str | None:
     if type(prompt) is not PromptRequest:
         return None
     try:
@@ -96,13 +154,18 @@ def _prompt_body(prompt: object) -> str | None:
             "temperature": prompt["temperature"],
             "max_tokens": prompt["max_tokens"],
         }
-        return json.dumps(copied, ensure_ascii=True, separators=(",", ":"))
+        return json.dumps(copied, ensure_ascii=True, separators=policy.json_separators)
     except Exception:
         return None
 
 
-def _request(config: AIConfig, prompt: PromptRequest, pinned_ip: str) -> ConnectionRequest | None:
-    body = _prompt_body(prompt)
+def _request(
+    config: AIConfig,
+    prompt: PromptRequest,
+    pinned_ip: str,
+    policy: TransportPolicy,
+) -> ConnectionRequest | None:
+    body = _prompt_body(prompt, policy)
     if body is None:
         return None
     parsed = urlsplit(config.base_url)
@@ -115,17 +178,20 @@ def _request(config: AIConfig, prompt: PromptRequest, pinned_ip: str) -> Connect
         ip=pinned_ip,
         port=port,
         server_hostname=host,
-        method="POST",
-        path=REQUEST_PATH,
+        method=policy.method,
+        path=policy.path,
         headers=(
-            ("Host", authority),
-            ("Authorization", f"Bearer {config.api_key}"),
-            ("Content-Type", "application/json"),
+            (policy.host_header, authority),
+            (
+                policy.authorization_header,
+                f"{policy.authorization_prefix}{config.api_key}",
+            ),
+            (policy.content_type_header, policy.json_content_type),
         ),
         body=body,
-        connect_timeout=CONNECT_TIMEOUT_SECONDS,
-        read_timeout=READ_TIMEOUT_SECONDS,
-        tls_verify=True,
+        connect_timeout=policy.connect_timeout,
+        read_timeout=policy.read_timeout,
+        tls_verify=policy.tls_verify,
     )
 
 
@@ -137,34 +203,35 @@ def send_prompt(
     clock: Clock,
 ) -> TransportResult:
     """Send through one injected, pinned connection or return a fixed refusal."""
+    policy = _snapshot_policy()
     try:
         config = validate_ai_config(environ, resolver)
         if not config.enabled or type(config.resolved_addresses) is not tuple:
-            return _refused()
+            return _refused(policy)
 
         # Revalidate every answer at this trust boundary, including the selected IP.
         checked = tuple(_safe_address(value) for value in config.resolved_addresses)
         if not checked or any(value is None for value in checked):
-            return _refused()
+            return _refused(policy)
         pinned_ip = checked[0]
         if pinned_ip is None or _safe_address(pinned_ip) != pinned_ip:
-            return _refused()
-        request = _request(config, prompt, pinned_ip)
+            return _refused(policy)
+        request = _request(config, prompt, pinned_ip, policy)
         if request is None:
-            return _refused()
+            return _refused(policy)
 
-        for attempt in range(MAX_ATTEMPTS):
+        for attempt in range(policy.max_attempts):
             if _safe_address(request.ip) != pinned_ip:
-                return _refused()
+                return _refused(policy)
             started = clock()
             try:
                 response = connection_factory(request)
             except TransportTimeout:
-                if attempt + 1 == MAX_ATTEMPTS:
-                    return _refused()
+                if attempt + 1 == policy.max_attempts:
+                    return _refused(policy)
                 continue
-            if type(response) is not ConnectionResponse or clock() - started > READ_TIMEOUT_SECONDS:
-                return _refused()
+            if type(response) is not ConnectionResponse or clock() - started > policy.read_timeout:
+                return _refused(policy)
             if (
                 type(response.status) is not int
                 or type(response.body_chunks) is not tuple
@@ -172,20 +239,20 @@ def send_prompt(
                 or response.peer_ip != pinned_ip
                 or response.tls_verified is not True
             ):
-                return _refused()
-            if 300 <= response.status <= 399:
-                return _refused()
-            if response.status == 429 or 500 <= response.status <= 599:
-                if attempt + 1 == MAX_ATTEMPTS:
-                    return _refused()
+                return _refused(policy)
+            if response.status in policy.redirect_statuses:
+                return _refused(policy)
+            if response.status in policy.retry_statuses:
+                if attempt + 1 == policy.max_attempts:
+                    return _refused(policy)
                 continue
-            if not 200 <= response.status <= 299:
-                return _refused()
+            if response.status not in policy.success_statuses:
+                return _refused(policy)
             if any(type(chunk) is not bytes for chunk in response.body_chunks):
-                return _refused()
-            if sum(len(chunk) for chunk in response.body_chunks) > MAX_RESPONSE_BYTES:
-                return _refused()
+                return _refused(policy)
+            if sum(len(chunk) for chunk in response.body_chunks) > policy.max_response_bytes:
+                return _refused(policy)
             return TransportResult(True, response.status, b"".join(response.body_chunks), "")
-        return _refused()
+        return _refused(policy)
     except Exception:
-        return _refused()
+        return _refused(policy)
