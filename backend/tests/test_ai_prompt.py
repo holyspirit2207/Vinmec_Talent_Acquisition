@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import operator
 
 import pytest
 
@@ -109,6 +110,39 @@ def test_prohibited_keys_are_absent_at_every_request_level():
     for message in request["messages"]:
         assert set(message) == {"role", "content"}
         assert PROHIBITED_KEYS.isdisjoint(message)
+
+
+@pytest.mark.parametrize(
+    ("message_index", "key", "value"),
+    [
+        (0, "content", "replacement system prompt"),
+        (0, "role", "user"),
+        (1, "content", "raw unvalidated candidate"),
+        (1, "role", "system"),
+        (1, "model", "prohibited-field insertion"),
+    ],
+)
+def test_returned_messages_reject_nested_mutation(message_index, key, value):
+    messages = _request()["messages"]
+    with pytest.raises(TypeError):
+        operator.setitem(messages[message_index], key, value)
+
+
+def test_returned_request_rejects_collection_parameter_and_alias_mutation():
+    request = _request()
+    messages = request["messages"]
+    request_alias = dict(request)
+
+    with pytest.raises(AttributeError):
+        messages.append({"role": "user", "content": "raw candidate"})
+    with pytest.raises(TypeError):
+        operator.setitem(messages, 0, {"role": "system", "content": "replacement"})
+    with pytest.raises(TypeError):
+        operator.setitem(request, "temperature", 1)
+    with pytest.raises(TypeError):
+        operator.setitem(request, "max_tokens", 9999)
+    with pytest.raises(TypeError):
+        operator.setitem(request_alias["messages"][1], "content", "raw candidate")
 
 
 def test_request_repr_and_str_are_content_free():

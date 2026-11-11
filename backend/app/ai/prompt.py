@@ -6,6 +6,7 @@ import base64
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 import re
+from types import MappingProxyType
 from typing import Final
 
 from app.ai.injection import InjectionDecision, InjectionResult
@@ -45,7 +46,7 @@ class PromptRefusal(ValueError):
 class PromptRequest(Mapping[str, object]):
     """Immutable request mapping with content-free diagnostic representations."""
 
-    _messages: tuple[dict[str, str], dict[str, str]]
+    _messages: tuple[Mapping[str, str], Mapping[str, str]]
 
     def __getitem__(self, key: str) -> object:
         if key == "messages":
@@ -134,8 +135,8 @@ def build_prompt_request(
             raise PromptRefusal()
 
         return PromptRequest((
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_content},
+            MappingProxyType({"role": "system", "content": SYSTEM_PROMPT}),
+            MappingProxyType({"role": "user", "content": user_content}),
         ))
     except PromptRefusal:
         raise
