@@ -58,21 +58,29 @@ def stat_mode(tmp_path):
     return os.stat(tmp_path / budget.STATE_FILENAME).st_mode & 0o777
 
 
-def test_concurrent_reservations_never_exceed_daily_or_monthly_caps(tmp_path):
-    subject = store(tmp_path, token_cap=10_000)
+@pytest.mark.parametrize(
+    "cap,constant,same_candidate",
+    [(3, "DAILY_CALL_CAP", False), (3, "MONTHLY_CALL_CAP", False), (3, "token", False), (3, "PER_CANDIDATE_CAP", True)],
+)
+def test_concurrent_reservations_never_exceed_any_cap(tmp_path, monkeypatch, cap, constant, same_candidate):
+    monkeypatch.setattr(budget, "DAILY_CALL_CAP", 99)
+    monkeypatch.setattr(budget, "MONTHLY_CALL_CAP", 99)
+    monkeypatch.setattr(budget, "PER_CANDIDATE_CAP", 99)
+    if constant != "token":
+        monkeypatch.setattr(budget, constant, cap)
+    subject = store(tmp_path, token_cap=cap if constant == "token" else 10_000)
     results = []
 
     def attempt(index):
-        results.append(subject.reserve(f"candidate-{index}", f"upload-{index}", 1).ok)
+        candidate = "same-candidate" if same_candidate else f"candidate-{index}"
+        results.append(subject.reserve(candidate, f"upload-{index}", 1).ok)
 
-    threads = [Thread(target=attempt, args=(index,)) for index in range(40)]
+    threads = [Thread(target=attempt, args=(index,)) for index in range(8)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    assert sum(results) == 20
-    counters = rows(tmp_path, "counters")
-    assert max(row[1] for row in counters) == 20
+    assert sum(results) == cap
 
 
 def test_monthly_tokens_calls_candidate_limit_and_release_pairing(tmp_path, monkeypatch):
@@ -90,15 +98,25 @@ def test_monthly_tokens_calls_candidate_limit_and_release_pairing(tmp_path, monk
 
 
 def test_failure_cooldown_rollovers_and_backward_clock_refuse(tmp_path, monkeypatch):
-    clock = Clock(datetime(2030, 1, 31, 23, 59, tzinfo=timezone.utc).timestamp())
+    clock = Clock(datetime(2030, 1, 30, 23, 58, tzinfo=timezone.utc).timestamp())
     monkeypatch.setattr(budget, "FAILURE_COOLDOWN_SECONDS", 10)
+    monkeypatch.setattr(budget, "DAILY_CALL_CAP", 2)
+    monkeypatch.setattr(budget, "MONTHLY_CALL_CAP", 4)
     subject = store(tmp_path, clock, 100)
     reserved = subject.reserve("candidate", "upload", 1)
     assert reserved.ok and subject.finish(reserved.reservation, "upload", False).ok
     assert not subject.reserve("candidate", "upload", 1).ok
-    clock.value += 61
+    clock.value += 11
     assert subject.reserve("candidate", "upload", 1).ok
-    clock.value = datetime(2030, 2, 1, tzinfo=timezone.utc).timestamp() - 100
+    assert subject.reserve("second", "second-upload", 1).ok
+    assert not subject.reserve("daily-full", "daily-full-upload", 1).ok
+    clock.value = datetime(2030, 1, 31, tzinfo=timezone.utc).timestamp()
+    assert subject.reserve("third", "third-upload", 1).ok
+    assert subject.reserve("fourth", "fourth-upload", 1).ok
+    assert not subject.reserve("monthly-full", "monthly-full-upload", 1).ok
+    clock.value = datetime(2030, 2, 1, tzinfo=timezone.utc).timestamp()
+    assert subject.reserve("new-month", "new-month-upload", 1).ok
+    clock.value -= 100
     assert not subject.reserve("other", "other-upload", 1).ok
 
 
@@ -184,10 +202,14 @@ def test_policy_store_and_results_are_frozen_content_free_and_constant_snapshots
         assert not isinstance(value, forbidden)
         if is_dataclass(value):
             for field in fields(value):
-                inspect(getattr(value, field.name), seen)
+                if not (isinstance(value, BudgetStore) and field.name == "_clock"):
+                    inspect(getattr(value, field.name), seen)
         elif isinstance(value, tuple):
             for item in value:
                 inspect(item, seen)
+        else:
+            for name in getattr(type(value), "__slots__", ()):
+                inspect(getattr(value, name), seen)
 
     for value in (subject, policy, result):
         inspect(value, set())

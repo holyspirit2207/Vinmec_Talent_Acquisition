@@ -270,12 +270,13 @@ class BudgetStore:
             daily = connection.execute("SELECT calls FROM counters WHERE window=?", ("d:" + day,)).fetchone()
             monthly = connection.execute("SELECT calls, tokens FROM counters WHERE window=?", ("m:" + month,)).fetchone()
             candidate = connection.execute("SELECT calls, last_failure FROM candidates WHERE candidate_hash=?", (candidate_hash,)).fetchone()
+            in_flight = connection.execute("SELECT COUNT(*) FROM reservations WHERE candidate_hash=?", (candidate_hash,)).fetchone()[0]
             denied = (
                 (daily and daily[0] >= self._policy.daily_call_cap)
                 or (monthly and monthly[0] >= self._policy.monthly_call_cap)
                 or (monthly and monthly[1] + token_count > self._policy.monthly_token_cap)
                 or token_count > self._policy.monthly_token_cap
-                or (candidate and candidate[0] >= self._policy.per_candidate_cap)
+                or (candidate[0] if candidate else 0) + in_flight >= self._policy.per_candidate_cap
                 or (candidate and candidate[1] is not None and now < candidate[1] + self._policy.cooldown_seconds)
             )
             if denied:
