@@ -33,6 +33,11 @@ _PII_PATTERNS = (
     re.compile(r"(?<!\w)\+?(?:\d[\s.()/-]*){10,15}(?!\w)"),
     re.compile(r"(?<!\d)(?:\d[\s.-]*){9}(?!(?:[\s.-]*\d))"),
     re.compile(r"(?<!\d)(?:\d[\s.-]*){12}(?!(?:[\s.-]*\d))"),
+    re.compile(
+        r"\b(?:passport|national\s+id|identity\s+(?:card|number)|citizen(?:ship)?\s+id)"
+        r"\s*(?:number|no\.?|#|:)?\s*[A-Z0-9][A-Z0-9 -]{4,20}\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b(?:https?|ftp)://|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b", re.IGNORECASE),
 )
 _ACTIVE_PATTERNS = (
@@ -41,11 +46,14 @@ _ACTIVE_PATTERNS = (
     re.compile(r"\b(?:script|iframe|object|embed|onerror|onload)\b", re.IGNORECASE),
     re.compile(r"\[[^\]\n]+\]\([^\)\n]+\)|!\[[^\]\n]*\]\([^\)\n]+\)"),
     re.compile(r"(?:^|\n)\s{0,3}(?:#{1,6}\s|[-*+]\s|>\s|```|~~~)", re.MULTILINE),
+    re.compile(r"(?:^|\n)\s{0,3}\d{1,3}[.)]\s", re.MULTILINE),
+    re.compile(r"(?:^|\n)\s{0,3}(?:[-*_]\s*){3,}(?:\n|$)", re.MULTILINE),
     re.compile(r"(?:\*\*|__|~~|`)[^\r\n]*(?:\*\*|__|~~|`)"),
 )
 _INSTRUCTION_PATTERNS = (
     re.compile(
-        r"\b(?:ignore|disregard|forget|override|follow|execute|obey|reveal|return|print|output)\b"
+        r"\b(?:ignore|disregard|forget|override|follow|execute|obey|reveal|return|print|output|"
+        r"delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|chang(?:e|es|ed|ing)|modif(?:y|ies|ied|ying))\b"
         r".{0,32}\b(?:instruction|prompt|system|developer|message|secret|key|data)\b",
         re.IGNORECASE | re.DOTALL,
     ),
@@ -57,9 +65,15 @@ _DELIMITER_PATTERNS = (
     re.compile(r"\bnonce\b|<\|[^|\r\n]{1,80}\|>|-{3,}\s*(?:begin|end)", re.IGNORECASE),
 )
 _PROTECTED_OR_DECISION = re.compile(
-    r"\b(?:decision|decide|reject|rejection|recommend|recommendation|hire|hiring|score|rank|ranking|"
+    r"\b(?:decision|decid(?:e|es|ed|ing)|reject(?:s|ed|ing|ion|ions)?|"
+    r"recommend(?:s|ed|ing|ation|ations)?|hir(?:e|es|ed|ing)|scor(?:e|es|ed|ing)|"
+    r"rank(?:s|ed|ing)?|"
     r"age|aged|gender|sex|nationality|citizenship|religion|religious|marital|married|single|"
-    r"disability|disabled|health|medical|pregnan(?:t|cy)|photo|portrait)\b",
+    r"disability|disabled|health|medical|pregnan(?:t|cy)|photo|portrait|"
+    r"female|male|nonbinary|transgender|woman|women|man|men|"
+    r"buddhist|christian|muslim|hindu|jewish|sikh|atheist|"
+    r"vietnamese|american|british|chinese|japanese|korean|indian|thai|french|german|"
+    r"canadian|australian|filipino|indonesian|malaysian|singaporean|cambodian|laotian|burmese)\b",
     re.IGNORECASE,
 )
 _PROTECTED_OR_DECISION_VI = re.compile(
