@@ -1,81 +1,98 @@
 """Pure document typing and configurable candidate completeness rules."""
-
 from __future__ import annotations
-
 import json
+import os
 from pathlib import Path
+from types import MappingProxyType
+from typing import Mapping
 import unicodedata
 
-
-DOCUMENT_TYPES = frozenset({"cv", "degree", "practising_certificate"})
-
+DOCUMENT_TYPES = frozenset({"cv", "degree", "practising_certificate", "health_certificate", "recommendation_letter"})
+EDUCATION_LEVELS = ("high_school", "vocational", "college", "bachelor", "master", "doctorate")
+RULE_KEYS = frozenset({"required", "optional", "min_experience_years", "min_education"})
 
 class CompletenessConfigError(ValueError):
     code = "completeness_config_invalid"
+    def __init__(self): super().__init__(self.code)
 
-    def __init__(self):
-        super().__init__(self.code)
-
-
-def _fold(value: str) -> str:
-    return "".join(char for char in unicodedata.normalize("NFD", value).casefold()
-        if unicodedata.category(char) != "Mn")
-
+def fold(value: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", value).casefold() if unicodedata.category(c) != "Mn")
 
 def type_documents(filenames: list[str]) -> dict[str, list[str]]:
-    typed = {name: [] for name in (*sorted(DOCUMENT_TYPES), "unmatched")}
+    # Keep the legacy empty-bucket shape; new buckets appear when matched.
+    typed = {name: [] for name in ("cv", "degree", "practising_certificate", "unmatched")}
     for filename in filenames:
-        name = _fold(filename)
-        if "cv" in name or "curriculum vitae" in name:
-            kind = "cv"
-        elif any(token in name for token in ("bang cap", "bang tot nghiep", "degree")):
-            kind = "degree"
-        elif any(token in name for token in ("chung chi hanh nghe", "giay phep hanh nghe", "cchn")):
-            kind = "practising_certificate"
-        else:
-            kind = "unmatched"
-        typed[kind].append(filename)
+        name = fold(filename)
+        if "cv" in name or "curriculum vitae" in name: kind = "cv"
+        elif any(x in name for x in ("bang cap", "bang tot nghiep", "degree")): kind = "degree"
+        elif any(x in name for x in ("chung chi hanh nghe", "giay phep hanh nghe", "cchn")): kind = "practising_certificate"
+        elif any(x in name for x in ("suc khoe", "health certificate")): kind = "health_certificate"
+        elif any(x in name for x in ("thu gioi thieu", "thu tien cu", "recommendation letter")): kind = "recommendation_letter"
+        else: kind = "unmatched"
+        typed.setdefault(kind, []).append(filename)
     return typed
 
+def _rule(value: object) -> Mapping:
+    if isinstance(value, list):
+        value = {"required": value, "optional": [], "min_experience_years": None, "min_education": None}
+    if not isinstance(value, dict) or set(value) != RULE_KEYS: raise CompletenessConfigError()
+    required, optional = value["required"], value["optional"]
+    if (not isinstance(required, list) or not isinstance(optional, list)
+            or any(not isinstance(x, str) or x not in DOCUMENT_TYPES for x in required + optional)
+            or len(required) != len(set(required)) or len(optional) != len(set(optional))
+            or set(required) & set(optional)): raise CompletenessConfigError()
+    years, education = value["min_experience_years"], value["min_education"]
+    if (years is not None and (type(years) is not int or not 0 <= years <= 60)) or (education is not None and education not in EDUCATION_LEVELS):
+        raise CompletenessConfigError()
+    return MappingProxyType({"required": tuple(required), "optional": tuple(optional), "min_experience_years": years, "min_education": education})
 
-def _validate_rules(value: object, *, defaults: bool = False) -> dict:
-    if not isinstance(value, dict) or set(value) != ({"status", "blocks"} if defaults
-            else {"blocks", "positions"}):
-        raise CompletenessConfigError()
-    if defaults and value["status"] != "pending_hr_confirmation":
-        raise CompletenessConfigError()
+def validate_rules(value: object, *, defaults: bool = False) -> Mapping:
+    expected = {"status", "blocks"} if defaults else {"blocks", "positions", "aliases"}
+    if not isinstance(value, dict): raise CompletenessConfigError()
+    if not defaults and set(value) == {"blocks", "positions"}: value = {**value, "aliases": {}}
+    if set(value) != expected or (defaults and value["status"] != "pending_hr_confirmation"): raise CompletenessConfigError()
+    sections = {}
     for section in ("blocks",) if defaults else ("blocks", "positions"):
-        rules = value[section]
-        if not isinstance(rules, dict) or any(not isinstance(key, str) or not key
-                or not isinstance(required, list) or len(required) != len(set(required))
-                or any(item not in DOCUMENT_TYPES for item in required)
-                for key, required in rules.items()):
-            raise CompletenessConfigError()
-    return value
+        source = value[section]
+        if not isinstance(source, dict) or any(not isinstance(k, str) or not k for k in source): raise CompletenessConfigError()
+        sections[section] = MappingProxyType({k: _rule(v) for k, v in source.items()})
+    if defaults: return MappingProxyType({"status": value["status"], **sections})
+    aliases, positions = value["aliases"], sections["positions"]
+    if not isinstance(aliases, dict) or any(not isinstance(k, str) or not k or not isinstance(v, str) or not v for k, v in aliases.items()): raise CompletenessConfigError()
+    folded_positions = {fold(k): k for k in positions}
+    if len(folded_positions) != len(positions): raise CompletenessConfigError()
+    folded_aliases = {}
+    for alias, target in aliases.items():
+        a, t = fold(alias), fold(target)
+        if not a or a == t or a in folded_positions or a in folded_aliases or t not in folded_positions: raise CompletenessConfigError()
+        folded_aliases[a] = folded_positions[t]
+    return MappingProxyType({**sections, "aliases": MappingProxyType(folded_aliases)})
 
-
-def load_rules(data_dir: Path | str) -> dict:
+def load_rules(data_dir: Path | str) -> Mapping:
     try:
-        defaults = json.loads(Path(__file__).with_name("completeness_defaults.json")
-            .read_text(encoding="utf-8"))
-        _validate_rules(defaults, defaults=True)
+        defaults = validate_rules(json.loads(Path(__file__).with_name("completeness_defaults.json").read_text(encoding="utf-8")), defaults=True)
         path = Path(data_dir) / "completeness_rules.json"
-        if not path.exists():
-            return {"blocks": defaults["blocks"], "positions": {}}
-        overrides = _validate_rules(json.loads(path.read_text(encoding="utf-8")))
-        return {"blocks": {**defaults["blocks"], **overrides["blocks"]},
-            "positions": overrides["positions"]}
-    except CompletenessConfigError:
-        raise
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
-        raise CompletenessConfigError()
+        try:
+            descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except FileNotFoundError:
+            overrides = validate_rules({"blocks": {}, "positions": {}, "aliases": {}})
+        else:
+            with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+                overrides = validate_rules(json.load(handle))
+        return MappingProxyType({"blocks": MappingProxyType({**defaults["blocks"], **overrides["blocks"]}), "positions": overrides["positions"], "aliases": overrides["aliases"]})
+    except CompletenessConfigError: raise
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError): raise CompletenessConfigError()
 
+def serializable_rules(rules: Mapping) -> dict:
+    def unpack(rule): return {"required": list(rule["required"]), "optional": list(rule["optional"]), "min_experience_years": rule["min_experience_years"], "min_education": rule["min_education"]}
+    return {"blocks": {k: unpack(v) for k, v in rules["blocks"].items()}, "positions": {k: unpack(v) for k, v in rules["positions"].items()}, "aliases": dict(rules["aliases"])}
 
-def completeness(block: str, position: str, filenames: list[str], rules: dict) -> dict:
-    required = rules["positions"].get(position, rules["blocks"].get(block))
-    if required is None:
-        return {"doc_status": "can_bo_sung", "missing": [], "reason": "rule_missing"}
+def completeness(block: str, position: str, filenames: list[str], rules: Mapping) -> dict:
+    canonical = rules["aliases"].get(fold(position), position)
+    rule = rules["positions"].get(canonical, rules["blocks"].get(block))
+    if rule is None: return {"doc_status": "can_bo_sung", "missing": [], "reason": "rule_missing"}
     typed = type_documents(filenames)
-    missing = [name for name in required if not typed[name]]
-    return {"doc_status": "can_bo_sung" if missing else "du_ho_so", "missing": missing,
-        "reason": None}
+    missing = [name for name in rule["required"] if not typed.get(name)]
+    documents = {name: {"status": "present" if typed.get(name) else "missing", "matched_files": list(typed.get(name, ())) } for name in rule["required"]}
+    documents.update({name: {"status": "present" if typed.get(name) else "optional_missing", "matched_files": list(typed.get(name, ())) } for name in rule["optional"]})
+    return {"doc_status": "can_bo_sung" if missing else "du_ho_so", "missing": missing, "reason": None, "documents": documents}
