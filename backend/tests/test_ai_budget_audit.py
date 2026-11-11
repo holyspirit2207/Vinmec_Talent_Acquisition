@@ -231,29 +231,57 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).digest()
 
 
-def test_store_path_replacements_never_touch_replacement(tmp_path, monkeypatch):
+@pytest.mark.parametrize("replacement_kind", ["symlink", "inode"])
+@pytest.mark.parametrize("boundary", ["open_connect", "transaction_check", "between_calls"])
+def test_store_path_replacement_matrix_refuses_unchanged(tmp_path, monkeypatch, replacement_kind, boundary):
     subject = store(tmp_path)
     victim = tmp_path / budget.STATE_FILENAME
+    original = tmp_path / "original.sqlite3"
     replacement_dir = tmp_path / "replacement"
     replacement_dir.mkdir(mode=0o700)
     replacement = replacement_dir / budget.STATE_FILENAME
     replacement.write_bytes(b"replacement bytes")
+    os.chmod(replacement, 0o600)
     before = digest(replacement)
-    real_connect = budget.sqlite3.connect
-    swapped = False
+    original_before = None
 
-    def replace_between_open_and_connect(*args, **kwargs):
-        nonlocal swapped
-        if not swapped and str(args[0]).startswith("file:/proc/self/fd/"):
-            moved = tmp_path / "original.sqlite3"
-            victim.rename(moved)
+    def swap():
+        nonlocal original_before
+        victim.rename(original)
+        original_before = digest(original)
+        if replacement_kind == "symlink":
             victim.symlink_to(replacement)
-            swapped = True
-        return real_connect(*args, **kwargs)
+        else:
+            replacement.rename(victim)
 
-    monkeypatch.setattr(budget.sqlite3, "connect", replace_between_open_and_connect)
+    if boundary == "open_connect":
+        real_connect = budget.sqlite3.connect
+
+        def replace_between_open_and_connect(*args, **kwargs):
+            if not original.exists() and str(args[0]).startswith("file:/proc/self/fd/"):
+                swap()
+            return real_connect(*args, **kwargs)
+
+        monkeypatch.setattr(budget.sqlite3, "connect", replace_between_open_and_connect)
+    elif boundary == "transaction_check":
+        real_check = BudgetStore._connection_identity_ok
+        calls = 0
+
+        def replace_before_transaction_check(self, connection, identity):
+            nonlocal calls
+            calls += 1
+            if calls == 4:
+                swap()
+            return real_check(self, connection, identity)
+
+        monkeypatch.setattr(BudgetStore, "_connection_identity_ok", replace_before_transaction_check)
+    else:
+        assert subject.reserve("first-candidate", "first-upload", 1).ok
+        swap()
+
     assert not subject.reserve("candidate", "upload", 1).ok
-    assert victim.is_symlink() and digest(replacement) == before
+    assert digest(replacement if replacement_kind == "symlink" else victim) == before
+    assert digest(original) == original_before
 
 
 @pytest.mark.parametrize(
@@ -328,29 +356,6 @@ def test_audit_failure_never_allows_request(tmp_path, monkeypatch):
     assert not subject.reserve("candidate", "upload", 1).ok
     assert rows(tmp_path, "audit") == []
     assert rows(tmp_path, "reservations") == []
-
-
-def test_different_inode_at_transaction_check_is_refused_unchanged(tmp_path, monkeypatch):
-    subject = store(tmp_path)
-    path = tmp_path / budget.STATE_FILENAME
-    replacement = tmp_path / "different.sqlite3"
-    replacement.write_bytes(b"different inode")
-    os.chmod(replacement, 0o600)
-    before = digest(replacement)
-    real_check = BudgetStore._connection_identity_ok
-    calls = 0
-
-    def swap_before_transaction_check(self, connection, identity):
-        nonlocal calls
-        calls += 1
-        if calls == 4:
-            path.unlink()
-            replacement.rename(path)
-        return real_check(self, connection, identity)
-
-    monkeypatch.setattr(BudgetStore, "_connection_identity_ok", swap_before_transaction_check)
-    assert not subject.reserve("candidate", "upload", 1).ok
-    assert digest(path) == before
 
 
 @pytest.mark.parametrize("bad_path", [":memory:", "file:budget.sqlite3", "safe/../unsafe"])

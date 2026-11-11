@@ -127,12 +127,14 @@ class BudgetStore:
     _data_dir: str
     _policy: BudgetPolicy | None
     _ready: bool
+    _identity: tuple[int, int] | None
 
     def __init__(self, data_dir: object, monthly_token_cap: object, clock: object):
         object.__setattr__(self, "_clock", clock)
         object.__setattr__(self, "_data_dir", str(data_dir) if isinstance(data_dir, Path) else data_dir)
         object.__setattr__(self, "_policy", _policy(monthly_token_cap))
         object.__setattr__(self, "_ready", False)
+        object.__setattr__(self, "_identity", None)
         if type(self._data_dir) is str and callable(clock) and self._policy is not None:
             object.__setattr__(self, "_ready", self._initialize())
 
@@ -185,7 +187,11 @@ class BudgetStore:
             if info.st_size > self._policy.max_store_bytes:
                 os.close(descriptor)
                 return None
-            return descriptor, (info.st_dev, info.st_ino)
+            identity = (info.st_dev, info.st_ino)
+            if self._identity is not None and identity != self._identity:
+                os.close(descriptor)
+                return None
+            return descriptor, identity
         except FileExistsError:
             return None
         except OSError:
@@ -251,7 +257,10 @@ class BudgetStore:
             connection, descriptor, identity = self._connect(readonly=exists)
             try:
                 if exists:
-                    return self._validate_store(connection)
+                    valid = self._validate_store(connection)
+                    if valid:
+                        object.__setattr__(self, "_identity", identity)
+                    return valid
                 connection.executescript(
                     """
                     CREATE TABLE IF NOT EXISTS meta(version INTEGER NOT NULL CHECK(version = 1), audit_key BLOB NOT NULL CHECK(length(audit_key) = 32), last_seen REAL NOT NULL CHECK(typeof(last_seen) IN ('integer','real') AND last_seen BETWEEN 0 AND 253402300799));
@@ -268,7 +277,10 @@ class BudgetStore:
                     "INSERT INTO meta VALUES (?, ?, ?)",
                     (self._policy.schema_version, secrets.token_bytes(self._policy.key_bytes), 0.0),
                 )
-                return self._validate_store(connection)
+                valid = self._validate_store(connection)
+                if valid:
+                    object.__setattr__(self, "_identity", identity)
+                return valid
             finally:
                 self._close(connection, descriptor)
         except Exception:
