@@ -15,7 +15,7 @@ DETAIL_KEYS = {"code", "name", "khoi", "position", "department", "years_experien
     "highest_degree", "specialty", "practising_certificate", "licence_present",
     "licence_issue_date", "cme_cne", "availability", "submitted_date",
     "experience_summary", "previously_applied", "channel", "doc_status",
-    "cv_evaluation", "interview_result", "files"}
+    "cv_evaluation", "interview_result", "files", "experience"}
 
 
 def client(tmp_path, *, evaluation="Đạt", interview="Mời phỏng vấn", files=()):

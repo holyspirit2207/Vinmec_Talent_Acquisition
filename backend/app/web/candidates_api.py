@@ -5,17 +5,29 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
+from datetime import date
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.contracts import CandidateDetail, CandidateDetailFile, CandidateListItem, CandidateListResponse
+from app.contracts import CandidateDetail, CandidateDetailFile, CandidateListItem, CandidateListResponse, FrozenModel
 from app.export.sanitize import sanitize_name
-from app.upload.completeness import CompletenessConfigError, completeness, load_rules, type_documents
+from app.upload.completeness import CompletenessConfigError, completeness, fold, load_rules, type_documents
+from app.upload.experience import ExperienceResult, compare_experience, parse_experience
 from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, UploadStore, valid_id
 
 
 router = APIRouter(prefix="/api/candidates", tags=["candidates"])
+
+
+class CandidateExperience(FrozenModel):
+    total_months: int | None
+    stated_years: float | None
+    status: tuple[str, ...]
+
+
+class CandidateDetailWithExperience(CandidateDetail):
+    experience: CandidateExperience
 
 
 def _fold(value: str) -> str:
@@ -110,7 +122,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         page=page, page_size=page_size_value, facets=facets)
 
 
-@router.get("/{code}", response_model=CandidateDetail)
+@router.get("/{code}", response_model=CandidateDetailWithExperience)
 def candidate_detail(request: Request, code: str, session_id: str):
     try:
         if not valid_id(session_id):
@@ -142,7 +154,22 @@ def candidate_detail(request: Request, code: str, session_id: str):
     def evaluation(name: str) -> str | None:
         return text(name) or None
 
-    return CandidateDetail(code=record["candidate_code"], name=record["full_name"],
+    reference = None
+    try:
+        reference = date.fromisoformat(text("submitted_date"))
+    except ValueError:
+        pass
+    result = parse_experience(text("experience_summary"), reference) if reference else \
+        ExperienceResult((), None, ("unparsed_segments",))
+    canonical = rules["aliases"].get(fold(record["position"]), record["position"])
+    rule = rules["positions"].get(canonical, rules["blocks"].get(record["block"]))
+    comparison = compare_experience(result, record.get("experience_years"),
+        rule["min_experience_years"] if rule else None)
+    experience = CandidateExperience(total_months=result.total_months,
+        stated_years=comparison.stated_years,
+        status=tuple((*result.flags, *comparison.statuses)))
+
+    return CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
         khoi=record["block"], position=record["position"], department=record["department"],
         years_experience=record.get("experience_years"), highest_degree=text("highest_degree"),
         specialty=text("specialty"), practising_certificate=record.get("practising_certificate"),
@@ -151,4 +178,5 @@ def candidate_detail(request: Request, code: str, session_id: str):
         submitted_date=text("submitted_date"), experience_summary=text("experience_summary"),
         previously_applied=text("previously_applied"), channel=text("channel"),
         doc_status=status, cv_evaluation=evaluation("cv_evaluation"),
-        interview_result=evaluation("interview_result"), files=_detail_files(session, attachments))
+        interview_result=evaluation("interview_result"), files=_detail_files(session, attachments),
+        experience=experience)
