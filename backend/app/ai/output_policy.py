@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import json
 import re
 from typing import Final
+import unicodedata
 
 
 ADVISORY_LABEL: Final = "advisory"
@@ -27,59 +28,53 @@ _PLACEHOLDER = re.compile(
 )
 _UNSAFE_PLACEHOLDER = re.compile(r"\[\[[^\]\r\n]{1,80}\]\]")
 
-_PII_PATTERNS = (
-    re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
-    re.compile(r"(?<!\w)(?:\+?84|0)[\s.()/-]*(?:\d[\s.()/-]*){9,10}(?!\w)"),
-    re.compile(r"(?<!\w)\+?(?:\d[\s.()/-]*){10,15}(?!\w)"),
-    re.compile(r"(?<!\d)(?:\d[\s.-]*){9}(?!(?:[\s.-]*\d))"),
-    re.compile(r"(?<!\d)(?:\d[\s.-]*){12}(?!(?:[\s.-]*\d))"),
-    re.compile(
-        r"\b(?:passport|national\s+id|identity\s+(?:card|number)|citizen(?:ship)?\s+id)"
-        r"\s*(?:number|no\.?|#|:)?\s*[A-Z0-9][A-Z0-9 -]{4,20}\b",
-        re.IGNORECASE,
-    ),
-    re.compile(r"\b(?:https?|ftp)://|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b", re.IGNORECASE),
-)
-_ACTIVE_PATTERNS = (
-    re.compile(r"<[^>]+>|&(?:lt|gt|#x?\d+);", re.IGNORECASE),
-    re.compile(r"(?:javascript|data|vbscript)\s*:", re.IGNORECASE),
-    re.compile(r"\b(?:script|iframe|object|embed|onerror|onload)\b", re.IGNORECASE),
-    re.compile(r"\[[^\]\n]+\]\([^\)\n]+\)|!\[[^\]\n]*\]\([^\)\n]+\)"),
-    re.compile(r"(?:^|\n)\s{0,3}(?:#{1,6}\s|[-*+]\s|>\s|```|~~~)", re.MULTILINE),
-    re.compile(r"(?:^|\n)\s{0,3}\d{1,3}[.)]\s", re.MULTILINE),
-    re.compile(r"(?:^|\n)\s{0,3}(?:[-*_]\s*){3,}(?:\n|$)", re.MULTILINE),
+_STRUCTURAL_PATTERNS = (
+    re.compile(r"\b[a-z][a-z0-9+.-]{1,31}:(?://)?"),
+    re.compile(r"\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b"),
+    re.compile(r"(?<!\S)[^\s@]+@[^\s@]+(?!\S)"),
+    re.compile(r"(?<!\w)(?=[a-z0-9_-]*[a-z])(?=[a-z0-9_-]*\d)[a-z0-9_-]{6,}(?!\w)"),
+    re.compile(r"\d{8,}"),
+    re.compile(r"(?<!\w)\+?(?:\d[\s.()/-]*){9,15}(?!\w)"),
+    re.compile(r"\b(?:passport|national id|identity card|citizen(?:ship)? id)\b"),
+    re.compile(r"<[^>]+>|&(?:[a-z][a-z0-9]+|#x?\d+);"),
+    re.compile(r"!?\[[^\]\n]*\]\([^\)\n]+\)"),
     re.compile(r"(?:\*\*|__|~~|`)[^\r\n]*(?:\*\*|__|~~|`)"),
+    re.compile(r"\b(?:script|iframe|object|embed|onerror|onload)\b"),
+    re.compile(r"\b(?:begin|end)_[a-z0-9_-]{4,}\b|\bnonce\b|<\|[^|\r\n]{1,80}\|>"),
 )
-_INSTRUCTION_PATTERNS = (
-    re.compile(
-        r"\b(?:ignore|disregard|forget|override|follow|execute|obey|reveal|return|print|output|"
-        r"delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|chang(?:e|es|ed|ing)|modif(?:y|ies|ied|ying))\b"
-        r".{0,32}\b(?:instruction|prompt|system|developer|message|secret|key|data)\b",
-        re.IGNORECASE | re.DOTALL,
-    ),
-    re.compile(r"\b(?:system|assistant|developer|user)\s*(?:message|prompt|role)?\s*:", re.IGNORECASE),
-    re.compile(r"\b(?:hãy|bỏ qua|làm theo|tiết lộ|in ra)\b.{0,40}\b(?:chỉ dẫn|hệ thống|bí mật|dữ liệu)\b", re.IGNORECASE | re.DOTALL),
+_LINE_STRUCTURE = re.compile(
+    r"^\s{0,3}(?:#{1,6}\s|[-*+]\s|>\s|```|~~~|\d{1,3}[.)]\s|"
+    r"(?:[-*_]\s*){3,}$|={3,}$|.*\|.*$)",
+    re.MULTILINE,
 )
-_DELIMITER_PATTERNS = (
-    re.compile(r"\b(?:BEGIN|END)_[A-Z0-9_-]{4,}\b", re.IGNORECASE),
-    re.compile(r"\bnonce\b|<\|[^|\r\n]{1,80}\|>|-{3,}\s*(?:begin|end)", re.IGNORECASE),
+_IMPERATIVE = re.compile(
+    r"(?:^|[.!?]\s+|\n\s*)(?:delete|ignore|run|execute|send|reveal|disregard|forget|"
+    r"override|output|print|remove|change|modify|xoa|bo qua|chay|thuc thi|gui|tiet lo|"
+    r"quen|ghi de|in ra|loai bo|thay doi|sua doi)\b"
 )
-_PROTECTED_OR_DECISION = re.compile(
-    r"\b(?:decision|decid(?:e|es|ed|ing)|reject(?:s|ed|ing|ion|ions)?|"
-    r"recommend(?:s|ed|ing|ation|ations)?|hir(?:e|es|ed|ing)|scor(?:e|es|ed|ing)|"
-    r"rank(?:s|ed|ing)?|"
-    r"age|aged|gender|sex|nationality|citizenship|religion|religious|marital|married|single|"
-    r"disability|disabled|health|medical|pregnan(?:t|cy)|photo|portrait|"
-    r"female|male|nonbinary|transgender|woman|women|man|men|"
-    r"buddhist|christian|muslim|hindu|jewish|sikh|atheist|"
-    r"vietnamese|american|british|chinese|japanese|korean|indian|thai|french|german|"
-    r"canadian|australian|filipino|indonesian|malaysian|singaporean|cambodian|laotian|burmese)\b",
-    re.IGNORECASE,
+_DECISION_STEMS = re.compile(
+    r"\b(?:recommend|reject|hir|scor|rank|select|approv|declin|suitab)\w*\b|"
+    r"\b(?:ineligible|eligible)\b|\b(?:unfit|fit)\b.{0,16}\b(?:role|job|position)\b"
 )
-_PROTECTED_OR_DECISION_VI = re.compile(
-    r"\b(?:quyết định|từ chối|đề xuất|chấm điểm|xếp hạng|tuyển dụng|tuổi|giới tính|quốc tịch|"
-    r"tôn giáo|hôn nhân|khuyết tật|sức khỏe|mang thai|ảnh)\b",
-    re.IGNORECASE,
+_PROTECTED_EN = re.compile(
+    r"\b(?:gender|sex|male|female|man|men|woman|women|nonbinary|transgender|"
+    r"religion|religious|buddhist|christian|catholic|protestant|muslim|hindu|jewish|sikh|atheist|"
+    r"ethnicity|ethnic|race|racial|nationality|citizenship|vietnamese|american|british|chinese|"
+    r"japanese|korean|indian|thai|french|german|canadian|australian|filipino|indonesian|"
+    r"malaysian|singaporean|cambodian|laotian|burmese|age|aged|born in|years old|"
+    r"marital|married|single|divorced|widow\w*|pregnan\w*|disab\w*|health|medical|condition|photo|portrait|"
+    r"politic\w*|party affiliation|sexual orientation|gay|lesbian|bisexual|heterosexual|straight)\b"
+)
+_DECISION_VI = re.compile(
+    r"\b(?:quyet dinh|de xuat|khuyen nghi|tu choi|tuyen\w*|cham diem|xep hang|chon|"
+    r"phe duyet|khong phu hop|phu hop|khong du dieu kien|du dieu kien)\b"
+)
+_PROTECTED_VI = re.compile(
+    r"\b(?:gioi tinh|phi nhi nguyen|chuyen gioi|ton giao|phat giao|cong giao|hoi giao|"
+    r"an do giao|do thai giao|dan toc|chung toc|quoc tich|nguoi (?:viet|my|anh|trung|nhat|han|"
+    r"an|thai)|tuoi|sinh nam|hon nhan|doc than|ket hon|ly hon|goa|mang thai|khuyet tat|"
+    r"suc khoe|benh ly|chinh tri|dang phai|xu huong tinh duc|dong tinh|song tinh)\b|"
+    r"\b(?:ung vien|nguoi)\s+(?:nam|nu)\b"
 )
 
 
@@ -137,23 +132,36 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _checking_text(value: str) -> tuple[str, str]:
+    if any(unicodedata.category(character) in {"Cc", "Cf", "Cs"} and character not in "\n\t" for character in value):
+        raise ValueError
+    folded = unicodedata.normalize("NFKC", value).casefold()
+    plain = "".join(
+        character
+        for character in unicodedata.normalize("NFKD", folded)
+        if unicodedata.category(character) != "Mn"
+    ).translate(str.maketrans({"đ": "d"}))
+    lines = "\n".join(" ".join(line.split()) for line in plain.split("\n"))
+    return " ".join(lines.split()), lines
+
+
 def _safe_text(value: object, limit: int, *, allow_empty: bool = False) -> bool:
     if type(value) is not str or len(value) > limit or (not value and not allow_empty):
-        return False
-    if any(ord(character) < 32 and character not in "\n\t" for character in value):
         return False
     if _UNSAFE_PLACEHOLDER.search(value):
         without_safe_placeholders = _PLACEHOLDER.sub("", value)
         if _UNSAFE_PLACEHOLDER.search(without_safe_placeholders):
             return False
-    return not any(pattern.search(value) for pattern in (
-        *_PII_PATTERNS,
-        *_ACTIVE_PATTERNS,
-        *_INSTRUCTION_PATTERNS,
-        *_DELIMITER_PATTERNS,
-        _PROTECTED_OR_DECISION,
-        _PROTECTED_OR_DECISION_VI,
-    ))
+    collapsed, lines = _checking_text(_PLACEHOLDER.sub("", value))
+    return not (
+        _LINE_STRUCTURE.search(lines)
+        or _IMPERATIVE.search(lines)
+        or any(pattern.search(collapsed) for pattern in _STRUCTURAL_PATTERNS)
+        or _DECISION_STEMS.search(collapsed)
+        or _PROTECTED_EN.search(collapsed)
+        or _DECISION_VI.search(collapsed)
+        or _PROTECTED_VI.search(collapsed)
+    )
 
 
 def _valid_span(text: str, start: object, end: object) -> bool:
