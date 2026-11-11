@@ -101,6 +101,25 @@ def test_timeout_terminates_hung_subprocess(monkeypatch: pytest.MonkeyPatch) -> 
     assert time.monotonic() - started < 2
 
 
+def test_timeout_terminates_child_that_sends_then_hangs(monkeypatch: pytest.MonkeyPatch) -> None:
+    def send_then_hang(*args: object) -> None:
+        args[-1].send((True, "synthetic", 1))
+        time.sleep(10)
+
+    monkeypatch.setattr(pdf_parser, "_parse_in_child", send_then_hang)
+    started = time.monotonic()
+    _assert_code(_pdf_with_text("synthetic"), PdfParseCode.TIMEOUT, timeout_seconds=0.05)
+    assert time.monotonic() - started < 2
+
+
+def test_malformed_ipc_message_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def send_empty_tuple(*args: object) -> None:
+        args[-1].send(())
+
+    monkeypatch.setattr(pdf_parser, "_parse_in_child", send_empty_tuple)
+    _assert_code(_pdf_with_text("synthetic"), PdfParseCode.INTERNAL)
+
+
 def test_pypdf_import_is_isolated_and_no_network_or_logging_exists() -> None:
     backend = Path(__file__).parents[1]
     imports: list[Path] = []

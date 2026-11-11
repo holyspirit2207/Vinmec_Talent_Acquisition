@@ -7,6 +7,7 @@ from enum import Enum
 from io import BytesIO
 import multiprocessing
 from multiprocessing.connection import Connection
+from time import monotonic
 
 import pypdf
 
@@ -46,6 +47,16 @@ class PdfText:
 
     text: str
     page_count: int
+
+
+def _stop_process(process: multiprocessing.Process, timeout_seconds: float) -> None:
+    """Stop a child without introducing an unbounded cleanup wait."""
+    if process.is_alive():
+        process.terminate()
+        process.join(timeout_seconds)
+    if process.is_alive():
+        process.kill()
+        process.join(timeout_seconds)
 
 
 def _parse_in_child(
@@ -110,25 +121,26 @@ def parse_pdf(
         daemon=True,
     )
     try:
+        deadline = monotonic() + timeout_seconds
         process.start()
         sender.close()
         if not receiver.poll(timeout_seconds):
-            process.terminate()
-            process.join()
+            _stop_process(process, timeout_seconds)
             raise PdfParseError(PdfParseCode.TIMEOUT)
         message = receiver.recv()
-        process.join()
+        process.join(max(0.0, deadline - monotonic()))
+        if process.is_alive():
+            _stop_process(process, timeout_seconds)
+            raise PdfParseError(PdfParseCode.TIMEOUT)
     except PdfParseError:
         raise
     except Exception:
-        if process.is_alive():
-            process.terminate()
-            process.join()
+        _stop_process(process, timeout_seconds)
         raise PdfParseError(PdfParseCode.INTERNAL) from None
     finally:
         receiver.close()
 
-    if process.exitcode != 0 or not isinstance(message, tuple):
+    if process.exitcode != 0 or not isinstance(message, tuple) or len(message) < 2:
         raise PdfParseError(PdfParseCode.INTERNAL)
     if message[0] is not True:
         try:

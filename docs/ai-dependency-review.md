@@ -2,14 +2,14 @@
 
 ## Decision
 
-- Dependency: `pypdf==7.0.1` (exact production pin in `backend/pyproject.toml`).
+- Dependency: `pypdf==6.21.4` (exact production pin in `backend/pyproject.toml`).
 - Source/provenance: the `pypdf` project distribution published on PyPI by the
   pypdf maintainers; upstream source is `https://github.com/py-pdf/pypdf`.
 - License: BSD-3-Clause, as declared by the upstream project.
 - Lock/hash: this repository has no dependency lock or hash convention, so no
   invented lock file or hash entry is added. The exact manifest pin is the
   repository's reproducibility control.
-- Compatibility/availability: 7.0.1 is an available pure-Python wheel and
+- Compatibility/availability: 6.21.4 is an available pure-Python wheel and
   supports the repository's Python 3.11-or-newer requirement. The current exact
   release is used instead of a range to prevent an unreviewed parser upgrade.
 
