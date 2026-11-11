@@ -37,11 +37,11 @@ class Settings(BaseModel):
     ui_real_data_enabled: bool = False
     source_xlsx_path: Path | None = Field(default=None, exclude=True, repr=False)
     attachments_dir: Path | None = Field(default=None, exclude=True, repr=False)
-    ai_enabled: bool = False
-    ai_base_url: str = ""
-    ai_model: str = ""
+    ai_enabled: bool = Field(default=False, exclude=True, repr=False)
+    ai_base_url: str = Field(default="", exclude=True, repr=False)
+    ai_model: str = Field(default="", exclude=True, repr=False)
     ai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
-    ai_allowed_hosts: str = ""
+    ai_allowed_hosts: str = Field(default="", exclude=True, repr=False)
 
     @field_validator("candidate_code_column_title", mode="before")
     @classmethod

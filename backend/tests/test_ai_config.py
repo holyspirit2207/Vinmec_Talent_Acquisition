@@ -194,11 +194,75 @@ def test_result_is_deeply_immutable_and_inputs_are_copied():
 
 def test_key_is_absent_from_settings_and_result_text(caplog):
     key = "FAKE_AI_KEY_NEVER_REAL"
-    settings = Settings.from_env(configured(AI_API_KEY=key), env_file=NO_ENV_FILE)
+    url = "https://example.invalid/v1"
+    host = "example.invalid"
+    values = configured(AI_API_KEY=key)
+    settings = Settings.from_env(values, env_file=NO_ENV_FILE)
     result = validate_ai_config(configured(AI_API_KEY=key), resolve_public)
-    rendered = f"{settings!s} {settings!r} {result!s} {result!r} {caplog.text}"
-    assert key not in rendered
-    assert "example.invalid" not in f"{result!s} {result!r}"
+    with pytest.raises(ValueError) as error:
+        Settings.from_env({**values, "APP_PORT": "invalid"}, env_file=NO_ENV_FILE)
+    rendered = f"{settings!s} {settings!r} {result!s} {result!r} {error.value} {caplog.text}"
+    dumped = repr(settings.model_dump())
+    for sensitive in (key, url, host):
+        assert sensitive not in rendered
+        assert sensitive not in dumped
+    assert not {
+        "ai_base_url",
+        "ai_model",
+        "ai_api_key",
+        "ai_allowed_hosts",
+    } & settings.model_dump().keys()
+
+
+def test_synthetic_dotenv_invalid_url_remains_refused(tmp_path):
+    dotenv = tmp_path / "synthetic.env"
+    dotenv.write_text(
+        "AI_ENABLED=1\n"
+        "AI_BASE_URL=http://dotenv.invalid/v1\n"
+        "AI_MODEL=synthetic-model\n"
+        "AI_API_KEY=FAKE_DOTENV_KEY\n"
+        "AI_ALLOWED_HOSTS=dotenv.invalid\n",
+        encoding="utf-8",
+    )
+    settings = Settings.from_env({}, env_file=dotenv)
+    result = validate_ai_config(
+        {
+            "AI_ENABLED": "1" if settings.ai_enabled else "0",
+            "AI_BASE_URL": settings.ai_base_url,
+            "AI_MODEL": settings.ai_model,
+            "AI_API_KEY": settings.ai_api_key.get_secret_value(),
+            "AI_ALLOWED_HOSTS": settings.ai_allowed_hosts,
+        },
+        resolve_public,
+    )
+    assert result == AIConfig()
+
+
+def test_explicit_environment_overrides_synthetic_dotenv(tmp_path):
+    dotenv = tmp_path / "synthetic.env"
+    dotenv.write_text(
+        "AI_ENABLED=0\nAI_BASE_URL=http://dotenv.invalid/v1\nAI_MODEL=dotenv-model\n"
+        "AI_API_KEY=FAKE_DOTENV_KEY\nAI_ALLOWED_HOSTS=dotenv.invalid\n",
+        encoding="utf-8",
+    )
+    values = configured()
+    settings = Settings.from_env(values, env_file=dotenv)
+    assert settings.ai_enabled is True
+    assert settings.ai_base_url == values["AI_BASE_URL"]
+    assert settings.ai_model == values["AI_MODEL"]
+    assert settings.ai_api_key.get_secret_value() == values["AI_API_KEY"]
+    assert settings.ai_allowed_hosts == values["AI_ALLOWED_HOSTS"]
+    assert validate_ai_config(values, resolve_public).enabled is True
+
+
+def test_absent_working_directory_dotenv_is_fail_closed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    settings = Settings.from_env({})
+    assert settings.ai_enabled is False
+    assert settings.ai_base_url == ""
+    assert settings.ai_model == ""
+    assert settings.ai_api_key is None
+    assert settings.ai_allowed_hosts == ""
 
 
 def test_validator_never_uses_socket_or_module_environment(monkeypatch):
