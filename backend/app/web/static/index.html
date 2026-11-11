@@ -29,7 +29,7 @@
     </aside>
 
     <main id="main">
-      <header class="head">
+      <header class="head list-view">
         <div>
           <p class="eyebrow">Dữ liệu minh họa</p>
           <h1>Hồ sơ ứng viên</h1>
@@ -38,7 +38,7 @@
         <div id="header-actions" class="actions"></div>
       </header>
 
-      <section class="card source" aria-label="Nguồn dữ liệu">
+      <section class="card source list-view" aria-label="Nguồn dữ liệu">
         <div>
           <span id="source-tag" class="tag">Chưa có dữ liệu</span>
           <strong id="source-counts">0 ứng viên · 0 tệp đính kèm · 0 tệp chưa khớp</strong>
@@ -48,7 +48,7 @@
         <div id="source-actions" class="actions"></div>
       </section>
 
-      <section class="card tools" aria-label="Tìm kiếm và bộ lọc">
+      <section class="card tools list-view" aria-label="Tìm kiếm và bộ lọc">
         <label for="q">
           Tìm tên hoặc mã ứng viên
           <input id="q" type="search" placeholder="Tìm tên hoặc mã ứng viên">
@@ -75,7 +75,7 @@
         </label>
       </section>
 
-      <section class="card list-card" aria-labelledby="results-heading">
+      <section class="card list-card list-view" aria-labelledby="results-heading">
         <h2 id="results-heading">Danh sách ứng viên</h2>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="table-scroll" role="region" aria-label="Bảng ứng viên" tabindex="0">
@@ -104,7 +104,7 @@
         </footer>
       </section>
 
-      <section id="attachment-view" class="card" aria-labelledby="attachments-heading" hidden>
+      <section id="attachment-view" class="card list-view" aria-labelledby="attachments-heading" hidden>
         <h2 id="attachments-heading">Hồ sơ theo ứng viên</h2>
         <span id="attachment-count" class="tag">0 tệp</span>
         <p id="attachment-empty">Chưa có tệp đính kèm.</p>
@@ -115,7 +115,7 @@
         </section>
       </section>
 
-      <section class="legacy" aria-label="Xuất hồ sơ hiện có">
+      <section class="legacy list-view" aria-label="Xuất hồ sơ hiện có">
         <fieldset>
           <legend id="source-heading">Nguồn dữ liệu</legend>
           <label><input type="radio" name="source" value="demo" checked autofocus> Demo tổng hợp</label>
@@ -145,6 +145,42 @@
           <tbody id="candidates"></tbody>
         </table>
       </section>
+
+      <div id="detail-view" hidden>
+        <header class="head detail-head">
+          <div>
+            <p class="crumb"><a id="detail-crumb" href="#">Ứng viên</a> / <span id="detail-crumb-name"></span></p>
+            <h1>Hồ sơ &amp; tài liệu</h1>
+            <p id="detail-meta" class="meta"></p>
+          </div>
+          <a class="button-link" href="#">← Quay lại danh sách</a>
+        </header>
+        <div class="detail-stack">
+          <section class="card detail-card" aria-label="Thông tin ứng viên">
+            <div class="who">
+              <span id="detail-avatar" class="avatar detail-avatar" aria-hidden="true"></span>
+              <span><strong id="detail-name"></strong><small id="detail-role"></small></span>
+            </div>
+            <div id="info-tabs" class="tabs" role="tablist" aria-label="Thông tin"></div>
+            <dl id="detail-fields"></dl>
+            <div class="evaluation-panel">
+              <h2>Đánh giá của nhân sự</h2>
+              <div id="detail-evaluation"></div>
+              <p class="src">Nguồn: Smartsheet · chỉ đọc</p>
+            </div>
+          </section>
+          <section class="card detail-card" aria-label="Tài liệu">
+            <h2>Tài liệu</h2>
+            <div id="document-tabs" class="tabs" role="tablist" aria-label="Loại tài liệu"></div>
+            <div id="document-empty" class="empty">Không có tài liệu trong mục này.</div>
+            <div id="document-viewer" hidden>
+              <p id="document-name" class="file-title"></p>
+              <div id="pdf-toolbar" class="pdfbar"></div>
+              <div class="page"><iframe id="pdf-frame" title="Xem tài liệu PDF"></iframe></div>
+            </div>
+          </section>
+        </div>
+      </div>
     </main>
   </div>
 

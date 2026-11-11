@@ -28,6 +28,10 @@ const pageSize = 25;
 let jobId = null;
 let timer = null;
 let restoreFocus = null;
+let detailFiles = [];
+let activeFile = null;
+let pdfPage = 1;
+let pdfZoom = 100;
 
 function button(text, id, handler, className = "") {
   const item = make("button", text, className);
@@ -272,6 +276,10 @@ function renderList(data) {
     row.tabIndex = 0;
     row.setAttribute("aria-label", `${item.name}, ${item.code}`);
     row.addEventListener("focus", () => selectRow(row));
+    row.addEventListener("click", () => { location.hash = `candidate/${encodeURIComponent(item.code)}`; });
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") location.hash = `candidate/${encodeURIComponent(item.code)}`;
+    });
     if (index === 0) row.className = "selected";
 
     const person = make("div", undefined, "person");
@@ -333,6 +341,138 @@ function renderList(data) {
       option.value = value;
       byId("position").append(option);
     }
+  }
+}
+
+const documentBuckets = [
+  ["cv", "CV"],
+  ["degree", "Bằng cấp"],
+  ["practising_certificate", "Chứng chỉ"],
+  ["unmatched", "Khác"]
+];
+
+function detailValue(value) {
+  return value === null || value === undefined || value === "" ? "Chưa cập nhật" : String(value);
+}
+
+function addDetailField(label, value, content) {
+  const row = make("div");
+  row.append(make("dt", label));
+  const description = make("dd");
+  description.append(content || document.createTextNode(detailValue(value)));
+  row.append(description);
+  byId("detail-fields").append(row);
+}
+
+function updatePdf(zoom = pdfZoom) {
+  if (!activeFile || activeFile.extension !== ".pdf") return;
+  const knownPages = activeFile.page_count;
+  if (knownPages) pdfPage = Math.min(pdfPage, knownPages);
+  pdfPage = Math.max(1, pdfPage);
+  pdfZoom = Math.min(200, Math.max(50, pdfZoom));
+  const fragment = zoom === "page-width" ? `#page=${pdfPage}&zoom=page-width`
+    : `#page=${pdfPage}&zoom=${pdfZoom}`;
+  const source = byId("document-download").href.replace("mode=download", "mode=preview") + fragment;
+  const frame = byId("pdf-frame");
+  const replacement = frame.cloneNode(false);
+  replacement.src = source;
+  frame.replaceWith(replacement);
+  byId("page-status").textContent = `${pdfPage} / ${knownPages || "?"}`;
+  byId("zoom-status").textContent = zoom === "page-width" ? "Vừa khung" : `${pdfZoom}%`;
+}
+
+function showDocument(file) {
+  activeFile = file;
+  byId("document-empty").hidden = Boolean(file);
+  byId("document-viewer").hidden = !file;
+  if (!file) return;
+  byId("document-name").textContent = file.display_name;
+  const download = byId("document-download");
+  download.href = `/api/uploads/${uploadSessionId}/files/${file.file_id}?mode=download`;
+  download.download = file.display_name;
+  const pdf = file.extension === ".pdf";
+  byId("pdf-frame").hidden = !pdf;
+  for (const control of byId("pdf-toolbar").children) control.hidden = !pdf && control !== download;
+  pdfPage = 1;
+  pdfZoom = 100;
+  if (pdf) updatePdf();
+}
+
+function selectDocumentTab(tab, bucket) {
+  for (const item of byId("document-tabs").children) {
+    item.setAttribute("aria-selected", String(item === tab));
+    item.tabIndex = item === tab ? 0 : -1;
+  }
+  showDocument(detailFiles.find((file) => file.bucket === bucket));
+}
+
+function renderDocumentTabs(files) {
+  detailFiles = files;
+  const tabs = byId("document-tabs");
+  tabs.replaceChildren();
+  for (const [bucket, label] of documentBuckets) {
+    const count = files.filter((file) => file.bucket === bucket).length;
+    const tab = make("button", undefined, "tab");
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.append(document.createTextNode(`${label} `), make("small", String(count)));
+    tab.addEventListener("click", () => selectDocumentTab(tab, bucket));
+    tab.addEventListener("keydown", (event) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const items = [...tabs.children];
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      const next = items[(items.indexOf(tab) + step + items.length) % items.length];
+      next.click();
+      next.focus();
+    });
+    tabs.append(tab);
+  }
+  selectDocumentTab(tabs.firstElementChild, "cv");
+}
+
+function renderDetail(item) {
+  byId("detail-crumb-name").textContent = item.name;
+  byId("detail-name").textContent = item.name;
+  byId("detail-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
+  byId("detail-role").textContent = `${item.code} · ${detailValue(item.position)}`;
+  byId("detail-meta").textContent = `Vị trí: ${detailValue(item.position)}`
+    + ` · Mã ứng viên: ${item.code} · Nộp ngày ${detailValue(item.submitted_date)}`;
+  byId("detail-fields").replaceChildren();
+  addDetailField("Kinh nghiệm", item.years_experience === null ? null : `${item.years_experience} năm`);
+  addDetailField("Trình độ", item.highest_degree);
+  addDetailField("Chuyên khoa", item.specialty);
+  const certificate = item.practising_certificate === null ? "Chưa cập nhật" :
+    (item.practising_certificate ? "Có" : "Không");
+  addDetailField("Chứng chỉ hành nghề", item.licence_issue_date
+    ? `${certificate} · cấp ${item.licence_issue_date}` : certificate);
+  addDetailField("CME / CNE", item.cme_cne);
+  addDetailField("Thời gian có thể bắt đầu", item.availability);
+  addDetailField("Đã ứng tuyển trước đây", item.previously_applied);
+  addDetailField("Kênh biết tin", item.channel);
+  addDetailField("Hồ sơ", null, chip(item.doc_status === "du_ho_so" ? "Đủ hồ sơ" : "Cần bổ sung",
+    item.doc_status === "du_ho_so" ? "ok" : "warn"));
+  const evaluation = byId("detail-evaluation");
+  evaluation.replaceChildren();
+  for (const [label, value] of [["Đánh giá CV", item.cv_evaluation], ["Kết quả phỏng vấn", item.interview_result]]) {
+    const line = make("p");
+    line.append(make("strong", `${label}: `), value
+      ? document.createTextNode(value) : chip("Chưa đánh giá", "neutral"));
+    evaluation.append(line);
+  }
+  renderDocumentTabs(item.files);
+}
+
+async function routeDetail() {
+  const match = location.hash.match(/^#candidate\/(.+)$/);
+  for (const element of document.querySelectorAll(".list-view")) element.hidden = Boolean(match);
+  byId("detail-view").hidden = !match;
+  if (!match) return;
+  try {
+    const code = encodeURIComponent(decodeURIComponent(match[1]));
+    renderDetail(await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`));
+  } catch (_error) {
+    location.hash = "";
   }
 }
 
@@ -423,6 +563,41 @@ byId("source-actions").append(
 byId("delete-upload").hidden = !uploadSessionId;
 byId("upload-actions").append(button("Tải lên", "start-upload", startUpload));
 byId("dialog-actions").append(button("Huỷ", "cancel-import", closeDialog));
+
+const infoTab = button("Thông tin", "info-tab", () => {}, "tab");
+infoTab.setAttribute("role", "tab");
+infoTab.setAttribute("aria-selected", "true");
+const aiTab = button("AI hỗ trợ · Chưa bật", "ai-tab", () => {}, "tab");
+aiTab.setAttribute("role", "tab");
+aiTab.setAttribute("aria-disabled", "true");
+aiTab.disabled = true;
+byId("info-tabs").append(infoTab, aiTab);
+
+const toolbar = byId("pdf-toolbar");
+for (const [label, text] of [["Trang trước", "‹"], ["Trang sau", "›"],
+  ["Thu nhỏ", "−"], ["Phóng to", "+"], ["Vừa khung", "Vừa khung"]]) {
+  const control = button(text, "", () => {});
+  control.setAttribute("aria-label", label);
+  toolbar.append(control);
+  if (label === "Trang trước") toolbar.append(make("span", "1 / ?", "st"));
+  if (label === "Thu nhỏ") toolbar.append(make("span", "100%", "st"));
+}
+toolbar.children[1].id = "page-status";
+toolbar.children[1].setAttribute("aria-live", "polite");
+toolbar.children[4].id = "zoom-status";
+toolbar.children[4].setAttribute("aria-live", "polite");
+const documentDownload = make("a", "Tải xuống", "button-link");
+documentDownload.id = "document-download";
+documentDownload.setAttribute("aria-label", "Tải xuống");
+toolbar.append(documentDownload);
+
+const pdfControls = byId("pdf-toolbar").querySelectorAll("button");
+pdfControls[0].addEventListener("click", () => { pdfPage -= 1; updatePdf(); });
+pdfControls[1].addEventListener("click", () => { pdfPage += 1; updatePdf(); });
+pdfControls[2].addEventListener("click", () => { pdfZoom -= 10; updatePdf(); });
+pdfControls[3].addEventListener("click", () => { pdfZoom += 10; updatePdf(); });
+pdfControls[4].addEventListener("click", () => { updatePdf("page-width"); });
+window.addEventListener("hashchange", routeDetail);
 
 for (const id of ["position", "doc-status", "evaluation"]) {
   byId(id).addEventListener("change", () => {
@@ -558,6 +733,7 @@ if (uploadSessionId) {
   json(`/api/uploads/${uploadSessionId}`)
     .then((data) => renderUploadResult(data, false))
     .then(loadCandidates)
+    .then(routeDetail)
     .catch(() => {
       uploadSessionId = null;
       history.replaceState({}, "", location.pathname);
@@ -566,4 +742,5 @@ if (uploadSessionId) {
 } else {
   loadCandidates();
   setSource();
+  routeDetail();
 }

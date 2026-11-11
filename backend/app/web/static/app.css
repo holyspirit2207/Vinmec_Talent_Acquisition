@@ -240,6 +240,117 @@ h1 {
   background: var(--neutral-bg);
 }
 
+.detail-head .crumb {
+  margin-bottom: 8px; color: var(--muted);
+}
+
+.detail-head .crumb a {
+  color: var(--primary); font-weight: 700;
+}
+
+.meta,
+.src {
+  color: var(--muted);
+}
+
+.detail-stack {
+  display: grid; gap: 14px;
+}
+
+.detail-card {
+  padding: 20px; margin: 0;
+}
+
+.who {
+  display: flex; gap: 12px;
+  align-items: center;
+}
+
+.who strong,
+.who small {
+  display: block;
+}
+
+.who small {
+  color: var(--muted); font-size: 13px;
+}
+
+.detail-avatar {
+  width: 48px; height: 48px;
+}
+
+.tabs,
+.pdfbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 18px 0;
+}
+
+.tab[aria-selected="true"] {
+  color: #fff; background: var(--primary);
+  border-color: var(--primary);
+}
+
+.tab small {
+  margin-left: 4px; font-size: 12px;
+}
+
+#detail-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+#detail-fields div {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#detail-fields div:nth-child(odd) {
+  padding-right: 18px;
+}
+
+#detail-fields dt {
+  color: var(--muted); font-size: 13px;
+  font-weight: 700;
+}
+
+#detail-fields dd {
+  margin: 3px 0 0;
+}
+
+.evaluation-panel {
+  padding: 16px;
+  margin-top: 18px;
+  background: #f7f9fc;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.evaluation-panel h2,
+.file-title {
+  margin-bottom: 8px; font-size: 17px;
+}
+
+.pdfbar .st {
+  min-width: 60px; text-align: center;
+}
+
+.page {
+  min-height: 520px; padding: 8px;
+  background: #dce3eb;
+  border-radius: 10px;
+}
+
+#pdf-frame {
+  width: 100%; min-height: 500px;
+  background: #fff;
+  border: 0;
+}
+
 button,
 .button-link {
   display: inline-flex;
@@ -612,6 +723,14 @@ tbody tr[tabindex] {
   .panel {
     padding: 17px;
   }
+
+  #detail-fields {
+    grid-template-columns: 1fr;
+  }
+
+  #detail-fields div:nth-child(odd) {
+    padding-right: 0;
+  }
 }
 
 @media (max-width: 430px) {
@@ -638,5 +757,19 @@ tbody tr[tabindex] {
 
   h1 {
     font-size: 24px;
+  }
+
+  .detail-card {
+    padding: 14px; margin: 0;
+  }
+
+  .pdfbar button,
+  .pdfbar .button-link {
+    min-width: 44px; padding: 0 10px;
+  }
+
+  .page,
+  #pdf-frame {
+    min-height: 420px; width: 100%;
   }
 }
