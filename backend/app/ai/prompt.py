@@ -6,7 +6,6 @@ import base64
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 import re
-from types import MappingProxyType
 from typing import Final
 
 from app.ai.injection import InjectionDecision, InjectionResult
@@ -46,15 +45,23 @@ class PromptRefusal(ValueError):
 class PromptRequest(Mapping[str, object]):
     """Immutable request mapping with content-free diagnostic representations."""
 
-    _messages: tuple[Mapping[str, str], Mapping[str, str]]
+    _system_role: str
+    _system_content: str
+    _user_role: str
+    _user_content: str
+    _temperature: float
+    _max_tokens: int
 
     def __getitem__(self, key: str) -> object:
         if key == "messages":
-            return self._messages
+            return [
+                {"role": self._system_role, "content": self._system_content},
+                {"role": self._user_role, "content": self._user_content},
+            ]
         if key == "temperature":
-            return TEMPERATURE
+            return self._temperature
         if key == "max_tokens":
-            return MAX_TOKENS
+            return self._max_tokens
         raise KeyError(key)
 
     def __iter__(self) -> Iterator[str]:
@@ -134,10 +141,9 @@ def build_prompt_request(
         if estimated_tokens > INPUT_TOKEN_ESTIMATE_CAP:
             raise PromptRefusal()
 
-        return PromptRequest((
-            MappingProxyType({"role": "system", "content": SYSTEM_PROMPT}),
-            MappingProxyType({"role": "user", "content": user_content}),
-        ))
+        return PromptRequest(
+            "system", SYSTEM_PROMPT, "user", user_content, TEMPERATURE, MAX_TOKENS
+        )
     except PromptRefusal:
         raise
     except Exception:

@@ -1,11 +1,14 @@
 """Security-boundary tests for the pure prompt request builder."""
 
 import base64
+from dataclasses import fields
 import hashlib
 import operator
+from types import MappingProxyType
 
 import pytest
 
+import app.ai.prompt as prompt_module
 from app.ai.injection import InjectionDecision, InjectionResult
 from app.ai.prompt import (
     INPUT_TOKEN_ESTIMATE_CAP,
@@ -122,27 +125,59 @@ def test_prohibited_keys_are_absent_at_every_request_level():
         (1, "model", "prohibited-field insertion"),
     ],
 )
-def test_returned_messages_reject_nested_mutation(message_index, key, value):
-    messages = _request()["messages"]
-    with pytest.raises(TypeError):
-        operator.setitem(messages[message_index], key, value)
-
-
-def test_returned_request_rejects_collection_parameter_and_alias_mutation():
+def test_mutating_returned_messages_cannot_change_request(message_index, key, value):
     request = _request()
     messages = request["messages"]
-    request_alias = dict(request)
+    operator.setitem(messages[message_index], key, value)
+    assert request["messages"] != messages
+    assert request["messages"] == _request()["messages"]
 
-    with pytest.raises(AttributeError):
-        messages.append({"role": "user", "content": "raw candidate"})
-    with pytest.raises(TypeError):
-        operator.setitem(messages, 0, {"role": "system", "content": "replacement"})
+
+def test_mutating_every_returned_payload_level_cannot_change_request():
+    request = _request()
+    expected = dict(request)
+    payload = dict(request)
+
+    payload["temperature"] = 1
+    payload["max_tokens"] = 9999
+    payload["messages"][0] = {"role": "user", "content": "replacement"}
+    payload["messages"][1]["role"] = "system"
+    payload["messages"][1]["content"] = "raw candidate"
+    payload["messages"][1]["model"] = "prohibited"
+    payload["messages"].append({"role": "user", "content": "raw candidate"})
+
+    assert dict(request) == expected
+    assert dict(request) is not expected
+    assert dict(request)["messages"] is not expected["messages"]
+    assert dict(request)["messages"][0] is not expected["messages"][0]
     with pytest.raises(TypeError):
         operator.setitem(request, "temperature", 1)
     with pytest.raises(TypeError):
         operator.setitem(request, "max_tokens", 9999)
-    with pytest.raises(TypeError):
-        operator.setitem(request_alias["messages"][1], "content", "raw candidate")
+
+
+def test_existing_request_owns_generation_parameters(monkeypatch):
+    request = _request()
+    monkeypatch.setattr(prompt_module, "TEMPERATURE", 1)
+    monkeypatch.setattr(prompt_module, "MAX_TOKENS", 9999)
+    assert request["temperature"] == 0.1
+    assert request["max_tokens"] == 400
+
+
+def test_request_stores_only_deeply_immutable_scalars_and_tuples():
+    request = _request()
+    mutable_types = (dict, list, set, MappingProxyType)
+
+    def assert_immutable(value):
+        assert not isinstance(value, mutable_types)
+        if isinstance(value, tuple):
+            for item in value:
+                assert_immutable(item)
+        else:
+            assert isinstance(value, (str, int, float))
+
+    for field in fields(request):
+        assert_immutable(getattr(request, field.name))
 
 
 def test_request_repr_and_str_are_content_free():
