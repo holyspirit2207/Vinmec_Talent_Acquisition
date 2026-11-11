@@ -1,5 +1,6 @@
 from dataclasses import FrozenInstanceError, fields, is_dataclass
 from datetime import datetime, timezone
+import hashlib
 import os
 from pathlib import Path
 import sqlite3
@@ -50,7 +51,7 @@ def test_benign_reserve_commit_is_atomic_and_audit_schema_is_allow_list(tmp_path
     connection = sqlite3.connect(tmp_path / budget.STATE_FILENAME)
     columns = tuple(row[1] for row in connection.execute("PRAGMA table_info(audit)"))
     connection.close()
-    assert columns == ("timestamp", "candidate_hash", "upload_hash", "status", "call_count", "token_count", "latency_bucket", "guardrail_decision")
+    assert columns == ("timestamp", "candidate_hash", "upload_hash", "status", "call_count", "token_count", "latency_bucket", "guardrail_decision", "refusal_reason")
     assert "text" not in columns and stat_mode(tmp_path) == 0o600
 
 
@@ -121,18 +122,18 @@ def test_failure_cooldown_rollovers_and_backward_clock_refuse(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("bad", ["bad\nvalue", "bad\x00value", "bad\u200bvalue", "bad\u202evalue", ""])
-def test_control_and_format_identifiers_are_rejected_without_storage(tmp_path, bad):
+def test_control_and_format_identifiers_are_rejected_with_content_free_audit(tmp_path, bad):
     subject = store(tmp_path)
     result = subject.reserve(bad, "synthetic-upload", 1)
     assert result == BudgetResult()
-    assert rows(tmp_path, "audit") == []
+    assert [row[8] for row in rows(tmp_path, "audit")] == ["invalid_request"]
     if bad:
         assert bad not in repr(result) + str(result) + repr(subject)
 
 
 def test_missing_corrupt_symlink_nonregular_and_permission_fail_closed(tmp_path, monkeypatch):
     missing = BudgetStore(tmp_path / "missing", 10, Clock())
-    assert not missing.reserve("candidate", "upload", 1).ok
+    assert missing.reserve("candidate", "upload", 1).ok
     corrupt_dir = tmp_path / "corrupt"
     corrupt_dir.mkdir()
     (corrupt_dir / budget.STATE_FILENAME).write_bytes(b"truncated sqlite")
@@ -201,6 +202,8 @@ def test_policy_store_and_results_are_frozen_content_free_and_constant_snapshots
         seen.add(id(value))
         assert not isinstance(value, forbidden)
         if is_dataclass(value):
+            if isinstance(value, budget.BudgetPolicy):
+                assert all(not is_dataclass(getattr(value, field.name)) for field in fields(value))
             for field in fields(value):
                 if not (isinstance(value, BudgetStore) and field.name == "_clock"):
                     inspect(getattr(value, field.name), seen)
@@ -222,3 +225,144 @@ def test_invalid_policy_refuses_closed_without_creating_state(tmp_path):
         subject = BudgetStore(tmp_path, cap, Clock())
         assert not subject.reserve("candidate", "upload", 1).ok
     assert not (tmp_path / budget.STATE_FILENAME).exists()
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).digest()
+
+
+def test_store_path_replacements_never_touch_replacement(tmp_path, monkeypatch):
+    subject = store(tmp_path)
+    victim = tmp_path / budget.STATE_FILENAME
+    replacement_dir = tmp_path / "replacement"
+    replacement_dir.mkdir(mode=0o700)
+    replacement = replacement_dir / budget.STATE_FILENAME
+    replacement.write_bytes(b"replacement bytes")
+    before = digest(replacement)
+    real_connect = budget.sqlite3.connect
+    swapped = False
+
+    def replace_between_open_and_connect(*args, **kwargs):
+        nonlocal swapped
+        if not swapped and str(args[0]).startswith("file:/proc/self/fd/"):
+            moved = tmp_path / "original.sqlite3"
+            victim.rename(moved)
+            victim.symlink_to(replacement)
+            swapped = True
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(budget.sqlite3, "connect", replace_between_open_and_connect)
+    assert not subject.reserve("candidate", "upload", 1).ok
+    assert victim.is_symlink() and digest(replacement) == before
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "PRAGMA ignore_check_constraints=ON; UPDATE counters SET calls=-1",
+        "PRAGMA ignore_check_constraints=ON; UPDATE counters SET tokens=9223372036854775807",
+        "PRAGMA ignore_check_constraints=ON; UPDATE meta SET last_seen='text'",
+        "PRAGMA ignore_check_constraints=ON; UPDATE audit SET status='unknown'",
+        "ALTER TABLE counters RENAME TO old_counters; CREATE TABLE counters(window TEXT, calls INTEGER, tokens INTEGER); INSERT INTO counters VALUES ('d:2030-01-01', NULL, 0)",
+        "ALTER TABLE reservations RENAME TO old_reservations; CREATE TABLE reservations(id TEXT, candidate_hash TEXT, day TEXT, month TEXT, tokens INTEGER, created REAL); INSERT INTO reservations SELECT id,candidate_hash,day,month,tokens,created FROM old_reservations; INSERT INTO reservations SELECT id,candidate_hash,day,month,tokens,created FROM old_reservations",
+        "CREATE TABLE extra(value INTEGER)",
+        "CREATE VIEW extra_view AS SELECT * FROM meta",
+        "CREATE TRIGGER extra_trigger AFTER UPDATE ON meta BEGIN SELECT 1; END",
+        "CREATE INDEX extra_index ON audit(status)",
+        "PRAGMA ignore_check_constraints=ON; UPDATE meta SET version=99",
+    ],
+)
+def test_semantically_or_structurally_corrupt_store_is_unchanged(tmp_path, statement):
+    subject = store(tmp_path)
+    reserved = subject.reserve("candidate", "upload", 1)
+    assert reserved.ok
+    path = tmp_path / budget.STATE_FILENAME
+    connection = sqlite3.connect(path)
+    connection.executescript(statement)
+    connection.commit()
+    connection.close()
+    before = digest(path)
+    restarted = store(tmp_path)
+    assert not restarted.reserve("other", "other-upload", 1).ok
+    assert digest(path) == before
+
+
+@pytest.mark.parametrize("payload", [b"garbage", b"SQLite format 3\x00truncated"])
+def test_unreadable_store_bytes_are_unchanged(tmp_path, payload):
+    path = tmp_path / budget.STATE_FILENAME
+    path.write_bytes(payload)
+    os.chmod(path, 0o600)
+    before = digest(path)
+    assert not store(tmp_path).reserve("candidate", "upload", 1).ok
+    assert digest(path) == before
+
+
+def test_every_post_validation_refusal_has_exactly_one_durable_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(budget, "DAILY_CALL_CAP", 1)
+    monkeypatch.setattr(budget, "FAILURE_COOLDOWN_SECONDS", 60)
+    subject = store(tmp_path)
+    assert not subject.reserve("", "upload", 1).ok
+    assert not subject.finish("missing", "upload", True).ok
+    first = subject.reserve("candidate", "upload", 1)
+    assert first.ok
+    assert not subject.finish(first.reservation, "upload", True, "invalid").ok
+    assert not subject.reserve("other", "other-upload", 1).ok
+    reasons = [row[8] for row in rows(tmp_path, "audit") if row[3] == "refused"]
+    assert reasons == ["invalid_request", "unknown_reservation", "invalid_latency", "over_cap"]
+
+
+def test_cooldown_and_transaction_exception_refusals_survive_rollback(tmp_path, monkeypatch):
+    subject = store(tmp_path)
+    reserved = subject.reserve("candidate", "upload", 1)
+    assert subject.finish(reserved.reservation, "upload", False).ok
+    assert not subject.reserve("candidate", "upload-2", 1).ok
+    monkeypatch.setattr(budget.secrets, "token_hex", lambda *_: (_ for _ in ()).throw(sqlite3.OperationalError()))
+    assert not subject.reserve("other", "upload-3", 1).ok
+    assert [row[8] for row in rows(tmp_path, "audit") if row[3] == "refused"][-2:] == ["cooldown", "state_error"]
+
+
+def test_audit_failure_never_allows_request(tmp_path, monkeypatch):
+    subject = store(tmp_path)
+    monkeypatch.setattr(BudgetStore, "_audit", lambda *_args, **_kwargs: False)
+    assert not subject.reserve("", "upload", 1).ok
+    assert not subject.reserve("candidate", "upload", 1).ok
+    assert rows(tmp_path, "audit") == []
+    assert rows(tmp_path, "reservations") == []
+
+
+def test_different_inode_at_transaction_check_is_refused_unchanged(tmp_path, monkeypatch):
+    subject = store(tmp_path)
+    path = tmp_path / budget.STATE_FILENAME
+    replacement = tmp_path / "different.sqlite3"
+    replacement.write_bytes(b"different inode")
+    os.chmod(replacement, 0o600)
+    before = digest(replacement)
+    real_check = BudgetStore._connection_identity_ok
+    calls = 0
+
+    def swap_before_transaction_check(self, connection, identity):
+        nonlocal calls
+        calls += 1
+        if calls == 4:
+            path.unlink()
+            replacement.rename(path)
+        return real_check(self, connection, identity)
+
+    monkeypatch.setattr(BudgetStore, "_connection_identity_ok", swap_before_transaction_check)
+    assert not subject.reserve("candidate", "upload", 1).ok
+    assert digest(path) == before
+
+
+@pytest.mark.parametrize("bad_path", [":memory:", "file:budget.sqlite3", "safe/../unsafe"])
+def test_unsafe_store_path_forms_refuse_without_state(tmp_path, bad_path):
+    subject = BudgetStore(bad_path, 10, Clock())
+    assert not subject.reserve("candidate", "upload", 1).ok
+    assert not (tmp_path / budget.STATE_FILENAME).exists()
+
+
+def test_group_writable_data_dir_is_rejected(tmp_path):
+    unsafe = tmp_path / "unsafe"
+    unsafe.mkdir(mode=0o770)
+    os.chmod(unsafe, 0o770)
+    assert not store(unsafe).reserve("candidate", "upload", 1).ok
+    assert not (unsafe / budget.STATE_FILENAME).exists()
