@@ -1,13 +1,15 @@
 import hashlib
 import json
+import os
 import stat
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from app.upload.rules_store import MAX_RULES_BYTES
+from app.upload.rules_store import MAX_RULES_BYTES, RulesStore, RulesStoreError
 from app.upload.store import UploadStore
 
 
@@ -28,6 +30,15 @@ def client(tmp_path):
 
 
 def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def encoded_payload(): return json.dumps(payload()).encode()
+
+
+def existing_store(tmp_path):
+    data = tmp_path / "data"; store = RulesStore(data)
+    store.replace(encoded_payload())
+    return store, data / "completeness_rules.json"
 
 
 def test_put_then_get_effective_rules_and_mode(tmp_path):
@@ -79,6 +90,73 @@ def test_symlink_target_is_refused_without_touching_referent(tmp_path):
     response = api.put("/api/rules", json=payload())
     assert response.status_code == 409 and response.json() == {"error": {"code": "rules_target_unsafe"}}
     assert referent.read_bytes() == b"UNCHANGED" and (data / "completeness_rules.json").is_symlink()
+
+
+def test_temp_write_failure_preserves_existing_hash(tmp_path, monkeypatch):
+    store, path = existing_store(tmp_path); before = digest(path)
+    original = os.fdopen
+    class FailedWrite:
+        def __init__(self, descriptor, *args, **kwargs):
+            self.handle = original(descriptor, *args, **kwargs)
+        def __enter__(self): return self
+        def __exit__(self, *args): self.handle.close()
+        def write(self, _value): raise OSError
+    monkeypatch.setattr(os, "fdopen", FailedWrite)
+    with pytest.raises(RulesStoreError, match="rules_write_failed"):
+        store.replace(encoded_payload())
+    assert digest(path) == before
+
+
+@pytest.mark.parametrize("operation", ["fsync", "fchmod", "mode_check"])
+def test_temp_preparation_failure_preserves_existing_hash(tmp_path, monkeypatch, operation):
+    store, path = existing_store(tmp_path); before = digest(path)
+    if operation == "fsync":
+        monkeypatch.setattr(os, "fsync", lambda _fd: (_ for _ in ()).throw(OSError()))
+    elif operation == "fchmod":
+        monkeypatch.setattr(os, "fchmod", lambda _fd, _mode: (_ for _ in ()).throw(OSError()))
+    else:
+        monkeypatch.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=0o640))
+    with pytest.raises(RulesStoreError, match="rules_write_failed"):
+        store.replace(encoded_payload())
+    assert digest(path) == before
+
+
+def test_rename_failure_preserves_existing_hash(tmp_path, monkeypatch):
+    store, path = existing_store(tmp_path); before = digest(path)
+    monkeypatch.setattr(os, "replace", lambda *args, **kwargs: (_ for _ in ()).throw(OSError()))
+    with pytest.raises(RulesStoreError, match="rules_write_failed"):
+        store.replace(encoded_payload())
+    assert digest(path) == before
+
+
+def test_directory_sync_failure_after_commit_returns_success(tmp_path, monkeypatch, caplog):
+    api, data = client(tmp_path); api.put("/api/rules", json=payload())
+    path = data / "completeness_rules.json"; before = digest(path)
+    original, calls = os.fsync, 0
+    def fail_directory_sync(descriptor):
+        nonlocal calls
+        calls += 1
+        if calls == 2: raise OSError
+        return original(descriptor)
+    monkeypatch.setattr(os, "fsync", fail_directory_sync)
+    changed = payload(); changed["positions"]["Điều dưỡng"]["min_experience_years"] = 3
+    response = api.put("/api/rules", json=changed)
+    assert response.status_code == 200 and digest(path) != before
+    assert "error_code=rules_directory_sync_failed" in caplog.text
+    assert "Điều dưỡng" not in caplog.text
+
+
+def test_replacement_race_never_chmods_or_follows_referent(tmp_path, monkeypatch):
+    store, path = existing_store(tmp_path)
+    referent = tmp_path / "referent"; referent.write_bytes(b"UNCHANGED")
+    original = os.replace
+    def replace_then_swap(*args, **kwargs):
+        original(*args, **kwargs)
+        path.unlink(); path.symlink_to(referent)
+    monkeypatch.setattr(os, "replace", replace_then_swap)
+    monkeypatch.setattr(os, "chmod", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("pathname chmod")))
+    store.replace(encoded_payload())
+    assert path.is_symlink() and referent.read_bytes() == b"UNCHANGED"
 
 
 @pytest.mark.parametrize(("headers", "code"), [
