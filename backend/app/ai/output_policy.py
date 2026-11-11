@@ -133,8 +133,10 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def _checking_text(value: str) -> tuple[str, str]:
-    if any(unicodedata.category(character) in {"Cc", "Cf", "Cs"} and character not in "\n\t" for character in value):
-        raise ValueError
+    for character in value:
+        category = unicodedata.category(character)
+        if category in {"Cc", "Cf", "Cs", "Zl", "Zp"} or (character.isspace() and character != " "):
+            raise ValueError
     folded = unicodedata.normalize("NFKC", value).casefold()
     plain = "".join(
         character
