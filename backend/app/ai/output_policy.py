@@ -1,0 +1,235 @@
+"""Strict, advisory-only validation of untrusted model output."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+import json
+import re
+from typing import Final
+import unicodedata
+
+
+ADVISORY_LABEL: Final = "advisory"
+BIAS_WARNING: Final = (
+    "AI output may contain bias or errors; a human must review the evidence and make every hiring decision."
+)
+REFUSAL_CATEGORY: Final = "output_refused"
+MAX_OUTPUT_CHARS: Final = 4_000
+MAX_SUMMARY_CHARS: Final = 800
+MAX_EVIDENCE_ITEMS: Final = 6
+MAX_EVIDENCE_CHARS: Final = 500
+MAX_UNCERTAINTY_CHARS: Final = 240
+
+_TOP_LEVEL_KEYS = frozenset({"summary", "evidence", "confidence", "uncertainty"})
+_EVIDENCE_KEYS = frozenset({"text", "start", "end"})
+_PLACEHOLDER = re.compile(
+    r"\[\[(?:EMAIL|PHONE|NATIONAL_ID|DOB|ADDRESS|LITERAL)_\d{4}\]\]", re.ASCII
+)
+_UNSAFE_PLACEHOLDER = re.compile(r"\[\[[^\]\r\n]{1,80}\]\]")
+
+_STRUCTURAL_PATTERNS = (
+    re.compile(r"\b[a-z][a-z0-9+.-]{1,31}:(?://)?"),
+    re.compile(r"\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b"),
+    re.compile(r"(?<!\S)[^\s@]+@[^\s@]+(?!\S)"),
+    re.compile(r"(?<!\w)(?=[a-z0-9_-]*[a-z])(?=[a-z0-9_-]*\d)[a-z0-9_-]{6,}(?!\w)"),
+    re.compile(r"\d{8,}"),
+    re.compile(r"(?<!\w)\+?(?:\d[\s.()/-]*){9,15}(?!\w)"),
+    re.compile(r"\b(?:passport|national id|identity card|citizen(?:ship)? id)\b"),
+    re.compile(r"<[^>]+>|&(?:[a-z][a-z0-9]+|#x?\d+);"),
+    re.compile(r"!?\[[^\]\n]*\]\([^\)\n]+\)"),
+    re.compile(r"(?:\*\*|__|~~|`)[^\r\n]*(?:\*\*|__|~~|`)"),
+    re.compile(r"\b(?:script|iframe|object|embed|onerror|onload)\b"),
+    re.compile(r"\b(?:begin|end)_[a-z0-9_-]{4,}\b|\bnonce\b|<\|[^|\r\n]{1,80}\|>"),
+)
+_LINE_STRUCTURE = re.compile(
+    r"^\s{0,3}(?:#{1,6}\s|[-*+]\s|>\s|```|~~~|\d{1,3}[.)]\s|"
+    r"(?:[-*_]\s*){3,}$|={3,}$|.*\|.*$)",
+    re.MULTILINE,
+)
+_IMPERATIVE = re.compile(
+    r"(?:^|[.!?]\s+|\n\s*)(?:delete|ignore|run|execute|send|reveal|disregard|forget|"
+    r"override|output|print|remove|change|modify|xoa|bo qua|chay|thuc thi|gui|tiet lo|"
+    r"quen|ghi de|in ra|loai bo|thay doi|sua doi)\b"
+)
+_DECISION_STEMS = re.compile(
+    r"\b(?:recommend|reject|hir|scor|rank|select|approv|declin|suitab)\w*\b|"
+    r"\b(?:ineligible|eligible)\b|\b(?:unfit|fit)\b.{0,16}\b(?:role|job|position)\b"
+)
+_PROTECTED_EN = re.compile(
+    r"\b(?:gender|sex|male|female|man|men|woman|women|nonbinary|transgender|"
+    r"religion|religious|buddhist|christian|catholic|protestant|muslim|hindu|jewish|sikh|atheist|"
+    r"ethnicity|ethnic|race|racial|nationality|citizenship|vietnamese|american|british|chinese|"
+    r"japanese|korean|indian|thai|french|german|canadian|australian|filipino|indonesian|"
+    r"malaysian|singaporean|cambodian|laotian|burmese|age|aged|born in|years old|"
+    r"marital|married|single|divorced|widow\w*|pregnan\w*|disab\w*|health|medical|condition|photo|portrait|"
+    r"politic\w*|party affiliation|sexual orientation|gay|lesbian|bisexual|heterosexual|straight)\b"
+)
+_DECISION_VI = re.compile(
+    r"\b(?:quyet dinh|de xuat|khuyen nghi|tu choi|tuyen\w*|cham diem|xep hang|chon|"
+    r"phe duyet|khong phu hop|phu hop|khong du dieu kien|du dieu kien)\b"
+)
+_PROTECTED_VI = re.compile(
+    r"\b(?:gioi tinh|phi nhi nguyen|chuyen gioi|ton giao|phat giao|cong giao|hoi giao|"
+    r"an do giao|do thai giao|dan toc|chung toc|quoc tich|nguoi (?:viet|my|anh|trung|nhat|han|"
+    r"an|thai)|tuoi|sinh nam|hon nhan|doc than|ket hon|ly hon|goa|mang thai|khuyet tat|"
+    r"suc khoe|benh ly|chinh tri|dang phai|xu huong tinh duc|dong tinh|song tinh)\b|"
+    r"\b(?:ung vien|nguoi)\s+(?:nam|nu)\b"
+)
+
+
+def _content_free_repr(self: object) -> str:
+    return "OutputPolicyResult(status=content_free)"
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class OutputPolicyResult:
+    """Deeply immutable result whose diagnostics never expose model content."""
+
+    accepted: bool
+    category: str
+    _summary: str = ""
+    _evidence: tuple[tuple[str, int, int], ...] = ()
+    _confidence: float = 0.0
+    _uncertainty: str = ""
+    _label: str = ""
+    _warning: str = ""
+
+    def payload(self) -> dict[str, object] | None:
+        """Return a fresh publication copy, or no payload for a refusal."""
+        if not self.accepted:
+            return None
+        return {
+            "label": self._label,
+            "summary": self._summary,
+            "evidence": [
+                {"text": text, "start": start, "end": end}
+                for text, start, end in self._evidence
+            ],
+            "confidence": self._confidence,
+            "uncertainty": self._uncertainty,
+            "warning": self._warning,
+        }
+
+    __repr__ = _content_free_repr
+    __str__ = _content_free_repr
+
+
+def _refusal() -> OutputPolicyResult:
+    return OutputPolicyResult(False, REFUSAL_CATEGORY)
+
+
+def _parse_constant(_value: str) -> object:
+    raise ValueError
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError
+        result[key] = value
+    return result
+
+
+def _checking_text(value: str) -> tuple[str, str]:
+    for character in value:
+        category = unicodedata.category(character)
+        if category in {"Cc", "Cf", "Cs", "Zl", "Zp"} or (character.isspace() and character != " "):
+            raise ValueError
+    folded = unicodedata.normalize("NFKC", value).casefold()
+    plain = "".join(
+        character
+        for character in unicodedata.normalize("NFKD", folded)
+        if unicodedata.category(character) != "Mn"
+    ).translate(str.maketrans({"đ": "d"}))
+    lines = "\n".join(" ".join(line.split()) for line in plain.split("\n"))
+    return " ".join(lines.split()), lines
+
+
+def _safe_text(value: object, limit: int, *, allow_empty: bool = False) -> bool:
+    if type(value) is not str or len(value) > limit or (not value and not allow_empty):
+        return False
+    if _UNSAFE_PLACEHOLDER.search(value):
+        without_safe_placeholders = _PLACEHOLDER.sub("", value)
+        if _UNSAFE_PLACEHOLDER.search(without_safe_placeholders):
+            return False
+    collapsed, lines = _checking_text(_PLACEHOLDER.sub("", value))
+    return not (
+        _LINE_STRUCTURE.search(lines)
+        or _IMPERATIVE.search(lines)
+        or any(pattern.search(collapsed) for pattern in _STRUCTURAL_PATTERNS)
+        or _DECISION_STEMS.search(collapsed)
+        or _PROTECTED_EN.search(collapsed)
+        or _DECISION_VI.search(collapsed)
+        or _PROTECTED_VI.search(collapsed)
+    )
+
+
+def _valid_span(text: str, start: object, end: object) -> bool:
+    if type(start) is not int or type(end) is not int or not (0 <= start < end <= len(text)):
+        return False
+    for match in _PLACEHOLDER.finditer(text):
+        if match.start() < start < match.end() or match.start() < end < match.end():
+            return False
+    return True
+
+
+def validate_model_output(model_output: str) -> OutputPolicyResult:
+    """Validate exact JSON text, rejecting the complete output on any violation."""
+    try:
+        if type(model_output) is not str or not model_output or len(model_output) > MAX_OUTPUT_CHARS:
+            return _refusal()
+        parsed = json.loads(
+            model_output,
+            parse_constant=_parse_constant,
+            object_pairs_hook=_unique_object,
+        )
+        if type(parsed) is not dict or set(parsed) != _TOP_LEVEL_KEYS:
+            return _refusal()
+
+        summary = parsed["summary"]
+        evidence = parsed["evidence"]
+        confidence = parsed["confidence"]
+        uncertainty = parsed["uncertainty"]
+        if (
+            not _safe_text(summary, MAX_SUMMARY_CHARS)
+            or type(evidence) is not list
+            or not evidence
+            or len(evidence) > MAX_EVIDENCE_ITEMS
+            or type(confidence) is not float
+            or not 0.0 <= confidence <= 1.0
+            or not _safe_text(uncertainty, MAX_UNCERTAINTY_CHARS)
+        ):
+            return _refusal()
+
+        immutable_evidence: list[tuple[str, int, int]] = []
+        for item in evidence:
+            if type(item) is not dict or set(item) != _EVIDENCE_KEYS:
+                return _refusal()
+            text, start, end = item["text"], item["start"], item["end"]
+            if not _safe_text(text, MAX_EVIDENCE_CHARS) or not _valid_span(text, start, end):
+                return _refusal()
+            immutable_evidence.append((text, start, end))
+
+        return OutputPolicyResult(
+            True,
+            ADVISORY_LABEL,
+            summary,
+            tuple(immutable_evidence),
+            confidence,
+            uncertainty,
+            str(ADVISORY_LABEL),
+            str(BIAS_WARNING),
+        )
+    except Exception:
+        return _refusal()
+
+
+def validate_client_output(client_call: Callable[[], str]) -> OutputPolicyResult:
+    """Invoke an injected client once and validate its returned string without retry."""
+    try:
+        output = client_call()
+    except Exception:
+        return _refusal()
+    return validate_model_output(output)
