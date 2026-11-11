@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
+import os
 from pathlib import Path
 import random
+import stat
 import sys
 from xml.sax.saxutils import escape
 import zipfile
+
+from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
 
 MARKER = "DỮ LIỆU GIẢ / SYNTHETIC"
 PDF_MARKER = "DU LIEU GIA / SYNTHETIC"
@@ -243,6 +249,74 @@ def generate(out: Path | str, seed: int = 2207) -> Path:
         "files": files, "messy_variants": variants, "expected_candidate_to_attachments": mapping}
     manifest_path = root / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return manifest_path
+
+
+class SyntheticGenerationError(ValueError):
+    """A content-free error for the explicit signed generator path."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def _signed_key(data_dir: Path) -> bytes:
+    key_path = data_dir / KEY_FILENAME
+    try:
+        descriptor = os.open(
+            key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+        )
+    except FileExistsError:
+        descriptor = None
+    except OSError:
+        raise SyntheticGenerationError("synthetic_key_unavailable") from None
+    if descriptor is not None:
+        key = os.urandom(32)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(key)
+        except OSError:
+            raise SyntheticGenerationError("synthetic_key_unavailable") from None
+        return key
+    descriptor = None
+    try:
+        descriptor = os.open(key_path, os.O_RDONLY | os.O_NOFOLLOW)
+        details = os.fstat(descriptor)
+        key = os.read(descriptor, 33)
+    except OSError:
+        raise SyntheticGenerationError("synthetic_key_unavailable") from None
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+    if not stat.S_ISREG(details.st_mode) or details.st_mode & 0o077 or len(key) != 32:
+        raise SyntheticGenerationError("synthetic_key_invalid")
+    return key
+
+
+def generate_signed(out: Path | str, data_dir: Path | str, seed: int = 2207) -> Path:
+    """Explicitly generate and HMAC-mark synthetic PDFs/DOCXs using DATA_DIR."""
+    root = Path(out).resolve()
+    local_data = Path(data_dir).resolve()
+    if local_data == REPOSITORY_ROOT or local_data.is_relative_to(REPOSITORY_ROOT):
+        raise SyntheticGenerationError("synthetic_data_dir_refused")
+    try:
+        local_data.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise SyntheticGenerationError("synthetic_key_unavailable") from None
+    key = _signed_key(local_data)
+    manifest_path = generate(root, seed)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for relative in manifest["files"]:
+        path = root / relative
+        if path.suffix.lower() not in {".pdf", ".docx"}:
+            continue
+        try:
+            payload = path.read_bytes()
+            signature = hmac.new(key, payload, hashlib.sha256).hexdigest().encode("ascii")
+            path.write_bytes(payload + MARKER_PREFIX + signature + b"\n")
+        except OSError:
+            raise SyntheticGenerationError("synthetic_artifact_unavailable") from None
     return manifest_path
 
 
