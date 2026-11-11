@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_serializer, model_validator
 
 
 class FrozenModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+DocumentType = Literal["cv", "degree", "practising_certificate", "health_certificate",
+    "recommendation_letter"]
 
 
 class CandidateListItem(FrozenModel):
@@ -23,6 +27,9 @@ class CandidateListItem(FrozenModel):
     file_count: int = Field(ge=0)
     doc_status: str
     cv_evaluation: str
+    doc_done: int = Field(ge=0)
+    doc_total: int = Field(ge=0)
+    needs: tuple[DocumentType, ...]
 
 
 class CandidateFacets(FrozenModel):
@@ -31,12 +38,19 @@ class CandidateFacets(FrozenModel):
     cv_evaluation: list[str]
 
 
+class CandidateCounts(FrozenModel):
+    all: int = Field(ge=0)
+    du_ho_so: int = Field(ge=0)
+    can_bo_sung: int = Field(ge=0)
+
+
 class CandidateListResponse(FrozenModel):
     items: list[CandidateListItem]
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=100)
     facets: CandidateFacets
+    counts: CandidateCounts
 
 
 class CandidateDetailFile(FrozenModel):
@@ -45,6 +59,23 @@ class CandidateDetailFile(FrozenModel):
     extension: str
     bucket: str
     page_count: int | None = Field(default=None, ge=1)
+
+
+class CandidateChecklistFile(FrozenModel):
+    file_id: str
+    display_name: str
+
+
+class CandidateChecklistItem(FrozenModel):
+    type: DocumentType
+    level: Literal["required", "optional"]
+    status: Literal["present", "missing", "optional_missing"]
+    files: tuple[CandidateChecklistFile, ...]
+
+
+class CandidateRequirements(FrozenModel):
+    min_experience_years: int | None = Field(ge=0, le=60)
+    min_education: Literal["high_school", "vocational", "college", "bachelor", "master", "doctorate"] | None
 
 
 class CandidateDetail(FrozenModel):
@@ -69,6 +100,8 @@ class CandidateDetail(FrozenModel):
     cv_evaluation: str | None
     interview_result: str | None
     files: list[CandidateDetailFile]
+    checklist: tuple[CandidateChecklistItem, ...]
+    requirements: CandidateRequirements
 
 
 class ResultStatus(str, Enum):
