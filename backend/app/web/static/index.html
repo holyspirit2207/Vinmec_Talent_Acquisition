@@ -21,8 +21,8 @@
         <span><strong>Hồ sơ tuyển dụng</strong><small>Công cụ nội bộ</small></span>
       </div>
       <nav aria-label="Điều hướng chính">
-        <a href="#main" aria-current="page">Ứng viên</a>
-        <a aria-disabled="true" tabindex="0">Vị trí tuyển dụng <small>Sắp có</small></a>
+        <a id="candidate-nav" href="#main" aria-current="page">Ứng viên</a>
+        <a id="rules-nav" href="#positions">Vị trí tuyển dụng</a>
         <a aria-disabled="true" tabindex="0">Đồng bộ <small>Sắp có</small></a>
         <a aria-disabled="true" tabindex="0">Cài đặt <small>Sắp có</small></a>
       </nav>
@@ -120,7 +120,8 @@
           <legend id="source-heading">Nguồn dữ liệu</legend>
           <label><input type="radio" name="source" value="demo" checked autofocus> Demo tổng hợp</label>
           <label>
-            <input id="local-source" type="radio" name="source" value="local" disabled>
+            <input id="local-source" type="radio" name="source" value="local" disabled
+              aria-disabled="true">
             Dữ liệu cục bộ thật
           </label>
         </fieldset>
@@ -178,6 +179,68 @@
               <div id="pdf-toolbar" class="pdfbar"></div>
               <div class="page"><iframe id="pdf-frame" title="Xem tài liệu PDF"></iframe></div>
             </div>
+          </section>
+        </div>
+      </div>
+
+      <div id="rules-view" hidden>
+        <header class="head">
+          <div>
+            <p class="eyebrow">Quy định hồ sơ</p>
+            <h1>Vị trí tuyển dụng</h1>
+            <p>Quy định hồ sơ cần có cho từng vị trí.</p>
+          </div>
+        </header>
+        <p id="rules-load-error" class="notice error" role="alert" hidden></p>
+        <div class="rules-grid">
+          <section class="card rules-card" aria-labelledby="positions-heading">
+            <h2 id="positions-heading">Vị trí</h2>
+            <p id="positions-empty" class="empty">Chưa có vị trí trong dữ liệu đã tải.</p>
+            <div class="table-scroll" role="region" aria-label="Danh sách vị trí" tabindex="0">
+              <table id="positions-table" hidden>
+                <thead id="position-head"></thead>
+                <tbody id="position-rows"></tbody>
+              </table>
+            </div>
+            <a class="disabled-action" aria-disabled="true" tabindex="0">Thêm vị trí · Sắp có</a>
+          </section>
+
+          <section id="rule-editor" class="card rules-card" aria-labelledby="rule-heading" hidden>
+            <div class="section-heading">
+              <h2 id="rule-heading">Yêu cầu vị trí</h2>
+              <label for="copy-position">Sao chép từ vị trí khác
+                <select id="copy-position"><option value="">Chọn vị trí</option></select>
+              </label>
+            </div>
+            <fieldset class="document-rules">
+              <legend>Mức yêu cầu giấy tờ</legend>
+              <div id="document-rules"></div>
+            </fieldset>
+            <div class="rule-fields">
+              <label for="min-experience">Kinh nghiệm tối thiểu (năm)
+                <input id="min-experience" type="number" min="0" max="60" inputmode="numeric">
+              </label>
+              <label for="min-education">Trình độ tối thiểu
+                <select id="min-education">
+                  <option value="">Không yêu cầu</option>
+                  <option value="high_school">Trung học phổ thông</option>
+                  <option value="vocational">Trung cấp</option>
+                  <option value="college">Cao đẳng</option>
+                  <option value="bachelor">Đại học</option>
+                  <option value="master">Thạc sĩ</option>
+                  <option value="doctorate">Tiến sĩ</option>
+                </select>
+              </label>
+            </div>
+            <fieldset class="alias-editor">
+              <legend>Gộp tên vị trí</legend>
+              <label for="alias-name">Tên biến thể
+                <select id="alias-name"><option value="">Chọn tên biến thể</option></select>
+              </label>
+              <p id="alias-preview" class="notice" aria-live="polite">Chưa chọn tên biến thể.</p>
+            </fieldset>
+            <p id="rules-status" class="notice" role="status" aria-live="polite"></p>
+            <div id="rules-actions" class="actions"></div>
           </section>
         </div>
       </div>

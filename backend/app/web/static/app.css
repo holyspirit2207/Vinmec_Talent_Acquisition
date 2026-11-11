@@ -379,6 +379,84 @@ button:disabled {
   background: #e6ecf3;
 }
 
+.rules-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.8fr) minmax(420px, 1.2fr);
+  gap: 14px;
+}
+
+.rules-card {
+  padding: 18px;
+}
+
+.rules-card h2 {
+  margin-bottom: 12px;
+  font-size: 18px;
+}
+
+.disabled-action {
+  display: inline-block;
+  margin-top: 10px;
+  color: var(--muted);
+}
+
+#position-rows tr {
+  cursor: pointer;
+}
+
+#position-rows tr.selected {
+  background: var(--soft);
+}
+
+.document-rules,
+.alias-editor {
+  padding: 14px;
+  margin: 16px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.document-rules legend,
+.alias-editor legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.document-rule {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) minmax(150px, 0.8fr);
+  gap: 12px;
+  align-items: center;
+  padding: 7px 0;
+}
+
+.rule-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rule-fields label,
+.alias-editor label,
+.section-heading label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.notice {
+  min-height: 24px;
+  margin: 10px 0;
+  color: var(--muted);
+}
+
+.notice.error {
+  color: #9f1239;
+  font-weight: 700;
+}
+
 .tools {
   display: grid;
   grid-template-columns: minmax(210px, 1.6fr) repeat(3, minmax(135px, 1fr));
@@ -408,6 +486,15 @@ select {
   background: #fff;
   border: 1px solid #a8b5c4;
   border-radius: 9px;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex="0"]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
 }
 
 input[type="file"] {
@@ -663,6 +750,11 @@ tbody tr[tabindex] {
   }
 
   .tools {
+    grid-template-columns: 1fr;
+  }
+
+  .rules-grid,
+  .rule-fields {
     grid-template-columns: 1fr;
   }
 
