@@ -151,26 +151,36 @@
         <header class="head detail-head">
           <div>
             <p class="crumb"><a id="detail-crumb" href="#">Ứng viên</a> / <span id="detail-crumb-name"></span></p>
-            <h1>Hồ sơ &amp; tài liệu</h1>
+            <h1><span id="detail-name"></span> <span id="detail-status"></span></h1>
             <p id="detail-meta" class="meta"></p>
           </div>
-          <a class="button-link" href="#">← Quay lại danh sách</a>
+          <div class="detail-actions" aria-label="Điều hướng ứng viên">
+            <a class="button-link" href="#">← Quay lại danh sách</a>
+            <span id="candidate-step-actions"></span>
+          </div>
         </header>
-        <div class="detail-stack">
-          <section class="card detail-card" aria-label="Thông tin ứng viên">
-            <div class="who">
-              <span id="detail-avatar" class="avatar detail-avatar" aria-hidden="true"></span>
-              <span><strong id="detail-name"></strong><small id="detail-role"></small></span>
-            </div>
-            <div id="info-tabs" class="tabs" role="tablist" aria-label="Thông tin"></div>
-            <dl id="detail-fields"></dl>
-            <div class="evaluation-panel">
-              <h2>Đánh giá của nhân sự</h2>
+        <div class="detail-layout">
+          <div class="detail-summary">
+            <section class="card detail-card" aria-labelledby="checklist-heading">
+              <h2 id="checklist-heading"></h2>
+              <ul id="detail-checklist" class="detail-checklist"></ul>
+            </section>
+            <section class="card detail-card" aria-labelledby="facts-heading">
+              <h2 id="facts-heading">Thông tin so với yêu cầu vị trí</h2>
+              <dl id="detail-facts" class="detail-facts"></dl>
+              <p class="src">Thông tin chỉ hỗ trợ đọc nhanh. Người xem hồ sơ quyết định.</p>
+            </section>
+            <section class="card detail-card evaluation-panel" aria-labelledby="evaluation-heading">
+              <h2 id="evaluation-heading">Đánh giá của nhân sự <span class="chip neutral">Chỉ đọc</span></h2>
               <div id="detail-evaluation"></div>
               <p class="src">Nguồn: Smartsheet · chỉ đọc</p>
-            </div>
-          </section>
-          <section class="card detail-card" aria-label="Tài liệu">
+            </section>
+            <section class="card detail-card ai-placeholder" aria-labelledby="ai-heading">
+              <h2 id="ai-heading">AI hỗ trợ <span class="chip neutral">Chưa bật</span></h2>
+              <span id="ai-placeholder-control"></span>
+            </section>
+          </div>
+          <section class="card detail-card document-card" aria-label="Tài liệu">
             <h2>Tài liệu</h2>
             <div id="document-tabs" class="tabs" role="tablist" aria-label="Loại tài liệu"></div>
             <div id="document-empty" class="empty">Không có tài liệu trong mục này.</div>

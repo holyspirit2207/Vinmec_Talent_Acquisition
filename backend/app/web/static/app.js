@@ -49,6 +49,7 @@ let jobId = null;
 let timer = null;
 let restoreFocus = null;
 let detailFiles = [];
+let currentCandidateItems = [];
 let activeFile = null;
 let pdfPage = 1;
 let pdfZoom = 100;
@@ -292,6 +293,7 @@ function selectRow(row) {
 }
 
 function renderList(data) {
+  currentCandidateItems = data.items;
   const body = byId("candidate-rows");
   body.replaceChildren();
   for (const [index, item] of data.items.entries()) {
@@ -374,17 +376,14 @@ const documentBuckets = [
   ["unmatched", "Khác"]
 ];
 
+const checklistLabels = new Map(ruleDocuments);
+const educationLabels = {
+  high_school: "Trung học phổ thông", vocational: "Trung cấp", college: "Cao đẳng",
+  bachelor: "Cử nhân", master: "Thạc sĩ", doctorate: "Tiến sĩ"
+};
+
 function detailValue(value) {
   return value === null || value === undefined || value === "" ? "Chưa cập nhật" : String(value);
-}
-
-function addDetailField(label, value, content) {
-  const row = make("div");
-  row.append(make("dt", label));
-  const description = make("dd");
-  description.append(content || document.createTextNode(detailValue(value)));
-  row.append(description);
-  byId("detail-fields").append(row);
 }
 
 function updatePdf(zoom = pdfZoom) {
@@ -429,6 +428,15 @@ function selectDocumentTab(tab, bucket) {
   showDocument(detailFiles.find((file) => file.bucket === bucket));
 }
 
+function selectDocument(fileId) {
+  const file = detailFiles.find((item) => item.file_id === fileId);
+  if (!file) return;
+  const index = documentBuckets.findIndex(([bucket]) => bucket === file.bucket);
+  const tab = byId("document-tabs").children[index];
+  if (tab) selectDocumentTab(tab, file.bucket);
+  showDocument(file);
+}
+
 function renderDocumentTabs(files) {
   detailFiles = files;
   const tabs = byId("document-tabs");
@@ -454,27 +462,92 @@ function renderDocumentTabs(files) {
   selectDocumentTab(tabs.firstElementChild, "cv");
 }
 
+function addFact(label, value, requirement, state, stateType = "neutral") {
+  const row = make("div");
+  const description = make("dd");
+  description.append(make("span", value), chip(state, stateType), make("small", requirement));
+  row.append(make("dt", label), description);
+  byId("detail-facts").append(row);
+}
+
+function renderChecklist(items, position) {
+  byId("checklist-heading").textContent = `Hồ sơ cần có cho vị trí “${detailValue(position)}”`;
+  const list = byId("detail-checklist");
+  list.replaceChildren();
+  for (const item of items) {
+    const row = make("li");
+    const files = item.files.map((file) => file.display_name).join(" · ");
+    const label = checklistLabels.get(item.type) || "Tài liệu chưa xác định";
+    const state = item.status === "present" ? "Có" : item.status === "missing" ? "Thiếu" : "Tùy chọn";
+    const type = item.status === "present" ? "ok" : item.status === "missing" ? "warn" : "neutral";
+    const text = make("span", undefined, "checklist-text");
+    text.append(make("strong", label), make("small", files || (item.status === "missing"
+      ? "Chưa nộp" : "Không bắt buộc cho vị trí này")));
+    row.append(make("span", item.status === "present" ? "✓" : item.status === "missing" ? "✕" : "–",
+      `checklist-icon ${type}`), text, chip(state, type));
+    if (item.files.length) {
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+      row.setAttribute("aria-label", `Mở ${label}: ${files}`);
+      const activate = () => selectDocument(item.files[0].file_id);
+      row.addEventListener("click", activate);
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
+      });
+    }
+    list.append(row);
+  }
+}
+
+function renderFacts(item) {
+  byId("detail-facts").replaceChildren();
+  const experience = item.experience || { total_months: null, stated_years: null, status: [] };
+  const statuses = new Set(experience.status || []);
+  const unknown = experience.total_months === null || statuses.has("unparsed_segments")
+    || statuses.has("input_truncated") || statuses.has("end_before_start");
+  const computed = unknown ? "Cần xem thủ công"
+    : `${Math.floor(experience.total_months / 12)} năm ${experience.total_months % 12} tháng`;
+  const stated = experience.stated_years === null ? "Cần xem thủ công" : `${experience.stated_years} năm`;
+  const differs = statuses.has("differs_over") || statuses.has("differs_under");
+  const experienceState = unknown ? "Cần xem thủ công" : differs ? "Khác số năm đã khai"
+    : statuses.has("below_minimum") ? "Chưa đạt yêu cầu" : "Đạt";
+  const experienceType = unknown ? "neutral" : (differs || statuses.has("below_minimum")) ? "warn" : "ok";
+  const minimum = item.requirements.min_experience_years;
+  addFact("Kinh nghiệm", `Tổng thời gian trong phần tóm tắt: ${computed}; số năm đã khai: ${stated}`,
+    minimum === null ? "Yêu cầu: Cần xem thủ công" : `Yêu cầu: từ ${minimum} năm`,
+    experienceState, experienceType);
+
+  const education = educationLabels[item.requirements.min_education];
+  addFact("Trình độ", detailValue(item.highest_degree),
+    education ? `Yêu cầu: ${education} trở lên` : "Yêu cầu: Cần xem thủ công",
+    education && item.highest_degree ? "Đối chiếu thủ công" : "Cần xem thủ công", "neutral");
+  addFact("Vị trí", detailValue(item.position), `Khoa / phòng: ${detailValue(item.department)}`,
+    item.position && item.department ? "Đã cập nhật" : "Cần xem thủ công", "neutral");
+}
+
+function updateCandidateNavigation(code) {
+  const index = currentCandidateItems.findIndex((item) => item.code === code);
+  const previous = byId("previous-candidate");
+  const next = byId("next-candidate");
+  previous.disabled = index <= 0;
+  next.disabled = index < 0 || index >= currentCandidateItems.length - 1;
+  previous.onclick = () => {
+    location.hash = `candidate/${encodeURIComponent(currentCandidateItems[index - 1].code)}`;
+  };
+  next.onclick = () => {
+    location.hash = `candidate/${encodeURIComponent(currentCandidateItems[index + 1].code)}`;
+  };
+}
+
 function renderDetail(item) {
   byId("detail-crumb-name").textContent = item.name;
   byId("detail-name").textContent = item.name;
-  byId("detail-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
-  byId("detail-role").textContent = `${item.code} · ${detailValue(item.position)}`;
-  byId("detail-meta").textContent = `Vị trí: ${detailValue(item.position)}`
-    + ` · Mã ứng viên: ${item.code} · Nộp ngày ${detailValue(item.submitted_date)}`;
-  byId("detail-fields").replaceChildren();
-  addDetailField("Kinh nghiệm", item.years_experience === null ? null : `${item.years_experience} năm`);
-  addDetailField("Trình độ", item.highest_degree);
-  addDetailField("Chuyên khoa", item.specialty);
-  const certificate = item.practising_certificate === null ? "Chưa cập nhật" :
-    (item.practising_certificate ? "Có" : "Không");
-  addDetailField("Chứng chỉ hành nghề", item.licence_issue_date
-    ? `${certificate} · cấp ${item.licence_issue_date}` : certificate);
-  addDetailField("CME / CNE", item.cme_cne);
-  addDetailField("Thời gian có thể bắt đầu", item.availability);
-  addDetailField("Đã ứng tuyển trước đây", item.previously_applied);
-  addDetailField("Kênh biết tin", item.channel);
-  addDetailField("Hồ sơ", null, chip(item.doc_status === "du_ho_so" ? "Đủ hồ sơ" : "Cần bổ sung",
-    item.doc_status === "du_ho_so" ? "ok" : "warn"));
+  byId("detail-status").replaceChildren(chip(item.doc_status === "du_ho_so" ? "Hồ sơ · Đủ hồ sơ"
+    : "Hồ sơ · Cần bổ sung", item.doc_status === "du_ho_so" ? "ok" : "warn"));
+  byId("detail-meta").textContent = `${item.code} · ${detailValue(item.position)}`
+    + ` · ${detailValue(item.department)} · Nộp ngày ${detailValue(item.submitted_date)}`;
+  renderChecklist(item.checklist || [], item.position);
+  renderFacts(item);
   const evaluation = byId("detail-evaluation");
   evaluation.replaceChildren();
   for (const [label, value] of [["Đánh giá CV", item.cv_evaluation], ["Kết quả phỏng vấn", item.interview_result]]) {
@@ -484,6 +557,7 @@ function renderDetail(item) {
     evaluation.append(line);
   }
   renderDocumentTabs(item.files);
+  updateCandidateNavigation(item.code);
 }
 
 async function routeDetail() {
@@ -740,6 +814,15 @@ byId("header-actions").append(
 byId("sync").disabled = true;
 byId("sync").title = "Sắp có";
 document.querySelector(".no-auth").tabIndex = 0;
+const previousCandidate = button("‹ Ứng viên trước", "previous-candidate", () => {});
+previousCandidate.setAttribute("aria-label", "Ứng viên trước");
+const nextCandidate = button("Ứng viên sau ›", "next-candidate", () => {});
+nextCandidate.setAttribute("aria-label", "Ứng viên sau");
+byId("candidate-step-actions").append(previousCandidate, nextCandidate);
+const aiTab = button("AI hỗ trợ · Chưa bật", "ai-tab", () => {});
+aiTab.setAttribute("aria-disabled", "true");
+aiTab.disabled = true;
+byId("ai-placeholder-control").append(aiTab);
 
 byId("source-actions").append(
   button("Tải lại dữ liệu", "reload-data", openDialog),
@@ -748,15 +831,6 @@ byId("source-actions").append(
 byId("delete-upload").hidden = !uploadSessionId;
 byId("upload-actions").append(button("Tải lên", "start-upload", startUpload));
 byId("dialog-actions").append(button("Huỷ", "cancel-import", closeDialog));
-
-const infoTab = button("Thông tin", "info-tab", () => {}, "tab");
-infoTab.setAttribute("role", "tab");
-infoTab.setAttribute("aria-selected", "true");
-const aiTab = button("AI hỗ trợ · Chưa bật", "ai-tab", () => {}, "tab");
-aiTab.setAttribute("role", "tab");
-aiTab.setAttribute("aria-disabled", "true");
-aiTab.disabled = true;
-byId("info-tabs").append(infoTab, aiTab);
 
 const toolbar = byId("pdf-toolbar");
 for (const [label, text] of [["Trang trước", "‹"], ["Trang sau", "›"],

@@ -253,30 +253,79 @@ h1 {
   color: var(--muted);
 }
 
-.detail-stack {
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 0.9fr) minmax(480px, 1.1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.detail-summary {
   display: grid; gap: 14px;
+}
+
+.detail-actions {
+  display: flex; flex-wrap: wrap; gap: 8px;
 }
 
 .detail-card {
   padding: 20px; margin: 0;
 }
 
-.who {
-  display: flex; gap: 12px;
-  align-items: center;
+.detail-head h1 {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
 }
 
-.who strong,
-.who small {
+.detail-checklist {
+  padding: 0; margin: 12px 0 0; list-style: none;
+}
+
+.detail-checklist li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 9px; align-items: center; padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.detail-checklist li[role="button"] { cursor: pointer; }
+
+.checklist-text strong,
+.checklist-text small {
   display: block;
 }
 
-.who small {
-  color: var(--muted); font-size: 13px;
+.checklist-text small {
+  margin-top: 2px; color: var(--muted);
 }
 
-.detail-avatar {
-  width: 48px; height: 48px;
+.checklist-icon {
+  display: grid; width: 26px; height: 26px; border-radius: 50%; place-items: center;
+}
+
+.checklist-icon.ok { color: var(--ok); background: var(--ok-bg); }
+.checklist-icon.warn { color: var(--warn); background: var(--warn-bg); }
+.checklist-icon.neutral { color: var(--neutral); background: var(--neutral-bg); }
+
+.detail-facts { margin: 0; }
+
+.detail-facts > div {
+  display: grid; grid-template-columns: 105px minmax(0, 1fr); gap: 10px;
+  padding: 12px 0; border-top: 1px solid var(--line);
+}
+
+.detail-facts dt { color: var(--muted); font-weight: 700; }
+.detail-facts dd { margin: 0; }
+.detail-facts dd > span { margin-right: 7px; }
+.detail-facts small { display: block; margin-top: 4px; color: var(--muted); }
+
+.ai-placeholder { border-style: dashed; }
+.ai-placeholder button { margin-top: 8px; }
+.document-card { position: sticky; top: 14px; }
+
+button:focus-visible,
+.button-link:focus-visible,
+.detail-checklist li[role="button"]:focus-visible {
+  outline: 3px solid var(--focus); outline-offset: 3px;
 }
 
 .tabs,
@@ -297,34 +346,9 @@ h1 {
   margin-left: 4px; font-size: 12px;
 }
 
-#detail-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 0;
-  border-top: 1px solid var(--line);
-}
-
-#detail-fields div {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-#detail-fields div:nth-child(odd) {
-  padding-right: 18px;
-}
-
-#detail-fields dt {
-  color: var(--muted); font-size: 13px;
-  font-weight: 700;
-}
-
-#detail-fields dd {
-  margin: 3px 0 0;
-}
-
 .evaluation-panel {
   padding: 16px;
-  margin-top: 18px;
+  margin-top: 0;
   background: #f7f9fc;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -709,6 +733,13 @@ tbody tr[tabindex] {
 }
 
 @media (max-width: 860px) {
+  .detail-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .document-card {
+    position: static;
+  }
   .shell {
     grid-template-columns: 1fr;
   }
@@ -816,13 +847,6 @@ tbody tr[tabindex] {
     padding: 17px;
   }
 
-  #detail-fields {
-    grid-template-columns: 1fr;
-  }
-
-  #detail-fields div:nth-child(odd) {
-    padding-right: 0;
-  }
 }
 
 @media (max-width: 430px) {
