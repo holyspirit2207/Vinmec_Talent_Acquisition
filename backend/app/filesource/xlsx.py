@@ -11,8 +11,8 @@ _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PACKAGE_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _NS = {"x": _MAIN, "r": _PACKAGE_REL}
-_MAX_PART = 16 * 1024 * 1024
-_MAX_TOTAL = 64 * 1024 * 1024
+_MAX_PART = 64 * 1024 * 1024
+_MAX_TOTAL = 256 * 1024 * 1024
 _MAX_RATIO = 100
 
 
