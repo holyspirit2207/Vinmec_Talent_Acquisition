@@ -13,6 +13,43 @@ class FrozenModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+AIState = Literal[
+    "ok", "off", "budget_exhausted", "blocked_injection", "schema_failure", "not_wired"
+]
+
+
+class AIPreviewRequest(FrozenModel):
+    text: str = Field(max_length=1_000_000)
+
+
+class AIPreviewResponse(FrozenModel):
+    counts: dict[str, int]
+    sample: tuple[str, ...]
+
+
+class AIAnalyzeRequest(FrozenModel):
+    candidate_id: str = Field(min_length=1, max_length=256)
+    upload_id: str = Field(min_length=1, max_length=256)
+    artifact_path: str = Field(min_length=1, max_length=4096)
+    text: str = Field(max_length=1_000_000)
+    confirmed: bool
+
+
+class AIAnalyzeResponse(FrozenModel):
+    status: AIState
+    result: dict[str, Any] | None = None
+
+
+class AITestConnectionRequest(FrozenModel):
+    pass
+
+
+class AITestConnectionResponse(FrozenModel):
+    status: AIState
+    model_category: Literal["none", "injected_fake"]
+    latency_bucket: Literal["none", "fast"]
+
+
 DocumentType = Literal["cv", "degree", "practising_certificate", "health_certificate",
     "recommendation_letter"]
 
