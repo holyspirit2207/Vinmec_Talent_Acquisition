@@ -127,7 +127,8 @@ def test_detail_ui_has_no_evaluation_writes_or_ai_implementation():
     html = (static / "index.html").read_text()
     assert "Lưu đánh giá" not in html and "<form" not in html
     script = (static / "app.js").read_text()
-    assert "AI hỗ trợ · Chưa bật" in script and 'setAttribute("aria-disabled", "true")' in script
+    assert "AI hỗ trợ · Chưa bật" in html + script
+    assert 'setAttribute("aria-disabled", "true")' in script
 
 
 def run_pdf_controls(page_count, actions):
