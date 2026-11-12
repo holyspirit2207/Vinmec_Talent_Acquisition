@@ -36,6 +36,7 @@ def test_server_analyze_states_have_fixed_copy_without_user_state_control():
     for value in ("off", "budget_exhausted", "blocked_injection", "schema_failure"):
         assert re.search(rf"\b{value}: \"[^\"]+\"", JS)
     assert "ai-demo-state" not in HTML + JS
+    assert 'aiPreviewReady = false;\n    byId("ai-confirm").disabled = true;' in JS
 
 
 def test_summary_rendering_uses_text_content_only():

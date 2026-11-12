@@ -955,6 +955,8 @@ aiSend.addEventListener("click", async () => {
     byId("ai-summary").textContent = "";
     byId("ai-state-message").textContent = "Không thể nhận tư vấn. Không có yêu cầu tự động gửi lại.";
   } finally {
+    aiPreviewReady = false;
+    byId("ai-confirm").disabled = true;
     updateAiControls();
   }
 });
