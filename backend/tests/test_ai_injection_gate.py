@@ -102,7 +102,10 @@ def test_gate_rejects_missing_forged_mismatched_and_tampered_markers(tmp_path):
     assert verify_synthetic_file(artifact, data).allowed
     artifact.write_bytes(original[:-1])
     assert not verify_synthetic_file(artifact, data).allowed
-    artifact.write_bytes(original[:-2] + b"0\n")
+    replacement = b"1" if original[-2:-1] == b"0" else b"0"
+    tampered = original[:-2] + replacement + b"\n"
+    assert tampered != original
+    artifact.write_bytes(tampered)
     assert not verify_synthetic_file(artifact, data).allowed
     artifact.write_bytes(b"tampered" + original)
     assert not verify_synthetic_file(artifact, data).allowed
