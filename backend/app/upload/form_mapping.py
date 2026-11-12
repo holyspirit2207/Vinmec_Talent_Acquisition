@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import date, datetime, timedelta
 import re
 import unicodedata
 
@@ -43,6 +44,8 @@ CERTIFICATE = "Anh/Chị đã có Chứng chỉ hành nghề chưa?"
 CONSENT = "BẢO VỆ DỮ LIỆU CÁ NHÂN"
 CV_EVALUATION = "Đánh giá CV"
 INTERVIEW_RESULT = "Kết quả phỏng vấn"
+SUBMITTED_DATE = "Ngày nộp CV"
+EXPERIENCE_SUMMARY = "Tóm tắt về kinh nghiệm của Anh/Chị:"
 
 # These source columns are intentionally never represented by CandidateRecord.
 SENSITIVE_HEADERS = frozenset({
@@ -87,6 +90,8 @@ class CandidateRecord:
     consent: bool | None
     cv_evaluation: str
     interview_result: str
+    submitted_date: str
+    experience_summary: str
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -125,6 +130,21 @@ def _approved_evaluation(value: str) -> str:
     return unicodedata.normalize("NFC", clean.strip())[:60]
 
 
+def _date(value: str) -> str:
+    stripped = value.strip()
+    try:
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", stripped):
+            number = float(stripped)
+            if number < 1 or not number.is_integer():
+                return ""
+            return (date(1899, 12, 30) + timedelta(days=int(number))).isoformat()
+        if re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", stripped):
+            return datetime.strptime(stripped, "%d/%m/%Y").date().isoformat()
+        return date.fromisoformat(stripped).isoformat()
+    except (OverflowError, ValueError):
+        return ""
+
+
 def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRecord]:
     """Drop unapproved columns and return import-order candidate records."""
     columns = recognized_headers(headers)
@@ -135,6 +155,10 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
     def value(row: list[str], header: str) -> str:
         index = columns.get(header)
         return row[index].strip() if index is not None and index < len(row) else ""
+
+    def unchanged(row: list[str], header: str) -> str:
+        index = columns.get(header)
+        return row[index] if index is not None and index < len(row) else ""
 
     records = []
     for number, row in enumerate(rows, 1):
@@ -151,6 +175,8 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
             consent=_boolean(value(row, CONSENT)),
             cv_evaluation=_approved_evaluation(value(row, CV_EVALUATION)),
             interview_result=_approved_evaluation(value(row, INTERVIEW_RESULT)),
+            submitted_date=_date(value(row, SUBMITTED_DATE)),
+            experience_summary=unchanged(row, EXPERIENCE_SUMMARY),
         ))
     return records
 

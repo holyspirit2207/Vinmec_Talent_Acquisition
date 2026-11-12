@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from app.demo_data.generator import generate, generate_vinmec_form
+from app.demo_data.generator import generate, generate_vinmec_form, main
 
 
 NS = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -125,3 +125,9 @@ def test_existing_generator_output_is_unchanged(tmp_path):
     generate(root, seed=9)
     assert {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in root.rglob("*") if path.is_file()} == BASE_GENERATOR_SHA256
+
+
+def test_form_demo_cli(tmp_path, capsys):
+    assert main(["--form-demo", "--out", str(tmp_path / "pack"), "--seed", "7"]) == 0
+    assert (tmp_path / "pack/GIA-he-thong-ung-tuyen-online-Vinmec.xlsx").exists()
+    assert "SYNTHETIC" in capsys.readouterr().out

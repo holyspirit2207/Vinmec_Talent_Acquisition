@@ -153,6 +153,69 @@ def generate_vinmec_form(out: Path | str, row_count: int = 30, seed: int = 2207)
     return path
 
 
+def generate_form_demo(out: Path | str, seed: int = 2207) -> Path:
+    """Write a recognised form workbook, typed attachments and valid demo rules."""
+    root = Path(out).resolve()
+    if root == REPOSITORY_ROOT or root.is_relative_to(REPOSITORY_ROOT):
+        raise ValueError("Từ chối: thư mục đầu ra phải nằm ngoài repository")
+    root.mkdir(parents=True, exist_ok=True)
+    workbook = generate_vinmec_form(root, row_count=5, seed=seed)
+    rows = [VINMEC_FORM_HEADERS]
+    cases = (
+        ("GIA-ĐỦ", "Điều dưỡng minh họa", "Điều dưỡng", "Jan 2020 - Dec 2024", "5"),
+        ("GIA-THIẾU", "Điều dưỡng minh họa", "Điều dưỡng", "Jan 2022 - Dec 2023", "2"),
+        ("GIA-KHÁC", "Bác sĩ minh họa", "Bác sĩ", "Jan 2020 - Dec 2024", "2"),
+        ("GIA-KHÔNG-ĐỌC", "Bác sĩ minh họa", "Bác sĩ", "GIA-khoảng thời gian không đọc được", "3"),
+        ("GIA-BÍ-DANH", "Y tá minh họa", "Y tá", "Jan 2024 - Dec 2024", "1"),
+    )
+    for number, (tag, name, position, summary, years) in enumerate(cases, 1):
+        values = {
+            "Primary Column": tag, "Ngày nộp CV": "31/12/2026",
+            "Vị trí ứng tuyển thuộc Khối:": "Chuyên môn",
+            "(Khối Chuyên môn) Vị trí ứng tuyển:": position,
+            "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển": "Khoa minh họa giả",
+            "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:": position,
+            "Họ tên Anh/Chị:": name, "Tóm tắt về kinh nghiệm của Anh/Chị:": summary,
+            "Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:": years,
+            "Bằng cấp cao nhất:": "Đại học", "EMAIL của Anh/Chị thường sử dụng:":
+                f"gia-{number}@example.invalid", "Số điện thoại Anh/Chị:": f"0000-000-{number:03d}",
+            "BẢO VỆ DỮ LIỆU CÁ NHÂN": "Có",
+        }
+        rows.append([values.get(header, "") for header in VINMEC_FORM_HEADERS])
+    _xlsx(workbook, rows, sheet_name="Hệ thống ứng tuyển online Vinme", empty_sheets=("Comments",))
+
+    documents = (
+        ("GIA-CV.pdf", "pdf"), ("GIA-bằng cấp.docx", "docx"),
+        ("GIA-CCHN.pdf", "pdf"), ("GIA-sức khỏe.docx", "docx"),
+        ("GIA-thư giới thiệu.pdf", "pdf"),
+    )
+    for number in range(1, 6):
+        folder = root / f"UV-{number:05d}"
+        folder.mkdir(exist_ok=True)
+        selected = documents if number in {1, 3, 4, 5} else documents[:1]
+        for filename, kind in selected:
+            path = folder / filename
+            lines = [MARKER, f"GIA hồ sơ minh họa UV-{number:05d}"]
+            _pdf(path, lines) if kind == "pdf" else _docx(path, lines)
+    unmatched = root / "GIA-KHONG-KHOP"
+    unmatched.mkdir(exist_ok=True)
+    _pdf(unmatched / "GIA-CV-khong-co-ung-vien.pdf", ["GIA không khớp ứng viên"])
+    rules = {
+        "blocks": {},
+        "positions": {
+            "Điều dưỡng": {"required": ["cv", "degree"], "optional": ["health_certificate"],
+                "min_experience_years": 2, "min_education": "college"},
+            "Bác sĩ": {"required": ["cv", "degree", "practising_certificate"],
+                "optional": ["recommendation_letter"], "min_experience_years": 3,
+                "min_education": "bachelor"},
+        },
+        "aliases": {"Y tá": "Điều dưỡng"},
+    }
+    (root / "completeness_rules.json").write_text(
+        json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return workbook
+
+
 def _docx(path: Path, lines: list[str], *, table: bool = False) -> None:
     paragraphs = "".join(f'<w:p><w:r><w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>' for line in lines)
     if table:
@@ -324,9 +387,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Tạo dữ liệu ứng viên giả / synthetic")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--seed", type=int, default=2207)
+    parser.add_argument("--form-demo", action="store_true")
     args = parser.parse_args(argv)
     try:
-        generate(args.out, args.seed)
+        (generate_form_demo if args.form_demo else generate)(args.out, args.seed)
     except (OSError, ValueError) as exc:
         print(f"Lỗi tạo dữ liệu giả: {exc}", file=sys.stderr)
         return 2
