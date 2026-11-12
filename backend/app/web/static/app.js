@@ -11,9 +11,12 @@ function make(tag, text, className) {
 
 const uploadMessages = {
   real_data_disabled: "Tính năng tải dữ liệu thật chưa được bật.",
+  unsafe_data_dir: "Không thể sử dụng thư mục dữ liệu đã cấu hình.",
   unsupported_file_type: "Chỉ chấp nhận bảng tính XLSX và hồ sơ PDF hoặc DOCX.",
   invalid_file_content: "Nội dung tệp không đúng với loại tệp đã chọn.",
   unsafe_archive: "Tệp nén vượt giới hạn an toàn.",
+  xlsx_too_large: "Bảng tính vượt giới hạn an toàn.",
+  "Failed to fetch": "Không kết nối được ứng dụng. Hãy kiểm tra cửa sổ đang chạy ứng dụng.",
   upload_too_large: "Tệp tải lên vượt giới hạn cho phép.",
   sheet_exists: "Phiên này đã có bảng tính.",
   attachment_limit: "Phiên đã đạt giới hạn tệp đính kèm.",

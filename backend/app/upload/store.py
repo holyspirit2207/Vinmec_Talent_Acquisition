@@ -343,7 +343,11 @@ class UploadStore:
                     headers, rows = read_xlsx(BytesIO(payload))
                     if looks_like_form(headers):
                         records = serialize_records(map_form_rows(headers, rows))
-                except XlsxError:
+                except XlsxError as exc:
+                    if "size limit" in str(exc):
+                        raise UploadError(415, "xlsx_too_large", "Bảng tính vượt giới hạn an toàn")
+                    if "compression ratio" in str(exc):
+                        raise UploadError(415, "unsafe_archive", "Tệp nén vượt giới hạn an toàn")
                     # Existing non-form behaviour reports malformed workbooks on listing.
                     pass
                 if records is None:

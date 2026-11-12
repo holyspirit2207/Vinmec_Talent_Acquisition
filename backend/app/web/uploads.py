@@ -18,7 +18,7 @@ POST_BODY_MAX_BYTES = 64
 
 
 def _error(exc: UploadError) -> JSONResponse:
-    if exc.code == "missing_required_header":
+    if exc.code in {"missing_required_header", "xlsx_too_large", "unsafe_archive"}:
         return JSONResponse({"error": {"code": exc.code}}, status_code=exc.status)
     return JSONResponse({"error": {"code": exc.code, "message": exc.message}}, status_code=exc.status)
 
