@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from app.demo_data.generator import generate, generate_vinmec_form, main
+from app.demo_data.generator import generate, generate_form_demo, generate_vinmec_form, main
 
 
 NS = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -131,3 +131,10 @@ def test_form_demo_cli(tmp_path, capsys):
     assert main(["--form-demo", "--out", str(tmp_path / "pack"), "--seed", "7"]) == 0
     assert (tmp_path / "pack/GIA-he-thong-ung-tuyen-online-Vinmec.xlsx").exists()
     assert "SYNTHETIC" in capsys.readouterr().out
+
+
+def test_form_demo_names_are_distinct_and_dates_are_not_future(tmp_path):
+    _, rows, _ = _workbook(generate_form_demo(tmp_path / "pack"))
+    data = [dict(zip(rows[0], row)) for row in rows[1:]]
+    assert len({row["Họ tên Anh/Chị:"] for row in data}) == len(data)
+    assert {row["Ngày nộp CV"] for row in data} == {"01/11/2026"}

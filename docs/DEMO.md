@@ -14,19 +14,31 @@ Gói có Excel form thật về cấu trúc, thư mục `UV-00001`…`UV-00005`,
 
 ## 2. Khởi động (1 phút)
 
-Linux/macOS: `bash scripts/start.sh`. Windows PowerShell: `scripts/start.ps1` (dùng `py -3` nếu máy không nhận lệnh Python). Mở `http://127.0.0.1:8765/ui`.
+Từ thư mục gốc repository, Linux/macOS chạy đúng lệnh sau. `DATA_DIR` nằm ngoài repository và chế độ upload được bật:
+
+```bash
+APP_HOST=127.0.0.1 APP_PORT=8765 DATA_DIR=/tmp/vinmec-demo-data UI_REAL_DATA_ENABLED=1 bash scripts/start.sh
+```
+
+Windows PowerShell dùng `scripts/start.ps1` và chạy:
+
+```powershell
+$env:APP_HOST="127.0.0.1"; $env:APP_PORT="8765"; $env:DATA_DIR="$env:TEMP\vinmec-demo-data"; $env:UI_REAL_DATA_ENABLED="1"; .\scripts\start.ps1
+```
+
+Script PowerShell tự dùng `py -3` khi có. Mở đúng URL `http://127.0.0.1:8765/ui`.
 
 ## 3. Kịch bản trình diễn (10 phút)
 
-1. **0:00–2:00 — Tải dữ liệu.** Trong upload box, tải `GIA-he-thong-ung-tuyen-online-Vinmec.xlsx`, rồi chọn toàn bộ PDF/DOCX trong các thư mục con. Chỉ ra một tệp ở `GIA-KHONG-KHOP` trong danh sách chưa khớp.
+1. **0:00–2:00 — Tải dữ liệu.** Trong upload box, tải `GIA-he-thong-ung-tuyen-online-Vinmec.xlsx`. Với tài liệu, dùng đúng điều khiển **Tải thư mục** và chọn cả thư mục `/tmp/vinmec-form-demo`, hoặc tải riêng từng thư mục `UV-0000N`, để trình duyệt giữ tên thư mục ứng viên. Không chọn rời toàn bộ PDF/DOCX vì sẽ mất đường dẫn dùng để ghép hồ sơ. Thư mục `GIA-KHONG-KHOP` là trường hợp cố ý không khớp.
 2. **2:00–4:00 — Danh sách.** Mở danh sách ứng viên, thử tìm kiếm và quick filters “Đủ hồ sơ/Cần bổ sung”; giải thích counts, `x/y giấy tờ` và cột “Cần làm”.
 3. **4:00–7:00 — Chi tiết.** Mở lần lượt ứng viên đủ/thiếu/khác kinh nghiệm. Chỉ ra checklist, facts/experience, attachment viewer và nút prev/next.
-4. **7:00–9:00 — Quy tắc.** Mở quy tắc vị trí, nhập nội dung từ `/tmp/vinmec-form-demo/completeness_rules.json`; đối chiếu hai vị trí và alias “Y tá” → “Điều dưỡng”.
-5. **9:00–10:00 — Xuất.** Tạo export, theo dõi trạng thái `partial`, `failed`, `retry` nếu xuất hiện, rồi bấm **Tải ZIP**.
+4. **7:00–9:00 — Quy tắc.** Mở quy tắc vị trí và nhập nội dung tương ứng từ `/tmp/vinmec-form-demo/completeness_rules.json`. Màn hình hiện liệt kê biến thể alias `Y tá` thành một hàng vị trí riêng; quan hệ `Y tá` → `Điều dưỡng` nằm trong tệp JSON và được áp dụng khi tính hồ sơ.
+5. **9:00–10:00 — Xuất.** Tạo export, theo dõi trạng thái `partial`, `failed`, `retry` nếu xuất hiện, rồi bấm **Tải ZIP**. Export hiện chạy nguồn demo tích hợp riêng, không xuất năm ứng viên vừa upload; vì vậy số đếm export có thể bằng 0.
 
 ## 4. Cái gì là thật, cái gì là giả
 
-Luồng upload, nhận dạng form, ghép attachment, quy tắc, checklist, tính kinh nghiệm, danh sách/chi tiết và export là chức năng thật đang chạy cục bộ. Dữ liệu ứng viên, tài liệu và kết quả đánh giá trong gói là synthetic. `UI_REAL_DATA_ENABLED`, `SOURCE_XLSX_PATH` và `ATTACHMENTS_DIR` thuộc luồng vận hành khác, không cần đặt cho demo này.
+Luồng upload, nhận dạng form, ghép attachment trong danh sách/chi tiết, quy tắc, checklist, tính kinh nghiệm và export là chức năng thật đang chạy cục bộ. Dữ liệu ứng viên, tài liệu và kết quả đánh giá trong gói là synthetic. Panel tóm tắt upload cũ có thể vẫn báo các tệp là chưa khớp dù danh sách và chi tiết đã ghép đúng theo thư mục `UV-0000N`; dùng danh sách/chi tiết để kiểm tra kết quả. Export dùng nguồn demo tích hợp riêng như mô tả ở trên. `UI_REAL_DATA_ENABLED=1` và `DATA_DIR` ngoài repository là bắt buộc cho walkthrough upload; `SOURCE_XLSX_PATH` và `ATTACHMENTS_DIR` chỉ dành cho nguồn tệp cấu hình khác.
 
 ## 5. Chưa được xây dựng
 
