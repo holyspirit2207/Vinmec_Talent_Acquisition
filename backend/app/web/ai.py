@@ -1,0 +1,125 @@
+"""Manual, loopback-guarded AI routes with fake-only client injection."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from app.ai.injection import detect_injection
+from app.ai.output_policy import validate_model_output
+from app.ai.redact import RedactionError, redact_text
+from app.contracts import (
+    AIAnalyzeRequest,
+    AIAnalyzeResponse,
+    AIPreviewRequest,
+    AIPreviewResponse,
+    AITestConnectionRequest,
+    AITestConnectionResponse,
+)
+
+
+router = APIRouter(prefix="/api/ui/ai", tags=["ai"])
+FakeClient = Callable[[str], str]
+_CONNECTION_PROBE = "Reply with the single word OK."
+
+
+def _error(code: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code}}, status_code=400)
+
+
+def _client(request: Request) -> FakeClient | None:
+    injected = request.app.state.ai_fake_client
+    return injected if callable(injected) else None
+
+
+def _state(request: Request) -> str | None:
+    if not request.app.state.settings.ai_enabled:
+        return "off"
+    if _client(request) is None:
+        return "not_wired"
+    return None
+
+
+def _analyze_response(status: str, result: dict[str, object] | None = None):
+    return AIAnalyzeResponse(status=status, result=result)
+
+
+@router.post("/preview", response_model=AIPreviewResponse)
+def preview(body: AIPreviewRequest):
+    try:
+        redacted = redact_text(body.text)
+    except RedactionError:
+        return AIPreviewResponse(counts={}, sample=())
+    counts = dict(redacted.preview.counts)
+    sample = tuple(f"[[{category.upper()}_0001]]" for category in counts)
+    return AIPreviewResponse(counts=counts, sample=sample)
+
+
+@router.post("/analyze", response_model=AIAnalyzeResponse)
+def analyze(body: AIAnalyzeRequest, request: Request):
+    if not body.confirmed:
+        return _error("confirmation_required")
+    state = _state(request)
+    if state:
+        return _analyze_response(state)
+    reservation = ""
+    try:
+        redacted = redact_text(body.text)
+        if detect_injection(redacted.text).blocked:
+            return _analyze_response("blocked_injection")
+        budget = request.app.state.ai_budget
+        reserved = budget.reserve(
+            body.candidate_id, body.upload_id, max(1, len(redacted.text) // 4 + 1)
+        )
+        if not reserved.ok:
+            return _analyze_response("budget_exhausted")
+        reservation = reserved.reservation
+        output = validate_model_output(_client(request)(redacted.text))
+        finished = budget.finish(reservation, body.upload_id, output.accepted, "fast")
+        reservation = ""
+        if not output.accepted or not finished.ok:
+            return _analyze_response("schema_failure")
+        return _analyze_response("ok", output.payload())
+    except Exception:
+        if reservation:
+            try:
+                request.app.state.ai_budget.finish(reservation, body.upload_id, False)
+            except Exception:
+                pass
+        return _analyze_response("schema_failure")
+
+
+@router.post("/test-connection", response_model=AITestConnectionResponse)
+def test_connection(_body: AITestConnectionRequest, request: Request):
+    state = _state(request)
+    if state:
+        return AITestConnectionResponse(
+            status=state, model_category="none", latency_bucket="none"
+        )
+    reservation = ""
+    try:
+        budget = request.app.state.ai_budget
+        reserved = budget.reserve("connection-test", "connection-test", 1)
+        if not reserved.ok:
+            return AITestConnectionResponse(
+                status="budget_exhausted", model_category="none", latency_bucket="none"
+            )
+        reservation = reserved.reservation
+        _client(request)(_CONNECTION_PROBE)
+        finished = budget.finish(reservation, "connection-test", True, "fast")
+        reservation = ""
+        status = "ok" if finished.ok else "schema_failure"
+        return AITestConnectionResponse(
+            status=status, model_category="injected_fake", latency_bucket="fast"
+        )
+    except Exception:
+        if reservation:
+            try:
+                request.app.state.ai_budget.finish(reservation, "connection-test", False)
+            except Exception:
+                pass
+        return AITestConnectionResponse(
+            status="schema_failure", model_category="none", latency_bucket="none"
+        )
