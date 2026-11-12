@@ -30,6 +30,7 @@ class AIPreviewResponse(FrozenModel):
 class AIAnalyzeRequest(FrozenModel):
     candidate_id: str = Field(min_length=1, max_length=256)
     upload_id: str = Field(min_length=1, max_length=256)
+    artifact_path: str = Field(min_length=1, max_length=4096)
     text: str = Field(max_length=1_000_000)
     confirmed: bool
 

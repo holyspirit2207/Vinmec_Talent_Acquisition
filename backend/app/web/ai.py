@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.ai.injection import detect_injection
-from app.ai.output_policy import validate_model_output
+from app.ai.normalize import normalize_text
+from app.ai.pipeline import run_pipeline
 from app.ai.redact import RedactionError, redact_text
 from app.contracts import (
     AIAnalyzeRequest,
@@ -46,6 +48,20 @@ def _analyze_response(status: str, result: dict[str, object] | None = None):
     return AIAnalyzeResponse(status=status, result=result)
 
 
+class _BudgetProbe:
+    def __init__(self, budget):
+        self.budget = budget
+        self.exhausted = False
+
+    def reserve(self, *args):
+        result = self.budget.reserve(*args)
+        self.exhausted = not result.ok
+        return result
+
+    def finish(self, *args):
+        return self.budget.finish(*args)
+
+
 @router.post("/preview", response_model=AIPreviewResponse)
 def preview(body: AIPreviewRequest):
     try:
@@ -64,30 +80,24 @@ def analyze(body: AIAnalyzeRequest, request: Request):
     state = _state(request)
     if state:
         return _analyze_response(state)
-    reservation = ""
     try:
-        redacted = redact_text(body.text)
-        if detect_injection(redacted.text).blocked:
-            return _analyze_response("blocked_injection")
-        budget = request.app.state.ai_budget
-        reserved = budget.reserve(
-            body.candidate_id, body.upload_id, max(1, len(redacted.text) // 4 + 1)
+        budget = _BudgetProbe(request.app.state.ai_budget)
+        result = run_pipeline(
+            Path(body.artifact_path),
+            request.app.state.settings.data_dir,
+            body.candidate_id,
+            body.upload_id,
+            budget,
+            _client(request),
         )
-        if not reserved.ok:
+        if budget.exhausted:
             return _analyze_response("budget_exhausted")
-        reservation = reserved.reservation
-        output = validate_model_output(_client(request)(redacted.text))
-        finished = budget.finish(reservation, body.upload_id, output.accepted, "fast")
-        reservation = ""
-        if not output.accepted or not finished.ok:
+        if not result.accepted:
+            if detect_injection(normalize_text(body.text).text).blocked:
+                return _analyze_response("blocked_injection")
             return _analyze_response("schema_failure")
-        return _analyze_response("ok", output.payload())
+        return _analyze_response("ok", result.payload())
     except Exception:
-        if reservation:
-            try:
-                request.app.state.ai_budget.finish(reservation, body.upload_id, False)
-            except Exception:
-                pass
         return _analyze_response("schema_failure")
 
 
