@@ -10,7 +10,8 @@ from datetime import date
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.contracts import CandidateDetail, CandidateDetailFile, CandidateListItem, CandidateListResponse, FrozenModel
+from app.contracts import (CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
+    CandidateDetailFile, CandidateListItem, CandidateListResponse, CandidateRequirements, FrozenModel)
 from app.export.sanitize import sanitize_name
 from app.upload.completeness import CompletenessConfigError, completeness, fold, load_rules, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience
@@ -18,6 +19,8 @@ from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, UploadStore, val
 
 
 router = APIRouter(prefix="/api/candidates", tags=["candidates"])
+CHECKLIST_ORDER = ("cv", "degree", "practising_certificate", "health_certificate",
+    "recommendation_letter")
 
 
 class CandidateExperience(FrozenModel):
@@ -71,6 +74,29 @@ def _detail_files(session, attachments: list[dict]) -> list[CandidateDetailFile]
         page_count=_file_page_count(session, item)) for item in attachments]
 
 
+def _rule(rules, block: str, position: str):
+    canonical = rules["aliases"].get(fold(position), position)
+    return rules["positions"].get(canonical, rules["blocks"].get(block))
+
+
+def _document_state(rule, attachments: list[dict]):
+    if rule is None:
+        return (), 0, 0, ()
+    typed = type_documents([item["display_name"] for item in attachments])
+    required = set(rule["required"])
+    optional = set(rule["optional"])
+    needs = tuple(kind for kind in CHECKLIST_ORDER if kind in required and not typed.get(kind))
+    checklist = tuple(CandidateChecklistItem(type=kind,
+        level="required" if kind in required else "optional",
+        status="present" if typed.get(kind) else
+            ("missing" if kind in required else "optional_missing"),
+        files=tuple(CandidateChecklistFile(file_id=item["file_id"],
+            display_name=item["display_name"]) for item in attachments
+            if item["display_name"] in typed.get(kind, ())))
+        for kind in CHECKLIST_ORDER if kind in required or kind in optional)
+    return checklist, len(required) - len(needs), len(required), needs
+
+
 @router.get("", response_model=CandidateListResponse)
 def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         page_size: str = "25", q: str = "", position: str | None = None,
@@ -103,12 +129,18 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             fallback="NO-CODE", max_length=80) == folder]
         status = completeness(record["block"], record["position"],
             [item["display_name"] for item in files], rules)["doc_status"]
+        _checklist, doc_done, doc_total, needs = _document_state(
+            _rule(rules, record["block"], record["position"]), files)
         item = CandidateListItem(code=record["candidate_code"], name=record["full_name"],
             khoi=record["block"], position=record["position"], department=record["department"],
             years_experience=record["experience_years"], file_count=len(files), doc_status=status,
-            cv_evaluation=record.get("cv_evaluation", ""))
+            cv_evaluation=record.get("cv_evaluation", ""), doc_done=doc_done,
+            doc_total=doc_total, needs=needs)
         items.append(item)
 
+    counts = {"all": len(items),
+        "du_ho_so": sum(item.doc_status == "du_ho_so" for item in items),
+        "can_bo_sung": sum(item.doc_status == "can_bo_sung" for item in items)}
     facets = {"position": sorted({item.position for item in items if item.position}),
         "doc_status": sorted({item.doc_status for item in items}),
         "cv_evaluation": sorted({item.cv_evaluation or "chua_danh_gia" for item in items})}
@@ -119,7 +151,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         and (cv_evaluation is None or (item.cv_evaluation or "chua_danh_gia") == cv_evaluation)]
     start = (page - 1) * page_size_value
     return CandidateListResponse(items=items[start:start + page_size_value], total=len(items),
-        page=page, page_size=page_size_value, facets=facets)
+        page=page, page_size=page_size_value, facets=facets, counts=counts)
 
 
 @router.get("/{code}", response_model=CandidateDetailWithExperience)
@@ -161,13 +193,16 @@ def candidate_detail(request: Request, code: str, session_id: str):
         pass
     result = parse_experience(text("experience_summary"), reference) if reference else \
         ExperienceResult((), None, ("unparsed_segments",))
-    canonical = rules["aliases"].get(fold(record["position"]), record["position"])
-    rule = rules["positions"].get(canonical, rules["blocks"].get(record["block"]))
+    rule = _rule(rules, record["block"], record["position"])
     comparison = compare_experience(result, record.get("experience_years"),
         rule["min_experience_years"] if rule else None)
     experience = CandidateExperience(total_months=result.total_months,
         stated_years=comparison.stated_years,
         status=tuple((*result.flags, *comparison.statuses)))
+    checklist, _doc_done, _doc_total, _needs = _document_state(rule, attachments)
+    requirements = CandidateRequirements(
+        min_experience_years=rule["min_experience_years"] if rule else None,
+        min_education=rule["min_education"] if rule else None)
 
     return CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
         khoi=record["block"], position=record["position"], department=record["department"],
@@ -179,4 +214,4 @@ def candidate_detail(request: Request, code: str, session_id: str):
         previously_applied=text("previously_applied"), channel=text("channel"),
         doc_status=status, cv_evaluation=evaluation("cv_evaluation"),
         interview_result=evaluation("interview_result"), files=_detail_files(session, attachments),
-        experience=experience)
+        experience=experience, checklist=checklist, requirements=requirements)
