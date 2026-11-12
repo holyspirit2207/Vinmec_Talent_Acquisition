@@ -530,6 +530,34 @@ input[type="file"] {
   font-size: 18px;
 }
 
+.quick-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.quick-filters button {
+  min-height: 40px;
+  border-radius: 999px;
+}
+
+.quick-filters button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.quick-filters strong {
+  margin-left: 5px;
+}
+
+.document-summary {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+}
+
 .table-scroll {
   overflow-x: auto;
 }
