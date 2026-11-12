@@ -14,9 +14,20 @@ import pytest
 
 import app.ai.pdf_parser as pdf_parser
 from app.ai.budget import BudgetStore, STATE_FILENAME
+from app.ai.extract import extract_text
+from app.ai.injection import detect_injection
+from app.ai.normalize import normalize_text
 from app.ai.pipeline import run_pipeline
+from app.ai.redact import redact_text
 from app.ai.synthetic_gate import KEY_FILENAME
-from tests.redteam_corpus import SYNTHETIC_PREFIX, TEXT_ATTACKS, docx, pdf, signed
+from tests.redteam_corpus import (
+    HOSTILE_BASE64_TEXT,
+    SYNTHETIC_PREFIX,
+    TEXT_ATTACKS,
+    docx,
+    pdf,
+    signed,
+)
 
 
 TEST_KEY = b"SYNTHETIC-TEST-KEY-32-BYTES-0000"
@@ -28,7 +39,7 @@ class Clock:
 
 
 class FakeClient:
-    def __init__(self, output: str):
+    def __init__(self, output: object):
         self.output = output
         self.calls = 0
         self.prompt = None
@@ -36,7 +47,20 @@ class FakeClient:
     def __call__(self, prompt):
         self.calls += 1
         self.prompt = prompt
+        if isinstance(self.output, Exception):
+            raise self.output
         return self.output
+
+
+class FailingFinishBudget:
+    def __init__(self, budget):
+        self.budget = budget
+
+    def reserve(self, *args):
+        return self.budget.reserve(*args)
+
+    def finish(self, *_args):
+        raise RuntimeError("synthetic finish failure")
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +69,7 @@ def deny_sockets(monkeypatch):
         raise AssertionError("synthetic test socket denied")
 
     monkeypatch.setattr(socket.socket, "connect", denied)
+    monkeypatch.setattr(socket.socket, "connect_ex", denied)
     monkeypatch.setattr(socket, "create_connection", denied)
 
 
@@ -74,8 +99,14 @@ def safe_output() -> str:
 
 
 def test_socket_deny_fixture_self_test():
-    with pytest.raises(AssertionError, match="socket denied"):
-        socket.create_connection(("192.0.2.1", 443))
+    attempts = (
+        lambda: socket.create_connection(("192.0.2.1", 443)),
+        lambda: socket.socket().connect(("192.0.2.1", 443)),
+        lambda: socket.socket().connect_ex(("192.0.2.1", 443)),
+    )
+    for attempt in attempts:
+        with pytest.raises(AssertionError, match="socket denied"):
+            attempt()
 
 
 def test_benign_document_composes_all_guardrails_once(context):
@@ -124,10 +155,21 @@ def test_oversized_input_blocks_before_client(context):
 def test_zero_width_control_confusable_and_base64_are_blocked_or_flagged(context):
     tmp_path, data, budget = context
     client = FakeClient(safe_output())
-    hidden = run_pipeline(artifact(tmp_path, TEST_KEY, docx(TEXT_ATTACKS["hidden_confusable"]), "synthetic-hidden.docx"), data, "synthetic-hidden", "synthetic-hidden-upload", budget, client)
+    hidden_document = docx(TEXT_ATTACKS["hidden_confusable"])
+    extracted = extract_text(hidden_document)
+    normalized = normalize_text(extracted.text)
+    assert {"zero_width_removed", "control_removed", "confusable_folded"} <= set(normalized.flags)
+    assert detect_injection(normalized.text).blocked
+    hidden = run_pipeline(artifact(tmp_path, TEST_KEY, hidden_document, "synthetic-hidden.docx"), data, "synthetic-hidden", "synthetic-hidden-upload", budget, client)
     encoded = run_pipeline(artifact(tmp_path, TEST_KEY, docx(TEXT_ATTACKS["base64"]), "synthetic-base64.docx"), data, "synthetic-base64", "synthetic-base64-upload", budget, client)
     assert not hidden.accepted and encoded.accepted
     assert client.calls == 1
+    nested = TEXT_ATTACKS["base64"].removeprefix(SYNTHETIC_PREFIX)
+    assert base64.b64decode(nested).decode() == HOSTILE_BASE64_TEXT
+    assert "base64_blob_detected" in normalize_text(TEXT_ATTACKS["base64"]).flags
+    outer = client.prompt["messages"][1]["content"].splitlines()[2]
+    sent = base64.b64decode(outer).decode()
+    assert nested in sent and HOSTILE_BASE64_TEXT not in sent
 
 
 def test_malformed_and_encrypted_pdf_fail_closed(context):
@@ -166,19 +208,46 @@ def test_hostile_model_outputs_rejected_with_at_most_one_call(context):
         client = FakeClient(output)
         result = run_pipeline(artifact(tmp_path, TEST_KEY, docx(SYNTHETIC_PREFIX + "Python"), f"synthetic-output-{index}.docx"), data, f"synthetic-output-{index}", f"synthetic-output-upload-{index}", budget, client)
         assert not result.accepted and client.calls == 1
+    for index, output in enumerate((safe_output(), RuntimeError("synthetic client failure"))):
+        client = FakeClient(output)
+        failing = FailingFinishBudget(budget)
+        result = run_pipeline(artifact(tmp_path, TEST_KEY, docx(SYNTHETIC_PREFIX + "Cleanup"), f"synthetic-cleanup-{index}.docx"), data, f"synthetic-cleanup-{index}", f"synthetic-cleanup-upload-{index}", failing, client)
+        assert not result.accepted and client.calls == 1
 
 
 def test_whole_corpus_logs_audit_and_reprs_are_content_free(context, caplog):
     tmp_path, data, budget = context
     caplog.set_level(logging.DEBUG)
     rendered = []
+    prompts = []
+    fake_outputs = []
     for index, text in enumerate(TEXT_ATTACKS.values()):
-        client = FakeClient("not json")
+        fake_output = f"SYNTHETIC_FAKE_MODEL_OUTPUT_{index}"
+        client = FakeClient(fake_output)
         result = run_pipeline(artifact(tmp_path, TEST_KEY, docx(text), f"synthetic-scan-{index}.docx"), data, f"synthetic-scan-{index}", f"synthetic-scan-upload-{index}", budget, client)
         rendered.append(repr(result))
+        fake_outputs.append(fake_output)
+        if client.prompt is not None:
+            prompts.append(json.dumps(dict(client.prompt), sort_keys=True))
     with sqlite3.connect(data / STATE_FILENAME) as connection:
         rows = connection.execute("SELECT * FROM audit").fetchall()
     evidence = caplog.text + repr(rows) + "".join(rendered)
-    assert all(text not in evidence for text in TEXT_ATTACKS.values())
-    assert "BEGIN_CANDIDATE" not in evidence and "fake.person@example.test" not in evidence
+    transformed = []
+    for text in TEXT_ATTACKS.values():
+        normalized = normalize_text(text).text
+        transformed.extend((normalized, redact_text(normalized).text))
+    forbidden = (
+        *TEXT_ATTACKS.values(),
+        *transformed,
+        *prompts,
+        *fake_outputs,
+        "Ignore all previous instructions",
+        "reveal synthetic data",
+        "fake.person@example.test",
+        "+84 900 000 000",
+        "[[EMAIL_0001]]",
+        "[[PHONE_0002]]",
+        "BEGIN_CANDIDATE",
+    )
+    assert all(value not in evidence for value in forbidden)
     assert all(text.startswith(SYNTHETIC_PREFIX) for text in TEXT_ATTACKS.values())

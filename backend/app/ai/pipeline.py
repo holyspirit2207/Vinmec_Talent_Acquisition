@@ -70,5 +70,8 @@ def run_pipeline(
         return PipelineResult(True, "accepted", output.payload())
     except Exception:
         if reservation:
-            budget.finish(reservation, upload_id, False)
+            try:
+                budget.finish(reservation, upload_id, False)
+            except Exception:
+                pass
         return PipelineResult()
