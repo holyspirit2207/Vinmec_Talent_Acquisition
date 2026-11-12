@@ -1,73 +1,47 @@
-# Demo tổng hợp trong 3 phút
+# Demo tuyển dụng Vinmec bằng dữ liệu giả
 
-## Tạo bộ hồ sơ ứng viên giả
+Gói này là **DỮ LIỆU GIẢ / SYNTHETIC**, không chứa hồ sơ thật. Ứng dụng hiện **NO AUTHENTICATION**: chỉ chạy trên `127.0.0.1`, không đổi sang `0.0.0.0`, không đưa lên Hosting và chỉ chia sẻ màn hình khi trình diễn.
 
-Từ thư mục `backend`, tạo workbook, CV PDF/DOCX và `manifest.json` vào một thư mục
-**nằm ngoài repository** (lệnh sẽ từ chối đường dẫn bên trong repository):
+## 1. Tạo gói demo (2 phút)
 
-```bash
-python3 -m app.demo_data.generator --out /tmp/vinmec-synthetic-demo --seed 2207
-```
-
-Toàn bộ nội dung là **DỮ LIỆU GIẢ / SYNTHETIC**: email chỉ dùng
-`@example.invalid`, điện thoại dùng mẫu `0000-000-xxx`, và tên tệp bắt đầu bằng
-`GIA-`. Có thể mở workbook `GIA-danh-sach-ung-vien.xlsx`; các thư mục `GIA-xxx`
-chứa CV khớp theo mã ứng viên. `manifest.json` liệt kê ánh xạ và các biến thể cố ý
-lộn xộn, gồm PDF hỏng `synthetic-corrupt`; không dùng tệp đó như một PDF hợp lệ.
-
-> **CẢNH BÁO — NO AUTHENTICATION. Chỉ chạy trên loopback `127.0.0.1`; không đổi sang `0.0.0.0`, không đưa lên LAN/Internet.**
->
-> **SYNTHETIC:** kịch bản dưới đây chỉ dùng hồ sơ giả. Khi chia sẻ màn hình, hãy tắt thông báo, đóng cửa sổ/tệp thật và chỉ chia sẻ tab demo.
-
-## Khởi động bằng một lệnh
-
-Từ thư mục gốc của repository:
+Từ thư mục repository, chạy đúng lệnh sau; thư mục đầu ra bắt buộc nằm ngoài repository:
 
 ```bash
-APP_HOST=127.0.0.1 APP_PORT=8765 bash scripts/start.sh
+cd backend && python3 -m app.demo_data.generator --form-demo --out /tmp/vinmec-form-demo
 ```
 
-Windows PowerShell:
+Gói có Excel form thật về cấu trúc, thư mục `UV-00001`…`UV-00005`, một thư mục không khớp và `completeness_rules.json`. Tên, email `example.invalid`, điện thoại `0000-` và nội dung `GIA-` đều là giả.
+
+## 2. Khởi động (1 phút)
+
+Từ thư mục gốc repository, Linux/macOS chạy đúng lệnh sau. `DATA_DIR` nằm ngoài repository và chế độ upload được bật:
+
+```bash
+APP_HOST=127.0.0.1 APP_PORT=8765 DATA_DIR=/tmp/vinmec-demo-data UI_REAL_DATA_ENABLED=1 bash scripts/start.sh
+```
+
+Windows PowerShell dùng `scripts/start.ps1` và chạy:
 
 ```powershell
-$env:APP_HOST="127.0.0.1"; $env:APP_PORT="8765"; powershell -ExecutionPolicy Bypass -File scripts/start.ps1
+$env:APP_HOST="127.0.0.1"; $env:APP_PORT="8765"; $env:DATA_DIR="$env:TEMP\vinmec-demo-data"; $env:UI_REAL_DATA_ENABLED="1"; .\scripts\start.ps1
 ```
 
-`scripts/start.ps1` tự chọn Python Launcher bằng `py -3` (hoặc `python` nếu launcher không có). Cả hai lệnh đều khởi động server tại `127.0.0.1:8765`. Mở http://127.0.0.1:8765/ui và giữ terminal chạy trong lúc demo.
+Script PowerShell tự dùng `py -3` khi có. Mở đúng URL `http://127.0.0.1:8765/ui`.
 
-## Lời dẫn 3 phút — dữ liệu SYNTHETIC
+## 3. Kịch bản trình diễn (10 phút)
 
-**0:00–0:30 — Giới thiệu.** Nhắc lại màn hình này **NO AUTHENTICATION**, chỉ dành cho máy cá nhân qua loopback. Chọn nguồn demo tổng hợp; các mã như `DEMO-001` là giả, không phải ứng viên thật.
+1. **0:00–2:00 — Tải dữ liệu.** Trong upload box, tải `GIA-he-thong-ung-tuyen-online-Vinmec.xlsx`. Với tài liệu, dùng đúng điều khiển **Tải thư mục** và chọn cả thư mục `/tmp/vinmec-form-demo`, hoặc tải riêng từng thư mục `UV-0000N`, để trình duyệt giữ tên thư mục ứng viên. Không chọn rời toàn bộ PDF/DOCX vì sẽ mất đường dẫn dùng để ghép hồ sơ. Thư mục `GIA-KHONG-KHOP` là trường hợp cố ý không khớp.
+2. **2:00–4:00 — Danh sách.** Mở danh sách ứng viên, thử tìm kiếm và quick filters “Đủ hồ sơ/Cần bổ sung”; giải thích counts, `x/y giấy tờ` và cột “Cần làm”.
+3. **4:00–7:00 — Chi tiết.** Mở lần lượt ứng viên đủ/thiếu/khác kinh nghiệm. Chỉ ra checklist, facts/experience, attachment viewer và nút prev/next.
+4. **7:00–9:00 — Quy tắc.** Mở quy tắc vị trí và nhập nội dung tương ứng từ `/tmp/vinmec-form-demo/completeness_rules.json`. Màn hình hiện liệt kê biến thể alias `Y tá` thành một hàng vị trí riêng; quan hệ `Y tá` → `Điều dưỡng` nằm trong tệp JSON và được áp dụng khi tính hồ sơ.
+5. **9:00–10:00 — Xuất.** Tạo export, theo dõi trạng thái `partial`, `failed`, `retry` nếu xuất hiện, rồi bấm **Tải ZIP**. Export hiện chạy nguồn demo tích hợp riêng, không xuất năm ứng viên vừa upload; vì vậy số đếm export có thể bằng 0.
 
-**0:30–1:20 — Run.** Bấm **Chạy xuất hồ sơ**. Trạng thái chuyển từ đang chạy sang kết quả có tổng số ứng viên và các nhóm hoàn tất, `partial` và `failed`. Giải thích rằng lỗi giả được cài trong nguồn demo để thể hiện cách hệ thống giữ lại phần đã thành công.
+## 4. Cái gì là thật, cái gì là giả
 
-**1:20–2:10 — Partial/failed và retry.** Mở danh sách kết quả, chỉ vào các dòng giả `DEMO-004` (`partial`) và `DEMO-005` (`failed`), rồi bấm **Thử lại lỗi**. Chờ kết quả cập nhật; lượt thử lại tổng hợp sẽ hoàn tất các dòng lỗi.
+Luồng upload, nhận dạng form, ghép attachment trong danh sách/chi tiết, quy tắc, checklist, tính kinh nghiệm và export là chức năng thật đang chạy cục bộ. Dữ liệu ứng viên, tài liệu và kết quả đánh giá trong gói là synthetic. Panel tóm tắt upload cũ có thể vẫn báo các tệp là chưa khớp dù danh sách và chi tiết đã ghép đúng theo thư mục `UV-0000N`; dùng danh sách/chi tiết để kiểm tra kết quả. Export dùng nguồn demo tích hợp riêng như mô tả ở trên. `UI_REAL_DATA_ENABLED=1` và `DATA_DIR` ngoài repository là bắt buộc cho walkthrough upload; `SOURCE_XLSX_PATH` và `ATTACHMENTS_DIR` chỉ dành cho nguồn tệp cấu hình khác.
 
-**2:10–2:40 — Download.** Bấm **Tải ZIP**, lưu tệp demo và nói rõ gói tải xuống được tạo từ dữ liệu tổng hợp. Không mở hoặc trình chiếu bất kỳ thư mục hồ sơ thật nào.
+## 5. Chưa được xây dựng
 
-**2:40–3:00 — Giới hạn.** Tóm tắt phần thật/giả và các phần chưa xây dựng bên dưới. Dừng server bằng `Ctrl+C` sau khi trình bày.
-
-## Phần nào thật, phần nào mô phỏng?
-
-- **Thật:** UI cục bộ, vòng đời job, thống kê trạng thái, retry, tạo và tải ZIP.
-- **Mô phỏng:** nguồn demo, hồ sơ, tệp đính kèm và lỗi ở lượt đầu đều là SYNTHETIC; không gọi Smartsheet hay dịch vụ AI.
-
-## Tùy chọn dữ liệu thật — chỉ bật chủ động
-
-Chế độ này tắt mặc định. Tạo `.env` cục bộ (không commit), dùng đường dẫn giả làm mẫu:
-
-```dotenv
-UI_REAL_DATA_ENABLED=1
-SOURCE_XLSX_PATH=/fake/demo/input.xlsx
-ATTACHMENTS_DIR=/fake/demo/attachments
-```
-
-Nạp `.env` vào môi trường trước khi chạy launcher. Ví dụ trên chỉ là đường dẫn giả; tài liệu và demo này không chứa hàng, tên, mã hay đường dẫn thật. Khi được bật, UI chỉ cho chọn nguồn XLSX/thư mục đã cấu hình phía server: hiện **không có upload box, attachment viewer, hoặc CV reading**. Không dùng chế độ thật khi chia sẻ màn hình.
-
-## Chưa được xây dựng
-
-- CV reading/OCR và attachment viewer.
-- AI hoặc phân tích bằng mô hình.
-- Login/auth hoặc phân quyền — ứng dụng vẫn **NO AUTHENTICATION**.
-- Hosting, truy cập LAN/Internet hoặc TLS.
-- Upload box; dữ liệu thật chỉ đến từ cấu hình phía server.
+- Kết nối/đồng bộ Smartsheet chưa có trong màn hình demo.
+- AI summary và CV reading tự động chưa có; attachment viewer chỉ hiển thị/tải tài liệu.
+- Login/auth và Hosting không thuộc prototype cục bộ này.

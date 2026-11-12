@@ -16,11 +16,22 @@ def test_demo_walkthrough_documents_required_safety_and_flow():
         "http://127.0.0.1:8765/ui",
         "NO AUTHENTICATION",
         "SYNTHETIC",
+        "--form-demo",
+        "/tmp/vinmec-form-demo",
+        "quick filters",
+        "checklist",
+        "prev/next",
+        "Smartsheet",
         "partial",
         "failed",
         "retry",
         "Tải ZIP",
         "UI_REAL_DATA_ENABLED",
+        "APP_PORT=8765",
+        "DATA_DIR=/tmp/vinmec-demo-data",
+        "Tải thư mục",
+        "nguồn demo tích hợp riêng",
+        "Panel tóm tắt upload cũ",
         "SOURCE_XLSX_PATH",
         "ATTACHMENTS_DIR",
         "upload box",
@@ -32,7 +43,7 @@ def test_demo_walkthrough_documents_required_safety_and_flow():
     )
     assert all(phrase in text for phrase in required)
     assert "0.0.0.0" in text and "chia sẻ màn hình" in text
-    assert "/fake/demo/input.xlsx" in text and "/fake/demo/attachments" in text
+    assert "UV-00001" in text and "completeness_rules.json" in text
 
 
 def test_every_repository_path_in_demo_exists():
