@@ -41,6 +41,7 @@ const ruleDocuments = [
   ["health_certificate", "Giấy khám sức khỏe"],
   ["recommendation_letter", "Thư giới thiệu"]
 ];
+const documentLabels = new Map(ruleDocuments);
 
 let uploadSessionId = new URLSearchParams(location.search).get("session");
 let page = 1;
@@ -294,6 +295,16 @@ function selectRow(row) {
 
 function renderList(data) {
   currentCandidateItems = data.items;
+  const quickFilters = byId("quick-filters");
+  if (quickFilters) {
+    const counts = data.counts || { all: 0, du_ho_so: 0, can_bo_sung: 0 };
+    for (const control of quickFilters.querySelectorAll("button")) {
+      const status = control.dataset.docStatus;
+      control.setAttribute("aria-pressed", String(status === byId("doc-status").value));
+      const count = control.querySelector("[data-count]");
+      count.textContent = String(counts[count.dataset.count]);
+    }
+  }
   const body = byId("candidate-rows");
   body.replaceChildren();
   for (const [index, item] of data.items.entries()) {
@@ -321,15 +332,22 @@ function renderList(data) {
       "Kinh nghiệm",
       item.years_experience === null ? "Chưa cập nhật" : `${item.years_experience} năm`
     );
-    cell(row, "Tài liệu", `${item.file_count} tệp`);
+    const documents = make("div", undefined, "document-summary");
+    const done = item.doc_done ?? 0;
+    const total = item.doc_total ?? 0;
+    documents.append(make("span", `${done}/${total} giấy tờ`));
+    if (total === 0) documents.append(chip("Chưa có quy định", "neutral"));
+    else if (done >= total) documents.append(chip("Đủ", "ok"));
+    else documents.append(chip("Thiếu", "warn"));
     cell(
       row,
       "Hồ sơ",
-      chip(
-        item.doc_status === "du_ho_so" ? "Đủ hồ sơ" : "Cần bổ sung",
-        item.doc_status === "du_ho_so" ? "ok" : "warn"
-      )
+      documents
     );
+    const needs = Array.isArray(item.needs) ? item.needs : [];
+    cell(row, "Cần làm", needs.length
+      ? needs.map((code) => documentLabels.get(code) || "Cần xem thủ công").join(", ")
+      : "Không cần bổ sung");
     cell(
       row,
       "Đánh giá",
@@ -376,7 +394,7 @@ const documentBuckets = [
   ["unmatched", "Khác"]
 ];
 
-const checklistLabels = new Map(ruleDocuments);
+const checklistLabels = documentLabels;
 const educationLabels = {
   high_school: "Trung học phổ thông", vocational: "Trung cấp", college: "Cao đẳng",
   bachelor: "Cử nhân", master: "Thạc sĩ", doctorate: "Tiến sĩ"
@@ -894,6 +912,29 @@ byId("alias-name").addEventListener("change", updateAliasPreview);
 
 for (const id of ["position", "doc-status", "evaluation"]) {
   byId(id).addEventListener("change", () => {
+    page = 1;
+    loadCandidates();
+  });
+}
+
+for (const [status, label, countKey] of [
+  ["", "Tất cả", "all"],
+  ["du_ho_so", "Đủ hồ sơ", "du_ho_so"],
+  ["can_bo_sung", "Cần bổ sung", "can_bo_sung"]
+]) {
+  const control = make("button");
+  const count = make("strong", "0");
+  control.type = "button";
+  control.dataset.docStatus = status;
+  control.setAttribute("aria-pressed", String(status === ""));
+  count.dataset.count = countKey;
+  control.append(make("span", label), count);
+  byId("quick-filters").append(control);
+}
+
+for (const control of byId("quick-filters").querySelectorAll("button")) {
+  control.addEventListener("click", () => {
+    byId("doc-status").value = control.dataset.docStatus;
     page = 1;
     loadCandidates();
   });
