@@ -178,9 +178,49 @@
               <div id="detail-evaluation"></div>
               <p class="src">Nguồn: Smartsheet · chỉ đọc</p>
             </section>
-            <section class="card detail-card ai-placeholder" aria-labelledby="ai-heading">
-              <h2 id="ai-heading">AI hỗ trợ <span class="chip neutral">Chưa bật</span></h2>
-              <span id="ai-placeholder-control"></span>
+            <section class="card detail-card ai-panel" aria-labelledby="ai-heading">
+              <div class="ai-title">
+                <h2 id="ai-heading">AI hỗ trợ <span class="chip neutral">Chỉ tư vấn</span></h2>
+                <span id="ai-placeholder-control" hidden></span>
+              </div>
+              <p class="notice ai-advisory" role="note">
+                Kết quả AI chỉ mang tính tham khảo. Con người phải kiểm tra bằng chứng và quyết định tuyển dụng.
+              </p>
+              <p class="notice warn" role="note">
+                Cảnh báo thiên lệch: AI có thể tạo kết quả sai hoặc không công bằng với ứng viên.
+              </p>
+              <p class="notice gateway" role="note">
+                Cổng AI của bên thứ ba chưa được Vinmec xác minh. Chỉ gửi bản đã che thông tin nhạy cảm.
+              </p>
+              <label for="ai-demo-state">Trạng thái minh họa
+                <select id="ai-demo-state">
+                  <option value="preview">Xem trước bản đã che</option>
+                  <option value="off">AI đang tắt</option>
+                  <option value="budget">Đã hết ngân sách AI</option>
+                  <option value="blocked">Đã chặn nội dung có dấu hiệu chèn lệnh</option>
+                  <option value="schema">Kết quả AI sai cấu trúc</option>
+                </select>
+              </label>
+              <div id="ai-redaction-preview" class="redaction-preview" aria-labelledby="redaction-heading">
+                <h3 id="redaction-heading">Xem trước dữ liệu đã che</h3>
+                <dl>
+                  <div><dt>Email</dt><dd>[[EMAIL_0001]]</dd></div>
+                  <div><dt>Số điện thoại</dt><dd>[[PHONE_0001]]</dd></div>
+                </dl>
+                <p>Chỉ dữ liệu trong bản xem trước này được dùng cho lần tư vấn của ứng viên hiện tại.</p>
+              </div>
+              <fieldset class="ai-consent">
+                <legend>Xác nhận riêng cho ứng viên này</legend>
+                <label><input id="ai-opt-in" type="checkbox"> Tôi đồng ý dùng AI cho ứng viên này.</label>
+                <label><input id="ai-confirm" type="checkbox"> Tôi đã kiểm tra bản che và xác nhận gửi.</label>
+              </fieldset>
+              <span id="ai-send-control"></span>
+              <p id="ai-state-message" class="notice" role="status" aria-live="polite"></p>
+              <section id="ai-result" class="ai-result" aria-labelledby="ai-result-heading" hidden>
+                <h3 id="ai-result-heading">Tóm tắt tư vấn của AI</h3>
+                <p id="ai-summary"></p>
+                <p><strong>Quyết định cuối cùng thuộc về người phụ trách tuyển dụng.</strong></p>
+              </section>
             </section>
           </div>
           <section class="card detail-card document-card" aria-label="Tài liệu">

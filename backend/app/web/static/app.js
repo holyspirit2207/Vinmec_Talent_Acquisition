@@ -578,6 +578,7 @@ function renderDetail(item) {
     evaluation.append(line);
   }
   renderDocumentTabs(item.files);
+  initializeAiConsent();
   updateCandidateNavigation(item.code);
 }
 
@@ -844,6 +845,49 @@ const aiTab = button("AI hỗ trợ · Chưa bật", "ai-tab", () => {});
 aiTab.setAttribute("aria-disabled", "true");
 aiTab.disabled = true;
 byId("ai-placeholder-control").append(aiTab);
+
+const aiStateMessages = {
+  preview: "Bản xem trước đã sẵn sàng. Cần đủ hai xác nhận trước khi gửi.",
+  off: "AI đang tắt. Không có dữ liệu nào được gửi.",
+  budget: "Đã hết ngân sách AI. Hãy thử lại sau; không có dữ liệu nào được gửi.",
+  blocked: "Đã chặn nội dung có dấu hiệu chèn lệnh. Hãy kiểm tra tài liệu thủ công.",
+  schema: "Kết quả AI sai cấu trúc và đã bị loại bỏ. Hãy đánh giá hồ sơ thủ công."
+};
+
+function updateAiControls() {
+  const state = byId("ai-demo-state").value;
+  const consented = byId("ai-opt-in").checked && byId("ai-confirm").checked;
+  byId("ai-send").disabled = state !== "preview" || !consented;
+  byId("ai-redaction-preview").hidden = state !== "preview";
+  byId("ai-state-message").textContent = aiStateMessages[state];
+  byId("ai-result").hidden = true;
+  byId("ai-summary").textContent = "";
+}
+
+function initializeAiConsent() {
+  byId("ai-opt-in").checked = false;
+  byId("ai-confirm").checked = false;
+  byId("ai-demo-state").value = "preview";
+  updateAiControls();
+}
+
+const aiSend = button("Gửi bản đã che để nhận tư vấn", "ai-send", () => {}, "primary");
+aiSend.disabled = true;
+byId("ai-send-control").append(aiSend);
+
+for (const id of ["ai-opt-in", "ai-confirm", "ai-demo-state"]) {
+  byId(id).addEventListener("change", updateAiControls);
+}
+
+aiSend.addEventListener("click", () => {
+  if (byId("ai-send").disabled) return;
+  byId("ai-summary").textContent =
+    "Hồ sơ tổng hợp minh họa cho thấy kinh nghiệm phù hợp cần được người phụ trách đối chiếu với tài liệu gốc.";
+  byId("ai-result").hidden = false;
+  byId("ai-state-message").textContent = "Đã nhận tư vấn minh họa. Con người vẫn quyết định tuyển dụng.";
+});
+
+updateAiControls();
 
 byId("source-actions").append(
   button("Tải lại dữ liệu", "reload-data", openDialog),
