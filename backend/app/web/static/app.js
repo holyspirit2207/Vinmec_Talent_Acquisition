@@ -62,6 +62,7 @@ let loadedRuleCandidates = [];
 let activePosition = null;
 let aiCandidate = null;
 let aiPreviewReady = false;
+let aiRequestGeneration = 0;
 
 function button(text, id, handler, className = "") {
   const item = make("button", text, className);
@@ -587,6 +588,8 @@ function renderDetail(item) {
 async function routeDetail() {
   const match = location.hash.match(/^#candidate\/(.+)$/);
   const rulesRoute = location.hash === "#positions";
+  aiRequestGeneration += 1;
+  aiCandidate = null;
   for (const element of document.querySelectorAll(".list-view")) {
     element.hidden = Boolean(match) || rulesRoute;
   }
@@ -857,6 +860,7 @@ function updateAiControls() {
 }
 
 function initializeAiConsent(item) {
+  aiRequestGeneration += 1;
   aiCandidate = item;
   aiPreviewReady = false;
   aiTab.disabled = false;
@@ -901,7 +905,13 @@ function aiContext() {
   };
 }
 
+function currentAiRequest(generation, candidateId) {
+  return generation === aiRequestGeneration && aiCandidate && aiCandidate.code === candidateId;
+}
+
 aiPreview.addEventListener("click", async () => {
+  const generation = ++aiRequestGeneration;
+  const candidateId = aiCandidate.code;
   const context = aiContext();
   aiPreviewReady = false;
   byId("ai-confirm").checked = false;
@@ -918,6 +928,7 @@ aiPreview.addEventListener("click", async () => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: context.text })
     });
+    if (!currentAiRequest(generation, candidateId)) return;
     const samples = Array.isArray(preview.sample) ? preview.sample : [];
     byId("ai-redaction-sample").replaceChildren(...samples.map((value) => make("li", value)));
     const count = Object.values(preview.counts || {}).reduce((total, value) => total + value, 0);
@@ -927,15 +938,20 @@ aiPreview.addEventListener("click", async () => {
     aiPreviewReady = true;
     byId("ai-state-message").textContent = "Bản xem trước đã sẵn sàng. Cần đủ hai xác nhận trước khi gửi.";
   } catch (_error) {
+    if (!currentAiRequest(generation, candidateId)) return;
     byId("ai-state-message").textContent = "Không thể tạo bản xem trước. Không có dữ liệu nào được gửi.";
   } finally {
-    aiPreview.disabled = false;
-    updateAiControls();
+    if (currentAiRequest(generation, candidateId)) {
+      aiPreview.disabled = false;
+      updateAiControls();
+    }
   }
 });
 
 aiSend.addEventListener("click", async () => {
   if (byId("ai-send").disabled) return;
+  const generation = ++aiRequestGeneration;
+  const candidateId = aiCandidate.code;
   const context = aiContext();
   aiSend.disabled = true;
   byId("ai-state-message").textContent = "Đang chờ kết quả tư vấn…";
@@ -944,6 +960,7 @@ aiSend.addEventListener("click", async () => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...context, confirmed: true })
     });
+    if (!currentAiRequest(generation, candidateId)) return;
     byId("ai-result").hidden = response.status !== "ok";
     byId("ai-summary").textContent = response.status === "ok" && response.result
       ? String(response.result.summary || "") : "";
@@ -951,13 +968,16 @@ aiSend.addEventListener("click", async () => {
       ? "Đã nhận tư vấn. Con người vẫn quyết định tuyển dụng."
       : aiStateMessages[response.status] || aiStateMessages.schema_failure;
   } catch (_error) {
+    if (!currentAiRequest(generation, candidateId)) return;
     byId("ai-result").hidden = true;
     byId("ai-summary").textContent = "";
     byId("ai-state-message").textContent = "Không thể nhận tư vấn. Không có yêu cầu tự động gửi lại.";
   } finally {
-    aiPreviewReady = false;
-    byId("ai-confirm").disabled = true;
-    updateAiControls();
+    if (currentAiRequest(generation, candidateId)) {
+      aiPreviewReady = false;
+      byId("ai-confirm").disabled = true;
+      updateAiControls();
+    }
   }
 });
 

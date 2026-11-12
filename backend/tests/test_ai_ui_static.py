@@ -31,12 +31,27 @@ def test_per_candidate_opt_in_and_confirmation_gate_send_control():
     assert 'body: JSON.stringify({ ...context, confirmed: true })' in JS
 
 
-def test_server_analyze_states_have_fixed_copy_without_user_state_control():
+def test_request_generation_rejects_stale_preview_and_analyze_but_accepts_current():
+    guard = JS[JS.index("function currentAiRequest"):JS.index(
+        'aiPreview.addEventListener("click"')]
+    assert "generation === aiRequestGeneration" in guard
+    assert "aiCandidate.code === candidateId" in guard
+    assert "aiRequestGeneration += 1" in JS
+    route = JS[JS.index("async function routeDetail"):JS.index("function blankRule")]
+    assert "aiRequestGeneration += 1" in route and "aiCandidate = null" in route
+    preview = JS[JS.index('aiPreview.addEventListener("click"'):JS.index(
+        'aiSend.addEventListener("click"')]
+    analyze = JS[JS.index('aiSend.addEventListener("click"'):JS.index(
+        'byId("source-actions").append')]
+    for handler in (preview, analyze):
+        assert "const generation = ++aiRequestGeneration" in handler
+        assert handler.count("currentAiRequest(generation, candidateId)") >= 3
     assert 'json("/api/ui/ai/analyze"' in JS
     for value in ("off", "budget_exhausted", "blocked_injection", "schema_failure"):
         assert re.search(rf"\b{value}: \"[^\"]+\"", JS)
     assert "ai-demo-state" not in HTML + JS
-    assert 'aiPreviewReady = false;\n    byId("ai-confirm").disabled = true;' in JS
+    assert "aiPreviewReady = false" in analyze
+    assert 'byId("ai-confirm").disabled = true' in analyze
 
 
 def test_summary_rendering_uses_text_content_only():
