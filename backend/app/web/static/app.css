@@ -362,23 +362,12 @@ h1 {
   border-radius: 10px;
 }
 
-.redaction-preview dl {
+.redaction-preview ul {
   margin: 8px 0;
 }
 
-.redaction-preview dl div {
-  display: grid;
-  grid-template-columns: minmax(100px, 0.35fr) 1fr;
-  gap: 8px;
-  padding: 5px 0;
-}
-
-.redaction-preview dt {
-  font-weight: 700;
-}
-
-.redaction-preview dd {
-  margin: 0;
+.redaction-preview li {
+  padding: 3px 0;
   overflow-wrap: anywhere;
 }
 

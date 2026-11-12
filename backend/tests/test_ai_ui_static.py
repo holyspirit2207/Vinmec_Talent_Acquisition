@@ -15,24 +15,27 @@ def test_vietnamese_advisory_human_bias_and_gateway_copy_exists():
         assert text in HTML
 
 
-def test_redaction_preview_contains_only_synthetic_placeholders():
+def test_candidate_preview_posts_text_and_renders_only_server_placeholders():
     assert 'id="ai-redaction-preview"' in HTML
-    assert "[[EMAIL_0001]]" in HTML and "[[PHONE_0001]]" in HTML
-    assert not re.search(r"[\w.+-]+@(?!example\.(?:invalid|test))[\w.-]+\.[A-Za-z]{2,}", HTML)
+    assert 'json("/api/ui/ai/preview"' in JS
+    assert 'body: JSON.stringify({ text: context.text })' in JS
+    assert 'make("li", value)' in JS and "[[EMAIL_0001]]" not in HTML
 
 
 def test_per_candidate_opt_in_and_confirmation_gate_send_control():
     assert 'button("Gửi bản đã che để nhận tư vấn", "ai-send"' in JS
     assert "aiSend.disabled = true" in JS
     assert 'byId("ai-opt-in").checked && byId("ai-confirm").checked' in JS
-    assert 'state !== "preview" || !consented' in JS
-    assert "initializeAiConsent();" in JS
+    assert "!aiPreviewReady || !consented" in JS
+    assert "initializeAiConsent(item);" in JS
+    assert 'body: JSON.stringify({ ...context, confirmed: true })' in JS
 
 
-def test_off_budget_blocked_and_schema_states_have_fixed_copy():
-    for value in ("off", "budget", "blocked", "schema"):
-        assert f'<option value="{value}">' in HTML
+def test_server_analyze_states_have_fixed_copy_without_user_state_control():
+    assert 'json("/api/ui/ai/analyze"' in JS
+    for value in ("off", "budget_exhausted", "blocked_injection", "schema_failure"):
         assert re.search(rf"\b{value}: \"[^\"]+\"", JS)
+    assert "ai-demo-state" not in HTML + JS
 
 
 def test_summary_rendering_uses_text_content_only():
@@ -47,4 +50,5 @@ def test_ai_ui_has_no_external_resource_or_sensitive_configuration_rendering():
     assert not re.search(r"https?://|@import", combined, re.IGNORECASE)
     assert not re.search(r"api[_ -]?key|authorization|bearer|system[_ -]?prompt", combined,
                          re.IGNORECASE)
-    assert "fetch(" not in JS[JS.index("const aiStateMessages"):]
+    assert "response.text" not in JS
+    assert 'catch (_error)' in JS[JS.index('aiPreview.addEventListener("click"'):]

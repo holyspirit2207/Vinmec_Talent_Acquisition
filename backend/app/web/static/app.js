@@ -60,6 +60,8 @@ let pdfZoom = 100;
 let rulesData = null;
 let loadedRuleCandidates = [];
 let activePosition = null;
+let aiCandidate = null;
+let aiPreviewReady = false;
 
 function button(text, id, handler, className = "") {
   const item = make("button", text, className);
@@ -578,7 +580,7 @@ function renderDetail(item) {
     evaluation.append(line);
   }
   renderDocumentTabs(item.files);
-  initializeAiConsent();
+  initializeAiConsent(item);
   updateCandidateNavigation(item.code);
 }
 
@@ -841,53 +843,121 @@ previousCandidate.setAttribute("aria-label", "Ứng viên trước");
 const nextCandidate = button("Ứng viên sau ›", "next-candidate", () => {});
 nextCandidate.setAttribute("aria-label", "Ứng viên sau");
 byId("candidate-step-actions").append(previousCandidate, nextCandidate);
-const aiTab = button("AI hỗ trợ · Chưa bật", "ai-tab", () => {});
-aiTab.setAttribute("aria-disabled", "true");
-aiTab.disabled = true;
-byId("ai-placeholder-control").append(aiTab);
-
 const aiStateMessages = {
-  preview: "Bản xem trước đã sẵn sàng. Cần đủ hai xác nhận trước khi gửi.",
   off: "AI đang tắt. Không có dữ liệu nào được gửi.",
-  budget: "Đã hết ngân sách AI. Hãy thử lại sau; không có dữ liệu nào được gửi.",
-  blocked: "Đã chặn nội dung có dấu hiệu chèn lệnh. Hãy kiểm tra tài liệu thủ công.",
-  schema: "Kết quả AI sai cấu trúc và đã bị loại bỏ. Hãy đánh giá hồ sơ thủ công."
+  not_wired: "AI chưa được kết nối. Không có dữ liệu nào được gửi ra ngoài.",
+  budget_exhausted: "Đã hết ngân sách AI. Hãy thử lại sau; không có dữ liệu nào được gửi.",
+  blocked_injection: "Đã chặn nội dung có dấu hiệu chèn lệnh. Hãy kiểm tra tài liệu thủ công.",
+  schema_failure: "Kết quả AI sai cấu trúc và đã bị loại bỏ. Hãy đánh giá hồ sơ thủ công."
 };
 
 function updateAiControls() {
-  const state = byId("ai-demo-state").value;
   const consented = byId("ai-opt-in").checked && byId("ai-confirm").checked;
-  byId("ai-send").disabled = state !== "preview" || !consented;
-  byId("ai-redaction-preview").hidden = state !== "preview";
-  byId("ai-state-message").textContent = aiStateMessages[state];
-  byId("ai-result").hidden = true;
-  byId("ai-summary").textContent = "";
+  byId("ai-send").disabled = !aiPreviewReady || !consented;
 }
 
-function initializeAiConsent() {
+function initializeAiConsent(item) {
+  aiCandidate = item;
+  aiPreviewReady = false;
+  aiTab.disabled = false;
+  aiTab.removeAttribute("aria-disabled");
+  aiTab.removeAttribute("title");
   byId("ai-opt-in").checked = false;
   byId("ai-confirm").checked = false;
-  byId("ai-demo-state").value = "preview";
+  byId("ai-confirm").disabled = true;
+  byId("ai-redaction-preview").hidden = true;
+  byId("ai-redaction-sample").replaceChildren();
+  byId("ai-redaction-counts").textContent = "";
+  byId("ai-result").hidden = true;
+  byId("ai-summary").textContent = "";
+  byId("ai-state-message").textContent = "Hãy tạo bản xem trước đã che trước khi xác nhận.";
   updateAiControls();
 }
 
 const aiSend = button("Gửi bản đã che để nhận tư vấn", "ai-send", () => {}, "primary");
 aiSend.disabled = true;
 byId("ai-send-control").append(aiSend);
+const aiPreview = button("Tạo bản xem trước đã che", "ai-preview", () => {});
+byId("ai-preview-control").append(aiPreview);
+const aiTab = aiPreview;
+aiTab.setAttribute("aria-disabled", "true");
+aiTab.disabled = true;
+aiTab.title = "AI hỗ trợ · Chưa bật";
 
-for (const id of ["ai-opt-in", "ai-confirm", "ai-demo-state"]) {
+for (const id of ["ai-opt-in", "ai-confirm"]) {
   byId(id).addEventListener("change", updateAiControls);
 }
 
-aiSend.addEventListener("click", () => {
-  if (byId("ai-send").disabled) return;
-  byId("ai-summary").textContent =
-    "Hồ sơ tổng hợp minh họa cho thấy kinh nghiệm phù hợp cần được người phụ trách đối chiếu với tài liệu gốc.";
-  byId("ai-result").hidden = false;
-  byId("ai-state-message").textContent = "Đã nhận tư vấn minh họa. Con người vẫn quyết định tuyển dụng.";
+function aiContext() {
+  const file = aiCandidate.files.find((item) => item.bucket === "cv") || aiCandidate.files[0];
+  if (!file || !uploadSessionId) return null;
+  const text = [aiCandidate.experience_summary, aiCandidate.specialty, aiCandidate.highest_degree]
+    .filter(Boolean).join("\n");
+  return {
+    candidate_id: aiCandidate.code,
+    upload_id: uploadSessionId,
+    artifact_path: `${uploadSessionId}/attachments/${file.file_id}${file.extension}`,
+    text
+  };
+}
+
+aiPreview.addEventListener("click", async () => {
+  const context = aiContext();
+  aiPreviewReady = false;
+  byId("ai-confirm").checked = false;
+  byId("ai-confirm").disabled = true;
+  updateAiControls();
+  if (!context) {
+    byId("ai-state-message").textContent = "Ứng viên chưa có tài liệu phù hợp để tạo bản xem trước.";
+    return;
+  }
+  aiPreview.disabled = true;
+  byId("ai-state-message").textContent = "Đang tạo bản xem trước đã che…";
+  try {
+    const preview = await json("/api/ui/ai/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: context.text })
+    });
+    const samples = Array.isArray(preview.sample) ? preview.sample : [];
+    byId("ai-redaction-sample").replaceChildren(...samples.map((value) => make("li", value)));
+    const count = Object.values(preview.counts || {}).reduce((total, value) => total + value, 0);
+    byId("ai-redaction-counts").textContent = `Đã che ${count} mục thông tin nhạy cảm.`;
+    byId("ai-redaction-preview").hidden = false;
+    byId("ai-confirm").disabled = false;
+    aiPreviewReady = true;
+    byId("ai-state-message").textContent = "Bản xem trước đã sẵn sàng. Cần đủ hai xác nhận trước khi gửi.";
+  } catch (_error) {
+    byId("ai-state-message").textContent = "Không thể tạo bản xem trước. Không có dữ liệu nào được gửi.";
+  } finally {
+    aiPreview.disabled = false;
+    updateAiControls();
+  }
 });
 
-updateAiControls();
+aiSend.addEventListener("click", async () => {
+  if (byId("ai-send").disabled) return;
+  const context = aiContext();
+  aiSend.disabled = true;
+  byId("ai-state-message").textContent = "Đang chờ kết quả tư vấn…";
+  try {
+    const response = await json("/api/ui/ai/analyze", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...context, confirmed: true })
+    });
+    byId("ai-result").hidden = response.status !== "ok";
+    byId("ai-summary").textContent = response.status === "ok" && response.result
+      ? String(response.result.summary || "") : "";
+    byId("ai-state-message").textContent = response.status === "ok"
+      ? "Đã nhận tư vấn. Con người vẫn quyết định tuyển dụng."
+      : aiStateMessages[response.status] || aiStateMessages.schema_failure;
+  } catch (_error) {
+    byId("ai-result").hidden = true;
+    byId("ai-summary").textContent = "";
+    byId("ai-state-message").textContent = "Không thể nhận tư vấn. Không có yêu cầu tự động gửi lại.";
+  } finally {
+    updateAiControls();
+  }
+});
 
 byId("source-actions").append(
   button("Tải lại dữ liệu", "reload-data", openDialog),
