@@ -270,9 +270,9 @@ def test_m3_upload_candidate_attachment_listing(tmp_path):
     with zipfile.ZipFile(malformed, "w") as archive:
         archive.writestr("[Content_Types].xml", "<Types/>")
         archive.writestr("xl/workbook.xml", "<workbook/>")
-    assert _put(api, bad_session, "sheet", "malformed.xlsx", malformed.read_bytes()).status_code == 200
-    response = api.get(f"/api/uploads/{bad_session}")
-    assert response.status_code == 422 and response.json()["error"]["code"] == "invalid_uploaded_xlsx"
+    response = _put(api, bad_session, "sheet", "malformed.xlsx", malformed.read_bytes())
+    assert response.status_code == 415
+    assert response.json() == {"error": {"code": "unsafe_archive"}}
 
 
 def test_m3_upload_delete_session(tmp_path, monkeypatch):

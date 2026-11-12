@@ -346,10 +346,7 @@ class UploadStore:
                 except XlsxError as exc:
                     if "size limit" in str(exc):
                         raise UploadError(415, "xlsx_too_large", "Bảng tính vượt giới hạn an toàn")
-                    if "compression ratio" in str(exc):
-                        raise UploadError(415, "unsafe_archive", "Tệp nén vượt giới hạn an toàn")
-                    # Existing non-form behaviour reports malformed workbooks on listing.
-                    pass
+                    raise UploadError(415, "unsafe_archive", "Tệp nén vượt giới hạn an toàn")
                 if records is None:
                     with self._open_session_file(session, (folder, filename),
                             os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
