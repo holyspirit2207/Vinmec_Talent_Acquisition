@@ -60,6 +60,7 @@ let pdfZoom = 100;
 let rulesData = null;
 let loadedRuleCandidates = [];
 let activePosition = null;
+let detailNavigationGeneration = 0;
 
 function button(text, id, handler, className = "") {
   const item = make("button", text, className);
@@ -590,6 +591,7 @@ function renderDetail(item) {
 }
 
 async function routeDetail() {
+  const navigationGeneration = ++detailNavigationGeneration;
   const match = location.hash.match(/^#candidate\/(.+)$/);
   const rulesRoute = location.hash === "#positions";
   for (const element of document.querySelectorAll(".list-view")) {
@@ -604,12 +606,30 @@ async function routeDetail() {
     return;
   }
   if (!match) return;
+  let requestedCode;
+  let code;
   try {
-    const code = encodeURIComponent(decodeURIComponent(match[1]));
-    renderDetail(await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`));
+    requestedCode = decodeURIComponent(match[1]);
+    code = encodeURIComponent(requestedCode);
   } catch (_error) {
-    location.hash = "";
+    if (navigationGeneration === detailNavigationGeneration) location.hash = "";
+    return;
   }
+  let item;
+  try {
+    item = await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`);
+  } catch (_error) {
+    if (navigationGeneration === detailNavigationGeneration) location.hash = "";
+    return;
+  }
+  const currentMatch = location.hash.match(/^#candidate\/(.+)$/);
+  if (navigationGeneration !== detailNavigationGeneration || !currentMatch) return;
+  try {
+    if (decodeURIComponent(currentMatch[1]) !== requestedCode) return;
+  } catch (_error) {
+    return;
+  }
+  renderDetail(item);
 }
 
 function blankRule() {
