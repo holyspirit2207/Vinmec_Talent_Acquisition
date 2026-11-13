@@ -44,8 +44,11 @@ def _client(request: Request) -> FakeClient | None:
 def _state(request: Request) -> str | None:
     if not request.app.state.settings.ai_enabled:
         return "off"
-    if request.app.state.ai_budget is None:
+    budget = request.app.state.ai_budget
+    if budget is None:
         return "not_wired"
+    if not getattr(budget, "ready", True):
+        return "config_invalid"
     if _client(request) is None:
         return "config_invalid"
     return None

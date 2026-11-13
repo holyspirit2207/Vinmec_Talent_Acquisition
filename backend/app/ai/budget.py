@@ -147,6 +147,10 @@ class BudgetStore:
     def policy(self) -> BudgetPolicy | None:
         return self._policy
 
+    @property
+    def ready(self) -> bool:
+        return self._ready
+
     def _path(self) -> str:
         return os.path.join(self._data_dir, self._policy.state_filename)
 
