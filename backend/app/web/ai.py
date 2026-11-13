@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from app.ai.client import create_client
 from app.ai.injection import detect_injection
 from app.ai.normalize import normalize_text
 from app.ai.pipeline import run_pipeline
@@ -33,7 +34,11 @@ def _error(code: str) -> JSONResponse:
 
 def _client(request: Request) -> FakeClient | None:
     injected = request.app.state.ai_fake_client
-    return injected if callable(injected) else None
+    if callable(injected):
+        return injected
+    if not hasattr(request.state, "ai_live_client"):
+        request.state.ai_live_client = create_client()
+    return request.state.ai_live_client
 
 
 def _state(request: Request) -> str | None:
