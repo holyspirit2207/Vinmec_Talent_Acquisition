@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.ai.budget import BudgetStore
+from app.ai.client import AIClientError
 from app.config import Settings
 from app.main import create_app
 from app.ai.synthetic_gate import KEY_FILENAME
@@ -63,26 +64,72 @@ def test_invalid_config_has_distinct_state(tmp_path):
 
 
 def test_connection_failure_is_distinct_for_both_routes(tmp_path):
-    def failing(_value):
-        raise TimeoutError("synthetic timeout")
+    for index, failure in enumerate((TimeoutError, AIClientError)):
+        def failing(_value, failure=failure):
+            raise failure("synthetic refusal")
 
-    data = tmp_path / "data"
-    app = create_app(Settings(data_dir=data, ai_enabled=True), ai_client=failing)
+        case = tmp_path / str(index)
+        data = case / "data"
+        app = create_app(Settings(data_dir=data, ai_enabled=True), ai_client=failing)
+        key = data / KEY_FILENAME
+        key.write_bytes(TEST_KEY)
+        key.chmod(0o600)
+        route = client(app)
+        assert route.post("/api/ui/ai/test-connection", json={}).json()["status"] == "connection_failed"
+        assert route.post("/api/ui/ai/analyze", json=analyze_body(case)).json() == {
+            "status": "connection_failed", "result": None
+        }
+
+    class BrokenBudget:
+        def reserve(self, *_args):
+            raise RuntimeError("synthetic budget failure")
+
+    case = tmp_path / "non-client"
+    app = create_app(
+        Settings(data_dir=case / "data", ai_enabled=True),
+        ai_client=FakeClient(),
+        ai_budget=BrokenBudget(),
+    )
+    key = case / "data" / KEY_FILENAME
+    key.parent.mkdir(parents=True)
+    key.write_bytes(TEST_KEY)
+    key.chmod(0o600)
+    route = client(app)
+    with pytest.raises(RuntimeError, match="synthetic budget failure"):
+        route.post("/api/ui/ai/test-connection", json={})
+    assert route.post("/api/ui/ai/analyze", json=analyze_body(case)).json()["status"] == (
+        "schema_failure"
+    )
+
+    def programming_failure(_value):
+        raise RuntimeError("synthetic programming failure")
+
+    case = tmp_path / "programming"
+    data = case / "data"
+    app = create_app(Settings(data_dir=data, ai_enabled=True), ai_client=programming_failure)
     key = data / KEY_FILENAME
     key.write_bytes(TEST_KEY)
     key.chmod(0o600)
     route = client(app)
-    assert route.post("/api/ui/ai/test-connection", json={}).json()["status"] == "connection_failed"
-    assert route.post("/api/ui/ai/analyze", json=analyze_body(tmp_path)).json() == {
-        "status": "connection_failed", "result": None
-    }
+    with pytest.raises(RuntimeError, match="synthetic programming failure"):
+        route.post("/api/ui/ai/test-connection", json={})
+    assert route.post("/api/ui/ai/analyze", json=analyze_body(case)).json()["status"] == (
+        "schema_failure"
+    )
 
 
 def test_connection_model_category_distinguishes_live_and_fake(monkeypatch, tmp_path):
-    fake = FakeClient()
+    class FalseyFake(FakeClient):
+        def __bool__(self):
+            return False
+
+    fake = FalseyFake()
     fake_app = create_app(Settings(data_dir=tmp_path / "fake", ai_enabled=True), ai_client=fake)
     assert client(fake_app).post("/api/ui/ai/test-connection", json={}).json()["model_category"] == "injected_fake"
 
-    monkeypatch.setattr("app.web.ai.create_client", lambda: fake)
-    live_app = create_app(Settings(data_dir=tmp_path / "live", ai_enabled=True))
+    live = FakeClient()
+    monkeypatch.setattr("app.web.ai.create_client", lambda: live)
+    live_app = create_app(
+        Settings(data_dir=tmp_path / "live", ai_enabled=True), ai_client=object()
+    )
     assert client(live_app).post("/api/ui/ai/test-connection", json={}).json()["model_category"] == "live"
