@@ -135,5 +135,6 @@ def test_content_schema_and_authentication_failures_do_not_retry(
         case_path = tmp_path / str(index)
         route, _ = api(case_path)
         response = route.post("/api/ui/ai/analyze", json=analyze_body(case_path)).json()
-        assert response == {"status": "schema_failure", "result": None}
+        expected = "schema_failure" if failure == "output" else "connection_failed"
+        assert response == {"status": expected, "result": None}
         assert len(transport.requests) == 1

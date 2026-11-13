@@ -14,7 +14,8 @@ class FrozenModel(BaseModel):
 
 
 AIState = Literal[
-    "ok", "off", "budget_exhausted", "blocked_injection", "schema_failure", "not_wired"
+    "ok", "off", "budget_exhausted", "blocked_injection", "schema_failure", "not_wired",
+    "connection_failed", "config_invalid"
 ]
 
 
@@ -46,7 +47,7 @@ class AITestConnectionRequest(FrozenModel):
 
 class AITestConnectionResponse(FrozenModel):
     status: AIState
-    model_category: Literal["none", "injected_fake"]
+    model_category: Literal["none", "injected_fake", "live"]
     latency_bucket: Literal["none", "fast"]
 
 

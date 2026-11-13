@@ -42,6 +42,7 @@ class Settings(BaseModel):
     ai_model: str = Field(default="", exclude=True, repr=False)
     ai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     ai_allowed_hosts: str = Field(default="", exclude=True, repr=False)
+    ai_monthly_token_cap: int | None = Field(default=200_000, exclude=True, repr=False)
 
     @field_validator("candidate_code_column_title", mode="before")
     @classmethod
@@ -56,6 +57,12 @@ class Settings(BaseModel):
         source = {**_dotenv(Path(env_file)), **dict(os.environ if environ is None else environ)}
         token = source.get("SMARTSHEET_API_TOKEN") or None
         ai_enabled = source.get("AI_ENABLED", "") in {"1", "true"}
+        try:
+            ai_monthly_token_cap = int(source.get("AI_MONTHLY_TOKEN_CAP", "200000"))
+            if ai_monthly_token_cap <= 0:
+                ai_monthly_token_cap = None
+        except ValueError:
+            ai_monthly_token_cap = None
         return cls(
             app_host=source.get("APP_HOST", "127.0.0.1"),
             app_port=source.get("APP_PORT", "8000"),
@@ -73,6 +80,7 @@ class Settings(BaseModel):
             ai_model=source.get("AI_MODEL", ""),
             ai_api_key=source.get("AI_API_KEY") or None,
             ai_allowed_hosts=source.get("AI_ALLOWED_HOSTS", ""),
+            ai_monthly_token_cap=ai_monthly_token_cap,
         )
 
 

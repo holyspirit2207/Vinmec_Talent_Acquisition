@@ -47,7 +47,8 @@ def test_request_generation_rejects_stale_preview_and_analyze_but_accepts_curren
         assert "const generation = ++aiRequestGeneration" in handler
         assert handler.count("currentAiRequest(generation, candidateId)") >= 3
     assert 'json("/api/ui/ai/analyze"' in JS
-    for value in ("off", "budget_exhausted", "blocked_injection", "schema_failure"):
+    for value in ("off", "budget_exhausted", "blocked_injection", "schema_failure",
+                  "connection_failed", "config_invalid"):
         assert re.search(rf"\b{value}: \"[^\"]+\"", JS)
     assert "ai-demo-state" not in HTML + JS
     assert "aiPreviewReady = false" in analyze

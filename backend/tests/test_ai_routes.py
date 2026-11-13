@@ -124,7 +124,7 @@ def test_off_and_uninjected_factory_return_category_states(tmp_path):
     assert off.post("/api/ui/ai/analyze", json=analyze_body(tmp_path / "off")).json() == {
         "status": "off", "result": None}
     assert unwired.post("/api/ui/ai/analyze", json=analyze_body(tmp_path / "unwired")).json() == {
-        "status": "not_wired", "result": None}
+        "status": "config_invalid", "result": None}
 
 
 def test_injection_is_blocked_before_fake_or_budget(tmp_path):

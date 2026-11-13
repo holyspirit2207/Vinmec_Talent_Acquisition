@@ -879,6 +879,8 @@ const aiStateMessages = {
   not_wired: "AI chưa được kết nối. Không có dữ liệu nào được gửi ra ngoài.",
   budget_exhausted: "Đã hết ngân sách AI. Hãy thử lại sau; không có dữ liệu nào được gửi.",
   blocked_injection: "Đã chặn nội dung có dấu hiệu chèn lệnh. Hãy kiểm tra tài liệu thủ công.",
+  connection_failed: "Không thể kết nối với dịch vụ AI. Hãy thử lại sau.",
+  config_invalid: "Cấu hình AI không hợp lệ. Hãy kiểm tra cấu hình.",
   schema_failure: "Kết quả AI sai cấu trúc và đã bị loại bỏ. Hãy đánh giá hồ sơ thủ công."
 };
 
