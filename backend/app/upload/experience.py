@@ -42,7 +42,7 @@ class ExperienceResult:
 
 @dataclass(frozen=True, slots=True)
 class ExperienceComparison:
-    stated_years: float | None
+    stated_years: float | str | None
     statuses: tuple[str, ...]
 
 
@@ -132,16 +132,46 @@ def parse_experience(text: str, today: date) -> ExperienceResult:
 def compare_experience(result: ExperienceResult, stated: object,
         minimum_years: int | None) -> ExperienceComparison:
     """Compare months using an inclusive six-month tolerance."""
-    match = _STATED.fullmatch(_fold(str(stated))) if stated is not None else None
-    stated_years = float(match["years"]) if match else None
+    folded = " ".join(_fold(str(stated)).split()) if stated is not None else ""
+    band: str | None = None
+    stated_years: float | str | None = None
+
+    if stated is None or folded in {"", "none"}:
+        stated_years = None
+    elif folded == "duoi 1 nam":
+        band = "under_1"
+        stated_years = "Dưới 1 năm"
+    elif folded == "tren 20 nam":
+        band = "over_20"
+        stated_years = "Trên 20 năm"
+    elif folded == "chua co kinh nghiem":
+        stated_years = 0.0
+    else:
+        clean = folded.replace(",", ".")
+        match = _STATED.fullmatch(clean)
+        stated_years = float(match["years"]) if match else None
+
     statuses: list[str] = []
     if stated_years is None:
         statuses.append("no_stated")
     elif result.total_months is not None:
-        delta = result.total_months - stated_years * 12
-        statuses.append("matches" if abs(delta) <= TOLERANCE_MONTHS else
-            "differs_over" if delta > 0 else "differs_under")
-    if minimum_years is not None and result.total_months is not None:
-        statuses.append("meets_minimum" if result.total_months + TOLERANCE_MONTHS >= minimum_years * 12
-            else "below_minimum")
+        if band == "under_1":
+            statuses.append("matches" if result.total_months < 12 + TOLERANCE_MONTHS else "differs_over")
+        elif band == "over_20":
+            statuses.append("matches" if result.total_months >= 240 - TOLERANCE_MONTHS else "differs_under")
+        else:
+            delta = result.total_months - stated_years * 12
+            statuses.append("matches" if abs(delta) <= TOLERANCE_MONTHS else
+                "differs_over" if delta > 0 else "differs_under")
+
+    if minimum_years is not None:
+        if band == "under_1":
+            min_months = 0
+        elif band == "over_20":
+            min_months = 20 * 12
+        else:
+            min_months = result.total_months
+        if min_months is not None:
+            statuses.append("meets_minimum" if min_months + TOLERANCE_MONTHS >= minimum_years * 12
+                else "below_minimum")
     return ExperienceComparison(stated_years, tuple(statuses))

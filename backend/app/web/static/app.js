@@ -333,7 +333,11 @@ function renderList(data) {
     cell(
       row,
       "Kinh nghiệm",
-      item.years_experience === null ? "Chưa cập nhật" : `${item.years_experience} năm`
+      item.years_experience === null || item.years_experience === undefined
+        ? "Chưa cập nhật"
+        : typeof item.years_experience === "string"
+          ? item.years_experience
+          : `${item.years_experience} năm`
     );
     const documents = make("div", undefined, "document-summary");
     const done = item.doc_done ?? 0;
@@ -528,7 +532,11 @@ function renderFacts(item) {
     || statuses.has("input_truncated") || statuses.has("end_before_start");
   const computed = unknown ? "Cần xem thủ công"
     : `${Math.floor(experience.total_months / 12)} năm ${experience.total_months % 12} tháng`;
-  const stated = experience.stated_years === null ? "Cần xem thủ công" : `${experience.stated_years} năm`;
+  const stated = experience.stated_years === null
+    ? "Cần xem thủ công"
+    : typeof experience.stated_years === "string"
+      ? experience.stated_years
+      : `${experience.stated_years} năm`;
   const differs = statuses.has("differs_over") || statuses.has("differs_under");
   const experienceState = unknown ? "Cần xem thủ công" : differs ? "Khác số năm đã khai"
     : statuses.has("below_minimum") ? "Chưa đạt yêu cầu" : "Đạt";
