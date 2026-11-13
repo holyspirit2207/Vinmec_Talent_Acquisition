@@ -44,8 +44,10 @@ def _client(request: Request) -> FakeClient | None:
 def _state(request: Request) -> str | None:
     if not request.app.state.settings.ai_enabled:
         return "off"
-    if _client(request) is None:
+    if request.app.state.ai_budget is None:
         return "not_wired"
+    if _client(request) is None:
+        return "config_invalid"
     return None
 
 
@@ -65,6 +67,19 @@ class _BudgetProbe:
 
     def finish(self, *args):
         return self.budget.finish(*args)
+
+
+class _ClientProbe:
+    def __init__(self, client):
+        self.client = client
+        self.failed = False
+
+    def __call__(self, value):
+        try:
+            return self.client(value)
+        except Exception:
+            self.failed = True
+            raise
 
 
 @router.post("/preview", response_model=AIPreviewResponse)
@@ -87,23 +102,26 @@ def analyze(body: AIAnalyzeRequest, request: Request):
         return _analyze_response(state)
     try:
         budget = _BudgetProbe(request.app.state.ai_budget)
+        client = _ClientProbe(_client(request))
         result = run_pipeline(
             Path(body.artifact_path),
             request.app.state.settings.data_dir,
             body.candidate_id,
             body.upload_id,
             budget,
-            _client(request),
+            client,
         )
         if budget.exhausted:
             return _analyze_response("budget_exhausted")
+        if client.failed:
+            return _analyze_response("connection_failed")
         if not result.accepted:
             if detect_injection(normalize_text(body.text).text).blocked:
                 return _analyze_response("blocked_injection")
             return _analyze_response("schema_failure")
         return _analyze_response("ok", result.payload())
     except Exception:
-        return _analyze_response("schema_failure")
+        return _analyze_response("connection_failed")
 
 
 @router.post("/test-connection", response_model=AITestConnectionResponse)
@@ -122,12 +140,15 @@ def test_connection(_body: AITestConnectionRequest, request: Request):
                 status="budget_exhausted", model_category="none", latency_bucket="none"
             )
         reservation = reserved.reservation
-        _client(request)(_CONNECTION_PROBE)
+        client = _client(request)
+        client(_CONNECTION_PROBE)
         finished = budget.finish(reservation, "connection-test", True, "fast")
         reservation = ""
         status = "ok" if finished.ok else "schema_failure"
         return AITestConnectionResponse(
-            status=status, model_category="injected_fake", latency_bucket="fast"
+            status=status,
+            model_category="injected_fake" if request.app.state.ai_fake_client else "live",
+            latency_bucket="fast",
         )
     except Exception:
         if reservation:
@@ -136,5 +157,5 @@ def test_connection(_body: AITestConnectionRequest, request: Request):
             except Exception:
                 pass
         return AITestConnectionResponse(
-            status="schema_failure", model_category="none", latency_bucket="none"
+            status="connection_failed", model_category="none", latency_bucket="none"
         )

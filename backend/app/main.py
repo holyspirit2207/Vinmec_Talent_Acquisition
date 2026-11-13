@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import logging
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -17,6 +18,7 @@ from .web.candidates_api import router as candidates_router
 from .web.rules_api import router as rules_router
 from .web.ai import router as ai_router
 from .upload.store import UploadError, UploadStore
+from .ai.budget import BudgetStore
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,16 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
     app.state.job_manager = JobManager(app.state.settings)
     app.state.ai_fake_client = ai_client
     app.state.ai_budget = ai_budget
+    if (
+        app.state.settings.ai_enabled
+        and app.state.ai_budget is None
+        and app.state.settings.ai_monthly_token_cap is not None
+    ):
+        app.state.ai_budget = BudgetStore(
+            app.state.settings.data_dir,
+            app.state.settings.ai_monthly_token_cap,
+            time.time,
+        )
     app.add_middleware(LoopbackGuardMiddleware)
     app.include_router(page_router)
     app.include_router(router)
