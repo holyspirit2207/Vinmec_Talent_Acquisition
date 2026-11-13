@@ -308,8 +308,23 @@
         <p id="upload-error" role="alert" hidden></p>
         <div id="upload-actions" class="actions"></div>
       </section>
-      <section class="way off" aria-disabled="true">
-        <h3><span class="tag">Cách 2</span> Đồng bộ Smartsheet <small>Sắp có</small></h3>
+      <section class="way">
+        <h3><span class="tag">Cách 2</span> Kết nối Smartsheet</h3>
+        <label for="smartsheet-token">Mã truy cập Smartsheet</label>
+        <input id="smartsheet-token" type="password" autocomplete="off" maxlength="200">
+        <label for="smartsheet-sheet-id">ID bảng tính</label>
+        <input id="smartsheet-sheet-id" type="text" inputmode="numeric" maxlength="20">
+        <label class="confirm" for="smartsheet-confirm">
+          <input id="smartsheet-confirm" type="checkbox" required>
+          Tôi xác nhận sẽ kết nối dữ liệu thật.
+        </label>
+        <p id="smartsheet-status" role="status" aria-live="polite">Chưa kết nối.</p>
+        <div id="smartsheet-result" class="preview-result" hidden>
+          <p><strong>Tên bảng:</strong> <span id="smartsheet-name"></span></p>
+          <p><strong>Số dòng:</strong> <span id="smartsheet-rows"></span></p>
+          <p><strong>Số cột khớp biểu mẫu:</strong> <span id="smartsheet-columns"></span></p>
+        </div>
+        <div id="smartsheet-actions" class="actions"></div>
       </section>
       <p class="fine">Dữ liệu chỉ được xử lý trên máy này và tự xoá sau 60 phút không sử dụng.</p>
       <div id="dialog-actions" class="actions"></div>
