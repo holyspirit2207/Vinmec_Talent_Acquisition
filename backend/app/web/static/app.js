@@ -598,8 +598,8 @@ async function routeDetail() {
   const navigationGeneration = ++detailNavigationGeneration;
   const match = location.hash.match(/^#candidate\/(.+)$/);
   const rulesRoute = location.hash === "#positions";
-  aiRequestGeneration += 1;
-  aiCandidate = null;
+  if (typeof aiRequestGeneration !== "undefined") aiRequestGeneration += 1;
+  if (typeof aiCandidate !== "undefined") aiCandidate = null;
   for (const element of document.querySelectorAll(".list-view")) {
     element.hidden = Boolean(match) || rulesRoute;
   }
