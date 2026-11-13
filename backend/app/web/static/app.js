@@ -64,6 +64,22 @@ let aiCandidate = null;
 let aiPreviewReady = false;
 let aiRequestGeneration = 0;
 let detailNavigationGeneration = 0;
+let smartsheetHandle = null;
+
+const smartsheetMessages = {
+  real_data_disabled: "Kết nối dữ liệu thật chưa được bật. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  confirmation_required: "Bạn cần xác nhận dữ liệu thật. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  invalid_request: "Token hoặc ID bảng tính không hợp lệ. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  handle_expired: "Kết nối đã hết hạn. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  token_invalid: "Token Smartsheet không hợp lệ. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  forbidden: "Token không có quyền đọc bảng tính. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  sheet_not_found: "Không tìm thấy bảng tính. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  rate_limited: "Smartsheet đang giới hạn yêu cầu. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  connection_failed: "Không thể kết nối Smartsheet. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  invalid_response: "Phản hồi Smartsheet không hợp lệ. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  request_failed: "Không thể hoàn tất yêu cầu. Cách 1 (tải tệp lên) vẫn hoạt động.",
+  "Failed to fetch": "Không kết nối được ứng dụng. Cách 1 (tải tệp lên) vẫn hoạt động."
+};
 
 function button(text, id, handler, className = "") {
   const item = make("button", text, className);
@@ -861,6 +877,65 @@ function closeDialog() {
   if (restoreFocus) restoreFocus.focus();
 }
 
+function smartsheetStatus(message) {
+  byId("smartsheet-status").textContent = message;
+}
+
+function updateSmartsheetConnect() {
+  byId("smartsheet-connect").disabled = !byId("smartsheet-confirm").checked;
+}
+
+async function connectSmartsheet() {
+  const token = byId("smartsheet-token").value;
+  const sheetId = byId("smartsheet-sheet-id").value;
+  byId("smartsheet-token").value = "";
+  byId("smartsheet-connect").disabled = true;
+  smartsheetStatus("Đang kết nối…");
+  try {
+    const connected = await json("/api/smartsheet/connect", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, sheet_id: sheetId, confirm_real_data: true })
+    });
+    smartsheetHandle = connected.handle;
+    const preview = await json("/api/smartsheet/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle: smartsheetHandle })
+    });
+    byId("smartsheet-name").textContent = preview.sheet_name;
+    byId("smartsheet-rows").textContent = String(preview.row_count);
+    byId("smartsheet-columns").textContent =
+      `${preview.recognized_form_columns}/${preview.form_columns_total} (${preview.column_count} cột)`;
+    byId("smartsheet-result").hidden = false;
+    byId("smartsheet-disconnect").hidden = false;
+    smartsheetStatus("Đã kết nối chỉ đọc.");
+  } catch (error) {
+    smartsheetHandle = null;
+    byId("smartsheet-result").hidden = true;
+    byId("smartsheet-disconnect").hidden = true;
+    smartsheetStatus(smartsheetMessages[error.message] || smartsheetMessages.request_failed);
+  } finally {
+    updateSmartsheetConnect();
+  }
+}
+
+async function disconnectSmartsheet() {
+  const handle = smartsheetHandle;
+  smartsheetHandle = null;
+  if (handle) {
+    try {
+      await json("/api/smartsheet/disconnect", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handle })
+      });
+    } catch (_error) {
+      // Local state is cleared even when the already-expired server handle is gone.
+    }
+  }
+  byId("smartsheet-result").hidden = true;
+  byId("smartsheet-disconnect").hidden = true;
+  smartsheetStatus("Đã ngắt kết nối.");
+}
+
 byId("header-actions").append(
   button("Tải dữ liệu lên", "open-import", openDialog, "primary"),
   button("Đồng bộ Smartsheet", "sync", () => {}),
@@ -1017,6 +1092,12 @@ byId("source-actions").append(
 );
 byId("delete-upload").hidden = !uploadSessionId;
 byId("upload-actions").append(button("Tải lên", "start-upload", startUpload));
+const smartsheetConnect = button("Kết nối", "smartsheet-connect", connectSmartsheet, "primary");
+const smartsheetDisconnect = button("Ngắt kết nối", "smartsheet-disconnect", disconnectSmartsheet);
+smartsheetConnect.disabled = true;
+smartsheetDisconnect.hidden = true;
+byId("smartsheet-actions").append(smartsheetConnect, smartsheetDisconnect);
+byId("smartsheet-confirm").addEventListener("change", updateSmartsheetConnect);
 byId("dialog-actions").append(button("Huỷ", "cancel-import", closeDialog));
 
 const toolbar = byId("pdf-toolbar");

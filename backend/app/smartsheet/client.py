@@ -54,7 +54,10 @@ class ReadOnlyClient:
         self._host = urlsplit(self.base_url).hostname
         self._retry, self._sleep, self._clock, self._jitter = retry, sleep, clock, jitter
         inner = transport or httpx.HTTPTransport()
-        self._client = httpx.Client(transport=GuardedTransport(inner), timeout=15.0)
+        self._client = httpx.Client(
+            transport=GuardedTransport(inner), timeout=15.0,
+            trust_env=False, follow_redirects=False,
+        )
         self._token = token
 
     @staticmethod

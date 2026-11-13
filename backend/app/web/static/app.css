@@ -574,6 +574,20 @@ button:disabled {
   margin-top: 10px;
 }
 
+.way .confirm {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+
+.way .confirm input {
+  width: auto;
+  min-height: auto;
+}
+
+.preview-result p {
+  margin-bottom: 6px;
+}
+
 input,
 select {
   width: 100%;

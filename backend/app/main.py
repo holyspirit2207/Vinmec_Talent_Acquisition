@@ -17,18 +17,22 @@ from .web.uploads import router as upload_router
 from .web.candidates_api import router as candidates_router
 from .web.rules_api import router as rules_router
 from .web.ai import router as ai_router
+from .web.smartsheet_preview import ConnectionStore, router as smartsheet_preview_router
 from .upload.store import UploadError, UploadStore
 from .ai.budget import BudgetStore
 
 log = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=None,
+               smartsheet_transport=None) -> FastAPI:
     app = FastAPI(title="Recruitment Dossier API", version="0.1.0")
     app.state.settings = settings or get_settings()
     app.state.job_manager = JobManager(app.state.settings)
     app.state.ai_fake_client = ai_client
     app.state.ai_budget = ai_budget
+    app.state.smartsheet_transport = smartsheet_transport
+    app.state.smartsheet_connections = ConnectionStore()
     if (
         app.state.settings.ai_enabled
         and app.state.ai_budget is None
@@ -46,6 +50,7 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
     app.include_router(candidates_router)
     app.include_router(rules_router)
     app.include_router(ai_router)
+    app.include_router(smartsheet_preview_router)
 
     try:
         UploadStore(app.state.settings.data_dir).purge_all()
@@ -54,7 +59,7 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith("/api/ui/ai/"):
+        if request.url.path.startswith(("/api/ui/ai/", "/api/smartsheet/")):
             return JSONResponse({"error": {"code": "invalid_request"}}, status_code=422)
         return await request_validation_exception_handler(request, exc)
 

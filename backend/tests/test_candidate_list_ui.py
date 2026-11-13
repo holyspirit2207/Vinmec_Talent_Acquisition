@@ -22,7 +22,7 @@ def test_candidate_shell_and_exact_navigation_copy():
     for text in ("Hồ sơ ứng viên", "Ứng viên", "Vị trí tuyển dụng", "Đồng bộ", "Cài đặt", "Sắp có"):
         assert text in HTML
     assert 'aria-current="page"' in HTML
-    assert HTML.count('aria-disabled="true"') >= 4
+    assert HTML.count('aria-disabled="true"') >= 3
 
     parser = Tags()
     parser.feed(HTML)
