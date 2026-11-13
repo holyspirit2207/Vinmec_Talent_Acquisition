@@ -60,7 +60,7 @@ class CandidateListItem(FrozenModel):
     khoi: str
     position: str
     department: str
-    years_experience: int | None
+    years_experience: int | str | None
     file_count: int = Field(ge=0)
     doc_status: str
     cv_evaluation: str
@@ -121,7 +121,7 @@ class CandidateDetail(FrozenModel):
     khoi: str
     position: str
     department: str
-    years_experience: int | None
+    years_experience: int | str | None
     highest_degree: str
     specialty: str
     practising_certificate: bool | None

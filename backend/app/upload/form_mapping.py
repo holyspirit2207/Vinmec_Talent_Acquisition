@@ -84,7 +84,7 @@ class CandidateRecord:
     position: str
     department: str
     licence_present: bool
-    experience_years: int | None
+    experience_years: int | str | None
     highest_degree: str
     practising_certificate: bool | None
     consent: bool | None
@@ -118,9 +118,21 @@ def _boolean(value: str) -> bool | None:
     return None
 
 
-def _years(value: str) -> int | None:
+def _years(value: str) -> int | str | None:
     stripped = value.strip()
-    return int(stripped) if re.fullmatch(r"[0-9]+", stripped) else None
+    if not stripped:
+        return None
+    if re.fullmatch(r"[0-9]+([.,]0+)?", stripped):
+        return int(re.split(r"[.,]", stripped)[0])
+    folded = " ".join("".join(char for char in unicodedata.normalize("NFD", stripped).casefold()
+        if unicodedata.category(char) != "Mn").replace("đ", "d").split())
+    if folded == "chua co kinh nghiem":
+        return 0
+    if folded == "duoi 1 nam":
+        return "Dưới 1 năm"
+    if folded == "tren 20 nam":
+        return "Trên 20 năm"
+    return None
 
 
 def _approved_evaluation(value: str) -> str:
@@ -135,7 +147,7 @@ def _date(value: str) -> str:
     try:
         if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", stripped):
             number = float(stripped)
-            if number < 1 or not number.is_integer():
+            if number < 1:
                 return ""
             return (date(1899, 12, 30) + timedelta(days=int(number))).isoformat()
         if re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", stripped):

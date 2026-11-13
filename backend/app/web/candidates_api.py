@@ -25,7 +25,7 @@ CHECKLIST_ORDER = ("cv", "degree", "practising_certificate", "health_certificate
 
 class CandidateExperience(FrozenModel):
     total_months: int | None
-    stated_years: float | None
+    stated_years: float | str | None
     status: tuple[str, ...]
 
 
