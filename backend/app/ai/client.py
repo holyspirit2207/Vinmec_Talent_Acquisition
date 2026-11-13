@@ -106,7 +106,7 @@ def create_client(
             clock,
         )
         if not result.ok:
-            raise AIClientError("ai_client_refused")
+            raise AIClientError("ai_client_transport")
         try:
             decoded = json.loads(result.body)
             content = decoded["choices"][0]["message"]["content"]

@@ -1,12 +1,16 @@
 """Regression tests for production AI dependency wiring and failure states."""
 
+from pathlib import Path
 import socket
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.ai.budget import BudgetStore
-from app.ai.client import AIClientError
+from app.ai.client import AIClientError, create_client
+from app.ai.transport import ConnectionResponse
+from tests.test_ai_live_wiring import configured, make_client, FakeTransport, PUBLIC_IP
+from tests.redteam_corpus import docx
 from app.config import Settings
 from app.main import create_app
 from app.ai.synthetic_gate import KEY_FILENAME
@@ -57,7 +61,8 @@ def test_injected_budget_is_preserved(tmp_path):
     assert app.state.ai_budget is budget
 
 
-def test_invalid_config_has_distinct_state(tmp_path):
+def test_invalid_config_has_distinct_state(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.web.ai.create_client", lambda: create_client(configured(AI_MODEL="")))
     app = create_app(Settings(data_dir=tmp_path, ai_enabled=True))
     response = client(app).post("/api/ui/ai/test-connection", json={}).json()
     assert response == {"status": "config_invalid", "model_category": "none", "latency_bucket": "none"}
@@ -66,7 +71,7 @@ def test_invalid_config_has_distinct_state(tmp_path):
 def test_connection_failure_is_distinct_for_both_routes(tmp_path):
     for index, failure in enumerate((TimeoutError, AIClientError)):
         def failing(_value, failure=failure):
-            raise failure("synthetic refusal")
+            raise failure("ai_client_transport")
 
         case = tmp_path / str(index)
         data = case / "data"
@@ -133,3 +138,57 @@ def test_connection_model_category_distinguishes_live_and_fake(monkeypatch, tmp_
         Settings(data_dir=tmp_path / "live", ai_enabled=True), ai_client=object()
     )
     assert client(live_app).post("/api/ui/ai/test-connection", json={}).json()["model_category"] == "live"
+
+
+@pytest.mark.parametrize("failure", ["invalid_config", "dns"])
+def test_config_refusal_stays_config_invalid(failure, monkeypatch, tmp_path):
+    def refused_resolver(_host):
+        raise OSError("synthetic resolver refusal")
+
+    values = configured(AI_MODEL="") if failure == "invalid_config" else configured()
+    monkeypatch.setattr(
+        "app.web.ai.create_client",
+        lambda: create_client(values, resolver=refused_resolver),
+    )
+    app = create_app(Settings(data_dir=tmp_path, ai_enabled=True))
+    assert client(app).post("/api/ui/ai/test-connection", json={}).json() == {
+        "status": "config_invalid", "model_category": "none", "latency_bucket": "none"
+    }
+
+
+@pytest.mark.parametrize("route_name", ["test-connection", "analyze"])
+@pytest.mark.parametrize("failure", ["transport", "json", "choices", "content"])
+def test_live_failure_boundaries(route_name, failure, monkeypatch, tmp_path, caplog):
+    marker = "SYNTHETIC_RESPONSE_MUST_NOT_LEAK"
+    payloads = {"json": marker.encode(), "choices": b"{}",
+                "content": b'{"choices":[{"message":{"content":42}}]}'}
+
+    def transport(_request):
+        return ConnectionResponse(
+            401 if failure == "transport" else 200,
+            (payloads.get(failure, marker.encode()),), PUBLIC_IP, True,
+        )
+
+    live = make_client(transport)
+    monkeypatch.setattr("app.web.ai.create_client", lambda: live)
+    app = create_app(Settings(data_dir=tmp_path / "data", ai_enabled=True))
+    key = tmp_path / "data" / KEY_FILENAME
+    key.write_bytes(TEST_KEY)
+    key.chmod(0o600)
+    body = analyze_body(tmp_path) if route_name == "analyze" else {}
+    response = client(app).post(f"/api/ui/ai/{route_name}", json=body)
+    expected = "connection_failed" if route_name == "test-connection" or failure == "transport" else "schema_failure"
+    assert response.json()["status"] == expected
+    assert marker not in response.text + caplog.text
+
+
+def test_unsigned_artifact_remains_schema_failure(monkeypatch, tmp_path):
+    transport = FakeTransport()
+    monkeypatch.setattr("app.web.ai.create_client", lambda: make_client(transport))
+    app = create_app(Settings(data_dir=tmp_path / "data", ai_enabled=True))
+    body = analyze_body(tmp_path)
+    Path(body["artifact_path"]).write_bytes(docx("Synthetic skill"))
+    assert client(app).post("/api/ui/ai/analyze", json=body).json() == {
+        "status": "schema_failure", "result": None
+    }
+    assert transport.requests == []

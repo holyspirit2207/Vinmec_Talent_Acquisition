@@ -77,7 +77,10 @@ class _ClientProbe:
     def __call__(self, value):
         try:
             return self.client(value)
-        except (AIClientError, TimeoutError):
+        except AIClientError as exc:
+            self.failed = exc.args == ("ai_client_transport",)
+            raise
+        except TimeoutError:
             self.failed = True
             raise
 
