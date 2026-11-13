@@ -192,3 +192,54 @@ def test_unsigned_artifact_remains_schema_failure(monkeypatch, tmp_path):
         "status": "schema_failure", "result": None
     }
     assert transport.requests == []
+
+
+def test_unusable_budget_store_test_connection_reports_config_invalid(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    data.chmod(0o755)
+    fake = FakeClient()
+    app = create_app(Settings(data_dir=data, ai_enabled=True), ai_client=fake)
+    assert app.state.ai_budget.ready is False
+    response = client(app).post("/api/ui/ai/test-connection", json={}).json()
+    assert response == {
+        "status": "config_invalid",
+        "model_category": "none",
+        "latency_bucket": "none",
+    }
+    assert fake.calls == []
+
+
+def test_unusable_budget_store_analyze_reports_config_invalid(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    data.chmod(0o755)
+    fake = FakeClient()
+    app = create_app(Settings(data_dir=data, ai_enabled=True), ai_client=fake)
+    assert app.state.ai_budget.ready is False
+    response = client(app).post("/api/ui/ai/analyze", json=analyze_body(tmp_path)).json()
+    assert response == {"status": "config_invalid", "result": None}
+    assert fake.calls == []
+
+
+def test_budget_store_on_0700_perm_still_works(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    data.chmod(0o700)
+    fake = FakeClient()
+    app = create_app(Settings(data_dir=data, ai_enabled=True), ai_client=fake)
+    assert app.state.ai_budget.ready is True
+    key = data / KEY_FILENAME
+    key.write_bytes(TEST_KEY)
+    key.chmod(0o600)
+    route = client(app)
+    connection = route.post("/api/ui/ai/test-connection", json={}).json()
+    assert connection == {
+        "status": "ok",
+        "model_category": "injected_fake",
+        "latency_bucket": "fast",
+    }
+    analyze = route.post("/api/ui/ai/analyze", json=analyze_body(tmp_path)).json()
+    assert analyze["status"] == "ok"
+    assert analyze["result"] is not None
+    assert len(fake.calls) == 2

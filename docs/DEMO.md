@@ -14,7 +14,7 @@ Gói có Excel form thật về cấu trúc, thư mục `UV-00001`…`UV-00005`,
 
 ## 2. Khởi động (1 phút)
 
-Từ thư mục gốc repository, Linux/macOS chạy đúng lệnh sau. `DATA_DIR` nằm ngoài repository và chế độ upload được bật:
+Từ thư mục gốc repository, Linux/macOS chạy đúng lệnh sau. `DATA_DIR` nằm ngoài repository và chế độ upload được bật. Thư mục `DATA_DIR` phải là thư mục chỉ người dùng hiện tại có quyền truy cập (Linux/macOS: `chmod 700`), nếu không AI sẽ báo `config_invalid`:
 
 ```bash
 APP_HOST=127.0.0.1 APP_PORT=8765 DATA_DIR=/tmp/vinmec-demo-data UI_REAL_DATA_ENABLED=1 bash scripts/start.sh
