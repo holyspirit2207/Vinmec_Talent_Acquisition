@@ -128,3 +128,18 @@ retention, gateway non-training, provider billing behavior, or a fair hiring
 decision. The only enforceable guarantees are local checks that deny egress or
 reject output. The human decision-maker must independently verify any accepted
 advisory summary.
+
+## M3-AI-15 live boundary
+
+The optional client is created only when `AI_ENABLED` is true and all required
+process-environment values validate. It does not load `.env`, provide a default
+model, follow redirects, or use environment proxies. The only supported calls
+are the fixed connection sentence and one synthetic-CV summary through the
+complete guardrail pipeline. Authentication, content, and schema failures do
+not retry.
+
+The live smoke is not an automated or pre-merge check. After merge, the user may
+separately approve and configure the process environment, use **Test AI
+connection**, and then summarize one HMAC-marked synthetic CV. Evidence may keep
+only the status category and latency bucket; it must not keep credentials, the
+gateway URL, prompt content, or model output.
