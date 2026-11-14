@@ -101,7 +101,7 @@ def test_synthetic_summary_uses_one_request_through_pipeline(tmp_path, monkeypat
     )
     transport = FakeTransport(content=output)
     live_client = make_client(transport)
-    monkeypatch.setattr("app.web.ai.create_client", lambda: live_client)
+    monkeypatch.setattr("app.web.ai.create_client", lambda *a, **k: live_client)
     route, _ = api(tmp_path)
     response = route.post("/api/ui/ai/analyze", json=analyze_body(tmp_path)).json()
     assert response["status"] == "ok"
@@ -131,7 +131,7 @@ def test_content_schema_and_authentication_failures_do_not_retry(
     for index, (status, content) in enumerate(cases):
         transport = FakeTransport(status=status, content=content)
         live_client = make_client(transport)
-        monkeypatch.setattr("app.web.ai.create_client", lambda: live_client)
+        monkeypatch.setattr("app.web.ai.create_client", lambda *a, **k: live_client)
         case_path = tmp_path / str(index)
         route, _ = api(case_path)
         response = route.post("/api/ui/ai/analyze", json=analyze_body(case_path)).json()

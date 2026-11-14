@@ -23,6 +23,12 @@ def _dotenv(path: Path) -> dict[str, str]:
     return values
 
 
+def env_source(
+    environ: Mapping[str, str] | None = None, env_file: Path | str = ".env"
+) -> dict[str, str]:
+    return {**_dotenv(Path(env_file)), **(os.environ if environ is None else environ)}
+
+
 class Settings(BaseModel):
     """Runtime settings; secrets stay wrapped and are never serialized."""
 
@@ -54,7 +60,7 @@ class Settings(BaseModel):
     def from_env(
         cls, environ: Mapping[str, str] | None = None, env_file: Path | str = ".env"
     ) -> "Settings":
-        source = {**_dotenv(Path(env_file)), **dict(os.environ if environ is None else environ)}
+        source = env_source(environ=environ, env_file=env_file)
         token = source.get("SMARTSHEET_API_TOKEN") or None
         ai_enabled = source.get("AI_ENABLED", "") in {"1", "true"}
         try:

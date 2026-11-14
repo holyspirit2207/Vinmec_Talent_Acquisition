@@ -62,7 +62,7 @@ def test_injected_budget_is_preserved(tmp_path):
 
 
 def test_invalid_config_has_distinct_state(monkeypatch, tmp_path):
-    monkeypatch.setattr("app.web.ai.create_client", lambda: create_client(configured(AI_MODEL="")))
+    monkeypatch.setattr("app.web.ai.create_client", lambda *_args, **_kwargs: create_client(configured(AI_MODEL="")))
     app = create_app(Settings(data_dir=tmp_path, ai_enabled=True))
     response = client(app).post("/api/ui/ai/test-connection", json={}).json()
     assert response == {"status": "config_invalid", "model_category": "none", "latency_bucket": "none"}
@@ -133,7 +133,7 @@ def test_connection_model_category_distinguishes_live_and_fake(monkeypatch, tmp_
     assert client(fake_app).post("/api/ui/ai/test-connection", json={}).json()["model_category"] == "injected_fake"
 
     live = FakeClient()
-    monkeypatch.setattr("app.web.ai.create_client", lambda: live)
+    monkeypatch.setattr("app.web.ai.create_client", lambda *_args, **_kwargs: live)
     live_app = create_app(
         Settings(data_dir=tmp_path / "live", ai_enabled=True), ai_client=object()
     )
@@ -148,7 +148,7 @@ def test_config_refusal_stays_config_invalid(failure, monkeypatch, tmp_path):
     values = configured(AI_MODEL="") if failure == "invalid_config" else configured()
     monkeypatch.setattr(
         "app.web.ai.create_client",
-        lambda: create_client(values, resolver=refused_resolver),
+        lambda *_args, **_kwargs: create_client(values, resolver=refused_resolver),
     )
     app = create_app(Settings(data_dir=tmp_path, ai_enabled=True))
     assert client(app).post("/api/ui/ai/test-connection", json={}).json() == {
@@ -170,7 +170,7 @@ def test_live_failure_boundaries(route_name, failure, monkeypatch, tmp_path, cap
         )
 
     live = make_client(transport)
-    monkeypatch.setattr("app.web.ai.create_client", lambda: live)
+    monkeypatch.setattr("app.web.ai.create_client", lambda *_args, **_kwargs: live)
     app = create_app(Settings(data_dir=tmp_path / "data", ai_enabled=True))
     key = tmp_path / "data" / KEY_FILENAME
     key.write_bytes(TEST_KEY)
@@ -184,7 +184,7 @@ def test_live_failure_boundaries(route_name, failure, monkeypatch, tmp_path, cap
 
 def test_unsigned_artifact_remains_schema_failure(monkeypatch, tmp_path):
     transport = FakeTransport()
-    monkeypatch.setattr("app.web.ai.create_client", lambda: make_client(transport))
+    monkeypatch.setattr("app.web.ai.create_client", lambda *_args, **_kwargs: make_client(transport))
     app = create_app(Settings(data_dir=tmp_path / "data", ai_enabled=True))
     body = analyze_body(tmp_path)
     Path(body["artifact_path"]).write_bytes(docx("Synthetic skill"))
@@ -243,3 +243,86 @@ def test_budget_store_on_0700_perm_still_works(tmp_path):
     assert analyze["status"] == "ok"
     assert analyze["result"] is not None
     assert len(fake.calls) == 2
+
+
+def test_dotenv_ai_values_reach_create_client(monkeypatch, tmp_path):
+    for key in (
+        "AI_ENABLED",
+        "AI_BASE_URL",
+        "AI_MODEL",
+        "AI_API_KEY",
+        "AI_ALLOWED_HOSTS",
+        "AI_MONTHLY_TOKEN_CAP",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    (tmp_path / ".env").write_text(
+        "AI_ENABLED=1\n"
+        "AI_BASE_URL=https://example.invalid/v1\n"
+        "AI_MODEL=synthetic-dotenv-model\n"
+        "AI_API_KEY=synthetic-dotenv-key\n"
+        "AI_ALLOWED_HOSTS=example.invalid\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir(mode=0o700, exist_ok=True)
+
+    captured = {}
+
+    def capture_create_client(source=None, **_kwargs):
+        captured["source"] = source
+        return FakeClient()
+
+    monkeypatch.setattr("app.web.ai.create_client", capture_create_client)
+
+    app = create_app(Settings.from_env())
+    response = client(app).post("/api/ui/ai/test-connection", json={})
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["model_category"] == "live"
+    assert captured["source"] is not None
+    assert captured["source"]["AI_ENABLED"] == "1"
+    assert captured["source"]["AI_BASE_URL"] == "https://example.invalid/v1"
+    assert captured["source"]["AI_MODEL"] == "synthetic-dotenv-model"
+    assert captured["source"]["AI_API_KEY"] == "synthetic-dotenv-key"
+    assert captured["source"]["AI_ALLOWED_HOSTS"] == "example.invalid"
+
+
+def test_process_env_overrides_dotenv_for_create_client(monkeypatch, tmp_path):
+    for key in (
+        "AI_ENABLED",
+        "AI_BASE_URL",
+        "AI_MODEL",
+        "AI_API_KEY",
+        "AI_ALLOWED_HOSTS",
+        "AI_MONTHLY_TOKEN_CAP",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    (tmp_path / ".env").write_text(
+        "AI_ENABLED=1\n"
+        "AI_BASE_URL=https://example.invalid/v1\n"
+        "AI_MODEL=dotenv-model\n"
+        "AI_API_KEY=dotenv-key\n"
+        "AI_ALLOWED_HOSTS=example.invalid\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AI_MODEL", "process-override-model")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir(mode=0o700, exist_ok=True)
+
+    captured = {}
+
+    def capture_create_client(source=None, **_kwargs):
+        captured["source"] = source
+        return FakeClient()
+
+    monkeypatch.setattr("app.web.ai.create_client", capture_create_client)
+
+    app = create_app(Settings.from_env())
+    response = client(app).post("/api/ui/ai/test-connection", json={})
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert captured["source"] is not None
+    assert captured["source"]["AI_MODEL"] == "process-override-model"
+    assert captured["source"]["AI_API_KEY"] == "dotenv-key"

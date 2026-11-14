@@ -13,6 +13,7 @@ from app.ai.injection import detect_injection
 from app.ai.normalize import normalize_text
 from app.ai.pipeline import run_pipeline
 from app.ai.redact import RedactionError, redact_text
+from app.config import env_source
 from app.contracts import (
     AIAnalyzeRequest,
     AIAnalyzeResponse,
@@ -37,7 +38,7 @@ def _client(request: Request) -> FakeClient | None:
     if callable(injected):
         return injected
     if not hasattr(request.state, "ai_live_client"):
-        request.state.ai_live_client = create_client()
+        request.state.ai_live_client = create_client(env_source())
     return request.state.ai_live_client
 
 
