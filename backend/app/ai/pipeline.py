@@ -32,9 +32,10 @@ DOSSIER_HEADERS = (
     "Anh/Chị đã từng ứng tuyển vào Vinmec chưa?", "Tên trường học:",
     "Thời gian dự kiến hoàn thiện Chứng chỉ hành nghề:",
     "CME/CNE/SPECIALIST CERTIFICATE:", "Thời gian có thể nhận việc:",
-    "Hình thức làm việc Anh/Chị mong muốn:",
+    "Hình thức làm việc Anh/Chị mong muốn:", "Ngày cấp giấy phép hành nghề:",
 )
 NAME_HEADER = "Họ tên Anh/Chị:"
+LICENCE_HEADER = "Số giấy phép hành nghề:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,9 @@ def prepare_dossier(sheet: Path, cv: Path | None, data_dir: Path,
         lines = ["BIỂU MẪU"]
         lines.extend(f"{header} {answer}" for header in DOSSIER_HEADERS
             if (answer := value(header)))
+        licence = normalize_header(value(LICENCE_HEADER))
+        lines.append("Có số giấy phép hành nghề: "
+            + ("Không" if licence in {"", "no", "không"} else "Có"))
         name = value(NAME_HEADER)
         if cv is not None:
             extracted = extract_text(cv.read_bytes()[:-MARKER_LENGTH])

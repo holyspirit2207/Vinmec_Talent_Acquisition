@@ -88,9 +88,12 @@ def analyze_body(tmp_path, **changes):
     session, meta = store.get_session(session_id, touch=False)
     values = {
         "Họ tên Anh/Chị:": "Nguyễn Giả Lập",
-        "Vị trí ứng tuyển thuộc Khối:": "Chuyên môn",
+        "Vị trí ứng tuyển thuộc Khối:": changes.pop("block", "Chuyên môn"),
         "Bệnh viện mong muốn làm việc:": "Vinmec Synthetic",
         "Tóm tắt về kinh nghiệm của Anh/Chị:": changes.pop("summary", "Synthetic skill"),
+        "Anh/Chị đã có Chứng chỉ hành nghề chưa?": changes.pop("cchn", "Có"),
+        "Số giấy phép hành nghề:": changes.pop("licence", ""),
+        "Ngày cấp giấy phép hành nghề:": changes.pop("licence_date", ""),
         "EMAIL của Anh/Chị thường sử dụng:": "invented.person@example.test",
         "Số điện thoại Anh/Chị:": "0987654321",
         "Số CMT/ CCCD:": "123456789012",

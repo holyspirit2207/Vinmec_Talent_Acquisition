@@ -80,6 +80,38 @@ def test_preview_is_byte_identical_to_analyze_input_and_result_validates(tmp_pat
     assert sent_text(fake).encode() == exact.encode()
 
 
+def test_licence_date_and_derived_presence_are_sent_without_licence_number(tmp_path):
+    fake = FakeClient()
+    client, _ = api(tmp_path, fake=fake)
+    number = "GIA-CCHN-7788"
+    body = analyze_body(tmp_path, licence=number, licence_date="14/11/2026",
+        block="Chuyên môn", cchn="Có")
+    shown = preview(client, body).json()["text"]
+    assert "Ngày cấp giấy phép hành nghề: [[DOB_" in shown
+    assert "14/11/2026" not in shown
+    assert shown.count("Có số giấy phép hành nghề: Có") == 1
+    assert "Vị trí ứng tuyển thuộc Khối: Chuyên môn" in shown
+    assert "Anh/Chị đã có Chứng chỉ hành nghề chưa? Có" in shown
+    assert number not in shown
+    assert client.post("/api/ui/ai/analyze", json=body).json()["status"] == "ok"
+    sent = sent_text(fake)
+    assert number not in sent
+    assert "Vị trí ứng tuyển thuộc Khối: Chuyên môn" in sent
+    assert "Anh/Chị đã có Chứng chỉ hành nghề chưa? Có" in sent
+
+
+@pytest.mark.parametrize("licence", ["", "No", "nO", "Không"])
+def test_blank_and_no_word_licence_derive_single_khong_line(tmp_path, licence):
+    fake = FakeClient()
+    client, _ = api(tmp_path, fake=fake)
+    body = analyze_body(tmp_path, licence=licence)
+    shown = preview(client, body).json()["text"]
+    assert shown.count("Có số giấy phép hành nghề: Không") == 1
+    assert "Có số giấy phép hành nghề: Có\n" not in shown
+    assert client.post("/api/ui/ai/analyze", json=body).json()["status"] == "ok"
+    assert sent_text(fake) == shown
+
+
 def test_candidate_without_cv_is_sendable_form_only(tmp_path):
     fake = FakeClient()
     client, _ = api(tmp_path, fake=fake)
