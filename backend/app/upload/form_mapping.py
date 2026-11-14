@@ -63,6 +63,8 @@ def normalize_header(value: str) -> str:
 
 _CANONICAL = {normalize_header(header): header for header in FORM_HEADERS}
 FORM_MATCH_MIN_HEADERS = len(FORM_HEADERS) - 1
+OPTIONAL_FORM_HEADERS = frozenset({"Primary Column", SUPPORT_DEPARTMENT})
+REQUIRED_FORM_HEADERS = frozenset(FORM_HEADERS) - OPTIONAL_FORM_HEADERS
 
 
 class FormMappingError(ValueError):
@@ -106,7 +108,15 @@ def recognized_headers(headers: list[str]) -> dict[str, int]:
 
 def looks_like_form(headers: list[str]) -> bool:
     """Identify near-complete form exports, including one missing required header."""
-    return len(recognized_headers(headers)) >= FORM_MATCH_MIN_HEADERS
+    recognized = recognized_headers(headers)
+    return len(REQUIRED_FORM_HEADERS - recognized.keys()) <= 1
+
+
+def _fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFD", value).casefold()
+    unaccented = "".join(char for char in decomposed
+        if unicodedata.category(char) != "Mn").replace("đ", "d")
+    return " ".join(unaccented.split())
 
 
 def _boolean(value: str) -> bool | None:
@@ -116,6 +126,20 @@ def _boolean(value: str) -> bool | None:
     if normalized in {"không", "chưa", "chưa có", "false", "no", "0"}:
         return False
     return None
+
+
+def _certificate(value: str) -> bool | None:
+    folded = _fold(value)
+    credential = "cchn" in folded or "chung chi" in folded
+    if credential and "da co" in folded:
+        return True
+    if "dang lam" in folded or (credential and "chua co" in folded):
+        return False
+    return _boolean(value)
+
+
+def _licence_present(value: str) -> bool:
+    return _fold(value) not in {"", "no", "khong", "chua", "n/a", "-"}
 
 
 def _years(value: str) -> int | str | None:
@@ -152,6 +176,17 @@ def _date(value: str) -> str:
             return (date(1899, 12, 30) + timedelta(days=int(number))).isoformat()
         if re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", stripped):
             return datetime.strptime(stripped, "%d/%m/%Y").date().isoformat()
+        us_date = re.fullmatch(
+            r"(?P<date>[0-9]{2}/[0-9]{2}/(?P<year>[0-9]{2}))"
+            r"(?: (?P<time>[0-9]{1,2}:[0-9]{2})(?: (?P<period>AM|PM))?)?",
+            stripped, re.IGNORECASE)
+        if us_date:
+            suffix = " %I:%M %p" if us_date["period"] else (
+                " %H:%M" if us_date["time"] else "")
+            parsed = datetime.strptime(stripped, "%m/%d/%y" + suffix)
+            year = int(us_date["year"])
+            # Two-digit years deterministically map 00-69 to 20xx and 70-99 to 19xx.
+            return parsed.replace(year=(2000 if year <= 69 else 1900) + year).date().isoformat()
         return date.fromisoformat(stripped).isoformat()
     except (OverflowError, ValueError):
         return ""
@@ -175,15 +210,17 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
     records = []
     for number, row in enumerate(rows, 1):
         block = value(row, BLOCK)
-        professional = normalize_header(block) == normalize_header("Chuyên môn")
+        folded_block = _fold(block)
+        professional = folded_block == "chuyen mon" or folded_block.startswith("khoi y te")
         position_header = PROFESSIONAL_POSITION if professional else SUPPORT_POSITION
         department_header = PROFESSIONAL_DEPARTMENT if professional else SUPPORT_DEPARTMENT
         records.append(CandidateRecord(
             candidate_code=f"UV-{number:05d}", full_name=value(row, NAME),
             hospital=value(row, HOSPITAL), block=block, position=value(row, position_header),
-            department=value(row, department_header), licence_present=bool(value(row, LICENCE)),
+            department=value(row, department_header),
+            licence_present=_licence_present(value(row, LICENCE)),
             experience_years=_years(value(row, YEARS)), highest_degree=value(row, DEGREE),
-            practising_certificate=_boolean(value(row, CERTIFICATE)),
+            practising_certificate=_certificate(value(row, CERTIFICATE)),
             consent=_boolean(value(row, CONSENT)),
             cv_evaluation=_approved_evaluation(value(row, CV_EVALUATION)),
             interview_result=_approved_evaluation(value(row, INTERVIEW_RESULT)),
