@@ -371,6 +371,18 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+#ai-redaction-text {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 220px;
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+
 .ai-consent {
   display: grid;
   gap: 10px;

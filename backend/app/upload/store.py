@@ -17,6 +17,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from app.filesource.xlsx import XlsxError, read_xlsx
+from app.ai.synthetic_gate import MARKER_LENGTH, MARKER_PREFIX
 from app.upload.form_mapping import looks_like_form, map_form_rows, serialize_records
 
 
@@ -347,7 +348,9 @@ class UploadStore:
                     if "size limit" in str(exc):
                         raise UploadError(415, "xlsx_too_large", "Bảng tính vượt giới hạn an toàn")
                     raise UploadError(415, "unsafe_archive", "Tệp nén vượt giới hạn an toàn")
-                if records is None:
+                signed_form = records is not None and len(payload) >= MARKER_LENGTH \
+                    and payload[-MARKER_LENGTH:].startswith(MARKER_PREFIX)
+                if records is None or signed_form:
                     with self._open_session_file(session, (folder, filename),
                             os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
                         handle.write(payload)
@@ -384,14 +387,13 @@ class UploadStore:
                 self._unlink_session_file(session, folder, filename)
                 raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
             if records is not None:
-                meta["files"].pop(file_id)
                 meta["candidate_records"] = records
-                item = {"kind": "form", "record_count": len(records)}
-            else:
-                item.update({"size": size, "state": "ready"})
-                item.pop("reserved_size", None)
+                if not signed_form:
+                    meta["files"].pop(file_id)
+            item.update({"size": size, "state": "ready"})
+            item.pop("reserved_size", None)
             self._touch(session, meta)
-        return item
+        return {"kind": "form", "record_count": len(records)} if records is not None else item
 
     def find_file(self, session_id: str, file_id: str) -> tuple[object, dict]:
         if not valid_id(file_id):
@@ -425,6 +427,34 @@ class UploadStore:
                     ("sheet", f"{sheet['file_id']}{sheet['extension']}"), os.O_RDONLY), meta
             except OSError:
                 raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
+
+    def ai_sources(self, session_id: str, candidate_id: str) -> tuple[Path, Path | None, dict]:
+        """Resolve one candidate's sheet and first CV using server-owned metadata only."""
+        from app.export.sanitize import sanitize_name
+        from app.upload.completeness import type_documents
+
+        session, meta = self.get_session(session_id, touch=False)
+        record = next((item for item in meta.get("candidate_records", [])
+            if item.get("candidate_code") == candidate_id), None)
+        if record is None:
+            raise UploadError(404, "candidate_not_found", "Không tìm thấy ứng viên")
+        sheet = next((item for item in meta["files"].values()
+            if item["kind"] == "sheet" and item.get("state", "ready") == "ready"), None)
+        if sheet is None:
+            raise UploadError(404, "upload_not_found", "Không tìm thấy dữ liệu tải lên")
+        sheet_path = session / "sheet" / f"{sheet['file_id']}{sheet['extension']}"
+        self._regular(sheet_path)
+        folder = sanitize_name(candidate_id, fallback="NO-CODE", max_length=80)
+        attachments = [item for item in meta["files"].values()
+            if item["kind"] == "attachment" and item.get("state", "ready") == "ready"
+            and sanitize_name(item["candidate_folder"], fallback="NO-CODE", max_length=80) == folder]
+        cv_names = set(type_documents([item["display_name"] for item in attachments])["cv"])
+        cv = next((item for item in attachments if item["display_name"] in cv_names), None)
+        cv_path = None
+        if cv is not None:
+            cv_path = session / "attachments" / f"{cv['file_id']}{cv['extension']}"
+            self._regular(cv_path)
+        return sheet_path, cv_path, record
 
     def delete_session(self, session_id: str) -> None:
         with self.root_lock, _lock(f"{self.root}/{session_id}"):

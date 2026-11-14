@@ -12,6 +12,8 @@ cd backend && python3 -m app.demo_data.generator --form-demo --out /tmp/vinmec-f
 
 Gói có Excel form thật về cấu trúc, thư mục `UV-00001`…`UV-00005`, một thư mục không khớp và `completeness_rules.json`. Tên, email `example.invalid`, điện thoại `0000-` và nội dung `GIA-` đều là giả.
 
+AI đọc toàn bộ câu trả lời trong biểu mẫu (loại trừ liên hệ, định danh, thu nhập và giới tính) cùng CV, và chỉ gửi dữ liệu giả đã ký; tạo dữ liệu đã ký bằng generator với `DATA_DIR`, ví dụ gọi `generate_signed("/tmp/vinmec-signed", DATA_DIR)` từ `app.demo_data.generator`.
+
 ## 2. Khởi động (1 phút)
 
 Từ thư mục gốc repository, Linux/macOS chạy đúng lệnh sau. `DATA_DIR` nằm ngoài repository và chế độ upload được bật. Thư mục `DATA_DIR` phải là thư mục chỉ người dùng hiện tại có quyền truy cập (Linux/macOS: `chmod 700`), nếu không AI sẽ báo `config_invalid`:
@@ -38,10 +40,9 @@ Script PowerShell tự dùng `py -3` khi có. Mở đúng URL `http://127.0.0.1:
 
 ## 4. Cái gì là thật, cái gì là giả
 
-Luồng upload, nhận dạng form, ghép attachment trong danh sách/chi tiết, quy tắc, checklist, tính kinh nghiệm và export là chức năng thật đang chạy cục bộ. Dữ liệu ứng viên, tài liệu và kết quả đánh giá trong gói là synthetic. Panel tóm tắt upload cũ có thể vẫn báo các tệp là chưa khớp dù danh sách và chi tiết đã ghép đúng theo thư mục `UV-0000N`; dùng danh sách/chi tiết để kiểm tra kết quả. Export dùng nguồn demo tích hợp riêng như mô tả ở trên. `UI_REAL_DATA_ENABLED=1` và `DATA_DIR` ngoài repository là bắt buộc cho walkthrough upload; `SOURCE_XLSX_PATH` và `ATTACHMENTS_DIR` chỉ dành cho nguồn tệp cấu hình khác.
+Luồng upload, nhận dạng form, ghép attachment trong danh sách/chi tiết, quy tắc, checklist, tính kinh nghiệm và export là chức năng thật đang chạy cục bộ. Dữ liệu ứng viên, tài liệu và kết quả đánh giá trong gói là synthetic. Panel tóm tắt upload cũ có thể vẫn báo các tệp là chưa khớp dù danh sách và chi tiết đã ghép đúng theo thư mục `UV-0000N`; dùng danh sách/chi tiết để kiểm tra kết quả. Export dùng nguồn demo tích hợp riêng như mô tả ở trên. `UI_REAL_DATA_ENABLED=1` và `DATA_DIR` ngoài repository là bắt buộc cho walkthrough upload; `SOURCE_XLSX_PATH` và `ATTACHMENTS_DIR` chỉ dành cho nguồn tệp cấu hình khác. AI summary và CV reading hoạt động trong panel AI cho gói synthetic đã ký; attachment viewer vẫn cho phép xem tài liệu nguồn.
 
 ## 5. Chưa được xây dựng
 
 - Kết nối/đồng bộ Smartsheet chưa có trong màn hình demo.
-- AI summary và CV reading tự động chưa có; attachment viewer chỉ hiển thị/tải tài liệu.
 - Login/auth và Hosting không thuộc prototype cục bộ này.

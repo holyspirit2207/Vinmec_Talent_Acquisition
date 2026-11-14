@@ -15,6 +15,7 @@ from app.config import Settings
 from app.main import create_app
 from app.ai.synthetic_gate import KEY_FILENAME
 from tests.test_ai_routes import Clock, FakeClient, TEST_KEY, analyze_body
+from app.upload.store import UploadStore
 
 
 @pytest.fixture(autouse=True)
@@ -182,14 +183,16 @@ def test_live_failure_boundaries(route_name, failure, monkeypatch, tmp_path, cap
     assert marker not in response.text + caplog.text
 
 
-def test_unsigned_artifact_remains_schema_failure(monkeypatch, tmp_path):
+def test_unsigned_artifact_remains_synthetic_only(monkeypatch, tmp_path):
     transport = FakeTransport()
     monkeypatch.setattr("app.web.ai.create_client", lambda *_args, **_kwargs: make_client(transport))
     app = create_app(Settings(data_dir=tmp_path / "data", ai_enabled=True))
     body = analyze_body(tmp_path)
-    Path(body["artifact_path"]).write_bytes(docx("Synthetic skill"))
+    sheet, _cv, _record = UploadStore(tmp_path / "data").ai_sources(
+        body["upload_id"], body["candidate_id"])
+    sheet.write_bytes(sheet.read_bytes()[:-96])
     assert client(app).post("/api/ui/ai/analyze", json=body).json() == {
-        "status": "schema_failure", "result": None
+        "status": "synthetic_only", "result": None
     }
     assert transport.requests == []
 

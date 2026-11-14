@@ -1,7 +1,6 @@
 """Local reversible PII redaction (AI-IN-07/08, AI-LOG-01/07).
 
-This deliberately does not detect personal names. Regex redaction also cannot
-guarantee detection of unusual phone, date, identifier, or free-form address
+Regex redaction cannot guarantee detection of unusual phone, date, identifier, or free-form address
 spellings, so callers must not treat it as proof that arbitrary text is PII-free.
 """
 
@@ -10,9 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Final
+import unicodedata
 
 
-_PLACEHOLDER = re.compile(r"\[\[(?:EMAIL|PHONE|NATIONAL_ID|DOB|ADDRESS|LITERAL)_\d{4}\]\]")
+_PLACEHOLDER = re.compile(r"\[\[(?:NAME|EMAIL|PHONE|NATIONAL_ID|DOB|ADDRESS|LITERAL)_\d{4}\]\]")
 _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "EMAIL",
@@ -103,7 +103,12 @@ class RedactedText:
         return self.mapping.restore(self.text)
 
 
-def redact_text(text: str) -> RedactedText:
+def _fold_accents(value: str) -> str:
+    return "".join(char for char in unicodedata.normalize("NFD", value)
+        if unicodedata.category(char) != "Mn").replace("đ", "d").replace("Đ", "D")
+
+
+def redact_text(text: str, names: tuple[str, ...] = ()) -> RedactedText:
     """Replace supported PII with deterministic, unique typed placeholders."""
     if type(text) is not str:
         raise RedactionError("redaction_invalid_type")
@@ -118,6 +123,14 @@ def redact_text(text: str) -> RedactedText:
         return placeholder
 
     redacted = _PLACEHOLDER.sub(lambda match: replace("LITERAL", match.group(0)), text)
+    variants = []
+    for name in names:
+        normalized = unicodedata.normalize("NFC", name).strip()
+        if normalized:
+            variants.extend((normalized, _fold_accents(normalized)))
+    for name in sorted(set(variants), key=len, reverse=True):
+        pattern = re.compile(re.escape(name).replace(r"\ ", r"\s+"), re.IGNORECASE)
+        redacted = pattern.sub(lambda match: replace("NAME", match.group(0)), redacted)
     for kind, pattern in _PATTERNS:
         if kind == "ADDRESS":
             redacted = pattern.sub(

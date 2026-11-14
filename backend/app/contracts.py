@@ -15,24 +15,26 @@ class FrozenModel(BaseModel):
 
 AIState = Literal[
     "ok", "off", "budget_exhausted", "blocked_injection", "schema_failure", "not_wired",
-    "connection_failed", "config_invalid"
+    "connection_failed", "config_invalid", "synthetic_only"
 ]
 
 
 class AIPreviewRequest(FrozenModel):
-    text: str = Field(max_length=1_000_000)
+    candidate_id: str = Field(min_length=1, max_length=256)
+    upload_id: str = Field(min_length=1, max_length=256)
 
 
 class AIPreviewResponse(FrozenModel):
     counts: dict[str, int]
     sample: tuple[str, ...]
+    text: str
+    sendable: bool
+    reason: str
 
 
 class AIAnalyzeRequest(FrozenModel):
     candidate_id: str = Field(min_length=1, max_length=256)
     upload_id: str = Field(min_length=1, max_length=256)
-    artifact_path: str = Field(min_length=1, max_length=4096)
-    text: str = Field(max_length=1_000_000)
     confirmed: bool
 
 

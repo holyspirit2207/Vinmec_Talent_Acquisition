@@ -956,7 +956,8 @@ const aiStateMessages = {
   blocked_injection: "Đã chặn nội dung có dấu hiệu chèn lệnh. Hãy kiểm tra tài liệu thủ công.",
   connection_failed: "Không thể kết nối với dịch vụ AI. Hãy thử lại sau.",
   config_invalid: "Cấu hình AI không hợp lệ. Hãy kiểm tra cấu hình.",
-  schema_failure: "Kết quả AI sai cấu trúc và đã bị loại bỏ. Hãy đánh giá hồ sơ thủ công."
+  schema_failure: "Kết quả AI sai cấu trúc và đã bị loại bỏ. Hãy đánh giá hồ sơ thủ công.",
+  synthetic_only: "Chỉ dữ liệu giả đã ký mới được gửi cho AI. Hồ sơ này không được gửi."
 };
 
 function updateAiControls() {
@@ -977,6 +978,7 @@ function initializeAiConsent(item) {
   byId("ai-redaction-preview").hidden = true;
   byId("ai-redaction-sample").replaceChildren();
   byId("ai-redaction-counts").textContent = "";
+  byId("ai-redaction-text").value = "";
   byId("ai-result").hidden = true;
   byId("ai-summary").textContent = "";
   byId("ai-state-message").textContent = "Hãy tạo bản xem trước đã che trước khi xác nhận.";
@@ -998,15 +1000,10 @@ for (const id of ["ai-opt-in", "ai-confirm"]) {
 }
 
 function aiContext() {
-  const file = aiCandidate.files.find((item) => item.bucket === "cv") || aiCandidate.files[0];
-  if (!file || !uploadSessionId) return null;
-  const text = [aiCandidate.experience_summary, aiCandidate.specialty, aiCandidate.highest_degree]
-    .filter(Boolean).join("\n");
+  if (!uploadSessionId) return null;
   return {
     candidate_id: aiCandidate.code,
-    upload_id: uploadSessionId,
-    artifact_path: `${uploadSessionId}/attachments/${file.file_id}${file.extension}`,
-    text
+    upload_id: uploadSessionId
   };
 }
 
@@ -1031,17 +1028,22 @@ aiPreview.addEventListener("click", async () => {
   try {
     const preview = await json("/api/ui/ai/preview", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: context.text })
+      body: JSON.stringify(context)
     });
     if (!currentAiRequest(generation, candidateId)) return;
     const samples = Array.isArray(preview.sample) ? preview.sample : [];
     byId("ai-redaction-sample").replaceChildren(...samples.map((value) => make("li", value)));
     const count = Object.values(preview.counts || {}).reduce((total, value) => total + value, 0);
     byId("ai-redaction-counts").textContent = `Đã che ${count} mục thông tin nhạy cảm.`;
+    byId("ai-redaction-text").value = String(preview.text || "");
     byId("ai-redaction-preview").hidden = false;
-    byId("ai-confirm").disabled = false;
-    aiPreviewReady = true;
-    byId("ai-state-message").textContent = "Bản xem trước đã sẵn sàng. Cần đủ hai xác nhận trước khi gửi.";
+    aiPreviewReady = preview.sendable === true;
+    byId("ai-confirm").disabled = !aiPreviewReady;
+    byId("ai-state-message").textContent = preview.reason === "synthetic_only"
+      ? aiStateMessages.synthetic_only
+      : preview.reason === "form_only"
+        ? "Bản xem trước chỉ có biểu mẫu vì ứng viên chưa có CV. Cần đủ hai xác nhận trước khi gửi."
+        : "Bản xem trước đã sẵn sàng. Cần đủ hai xác nhận trước khi gửi.";
   } catch (_error) {
     if (!currentAiRequest(generation, candidateId)) return;
     byId("ai-state-message").textContent = "Không thể tạo bản xem trước. Không có dữ liệu nào được gửi.";
