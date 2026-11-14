@@ -98,6 +98,174 @@ def _client(tmp_path: Path) -> tuple[TestClient, Path]:
     return TestClient(local, base_url="http://127.0.0.1:8000"), data
 
 
+LIVE_HEADERS = tuple(header for header in FORM_HEADERS if header not in {
+    "Primary Column", "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:",
+})
+
+
+def _live_row(**values: str) -> list[str]:
+    return [values.get(header, "") for header in LIVE_HEADERS]
+
+
+def test_live_layout_has_exact_contracted_34_column_order():
+    assert len(LIVE_HEADERS) == 34
+    assert LIVE_HEADERS == tuple(header for header in FORM_HEADERS if header not in {
+        "Primary Column", "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:",
+    })
+
+
+def test_form_recognition_allows_only_contracted_optional_omissions():
+    assert form_mapping.looks_like_form(list(LIVE_HEADERS))
+    assert form_mapping.looks_like_form(list(LIVE_HEADERS[:-1]))
+
+    for required in ("Họ tên Anh/Chị:", "Vị trí ứng tuyển thuộc Khối:"):
+        assert form_mapping.looks_like_form([
+            header for header in FORM_HEADERS if header != required
+        ])
+
+    two_other_missing = [header for header in FORM_HEADERS if header not in {
+        "Ngày nộp CV", "Đánh giá CV",
+    }]
+    assert not form_mapping.looks_like_form(two_other_missing)
+
+
+def test_live_layout_routes_normalized_medical_and_non_medical_blocks():
+    rows = [
+        _live_row(**{
+            "Họ tên Anh/Chị:": "Ứng viên Sao Mai",
+            "Vị trí ứng tuyển thuộc Khối:": "  KHỐI   Y TẾ - giả lập ",
+            "(Khối Chuyên môn) Vị trí ứng tuyển:": "Chuyên viên Lâm sàng Giả lập",
+            "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển": "Khoa Mô phỏng",
+            "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:": "Không dùng",
+        }),
+        _live_row(**{
+            "Họ tên Anh/Chị:": "Ứng viên Mây Xanh",
+            "Vị trí ứng tuyển thuộc Khối:": "khối phi y tế - mô phỏng",
+            "(Khối Chuyên môn) Vị trí ứng tuyển:": "Không dùng",
+            "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển": "Không dùng",
+            "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:": "Điều phối viên Giả lập",
+        }),
+    ]
+    medical, support = form_mapping.map_form_rows(list(LIVE_HEADERS), rows)
+
+    assert medical.block == "KHỐI   Y TẾ - giả lập"
+    assert (medical.position, medical.department) == (
+        "Chuyên viên Lâm sàng Giả lập", "Khoa Mô phỏng")
+    assert support.block == "khối phi y tế - mô phỏng"
+    assert (support.position, support.department) == (
+        "Điều phối viên Giả lập", "")
+
+
+def test_us_two_digit_dates_are_month_first_with_deterministic_century():
+    assert _date("11/06/25") == "2025-11-06"
+    assert _date("11/06/25 8:45 PM") == "2025-11-06"
+    assert _date("11/06/25 20:45") == "2025-11-06"
+    assert _date("01/02/69") == "2069-01-02"
+    assert _date("01/02/70") == "1970-01-02"
+    assert _date("13/02/25") == ""
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("Đã có CCHN bản giả lập", True),
+    ("đã có chứng chỉ mô phỏng", True),
+    ("Đang làm hồ sơ giả lập", False),
+    ("Chưa có CCHN", False),
+    ("", None),
+    ("yes", True),
+    ("No", False),
+])
+def test_live_certificate_variants_preserve_old_yes_no(raw, expected):
+    record = form_mapping.map_form_rows(list(LIVE_HEADERS), [_live_row(**{
+        "Họ tên Anh/Chị:": "Ứng viên Chứng Chỉ",
+        "Vị trí ứng tuyển thuộc Khối:": "Hỗ trợ",
+        "Anh/Chị đã có Chứng chỉ hành nghề chưa?": raw,
+    })])[0]
+    assert record.practising_certificate is expected
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("", False), ("No", False), ("KHÔNG", False), ("chưa", False),
+    ("N/A", False), ("-", False), ("GPL-GIA-LAP-01", True),
+])
+def test_licence_presence_discards_value_and_recognizes_negative_variants(raw, expected):
+    record = form_mapping.map_form_rows(list(LIVE_HEADERS), [_live_row(**{
+        "Họ tên Anh/Chị:": "Ứng viên Giấy Phép",
+        "Vị trí ứng tuyển thuộc Khối:": "Hỗ trợ",
+        "Số giấy phép hành nghề:": raw,
+    })])[0]
+    assert record.licence_present is expected
+    serialized = form_mapping.serialize_records([record])[0]
+    assert "licence_number" not in serialized and "Số giấy phép hành nghề:" not in serialized
+
+
+def test_36_column_layout_and_legacy_values_remain_unchanged():
+    column = {header: index for index, header in enumerate(FORM_HEADERS)}
+    row = [""] * len(FORM_HEADERS)
+    for header, value in {
+        "Primary Column": "MÃ-GIẢ-LẬP",
+        "Họ tên Anh/Chị:": "Ứng viên Di Sản",
+        "Vị trí ứng tuyển thuộc Khối:": "Chuyên môn",
+        "(Khối Chuyên môn) Vị trí ứng tuyển:": "Vị trí Giả lập",
+        "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển": "Khoa Giả lập",
+        "Ngày nộp CV": "02/11/2025",
+        "Anh/Chị đã có Chứng chỉ hành nghề chưa?": "Có",
+        "Số giấy phép hành nghề:": "GPL-GIA-LAP-02",
+    }.items():
+        row[column[header]] = value
+
+    assert form_mapping.looks_like_form(list(FORM_HEADERS))
+    record = form_mapping.map_form_rows(list(FORM_HEADERS), [row])[0]
+    assert (record.position, record.department) == ("Vị trí Giả lập", "Khoa Giả lập")
+    assert record.submitted_date == "2025-11-02"
+    assert record.practising_certificate is True
+    assert record.licence_present is True
+
+
+def test_live_34_column_sheet_imports_both_rows_end_to_end(tmp_path):
+    client, _ = _client(tmp_path)
+    rows = [
+        _live_row(**{
+            "Họ tên Anh/Chị:": "Ứng viên Bình Minh",
+            "Vị trí ứng tuyển thuộc Khối:": "Khối Y tế - giả lập",
+            "(Khối Chuyên môn) Vị trí ứng tuyển:": "Vị trí Y khoa Giả lập",
+            "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển": "Khoa Ánh Sáng",
+            "Ngày nộp CV": "11/06/25 8:45 AM",
+            "Anh/Chị đã có Chứng chỉ hành nghề chưa?": "Đã có CCHN giả lập",
+            "Số giấy phép hành nghề:": "GPL-GIA-LAP-03",
+        }),
+        _live_row(**{
+            "Họ tên Anh/Chị:": "Ứng viên Hoàng Hôn",
+            "Vị trí ứng tuyển thuộc Khối:": "Khối Phi Y tế - giả lập",
+            "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:": "Vị trí Hỗ trợ Giả lập",
+            "Ngày nộp CV": "12/07/24 17:30",
+            "Anh/Chị đã có Chứng chỉ hành nghề chưa?": "Chưa có CCHN",
+            "Số giấy phép hành nghề:": "Không",
+        }),
+    ]
+    session = client.post("/api/uploads", json={}).json()["session_id"]
+    response = client.put(
+        f"/api/uploads/{session}/sheet?name=live-layout-invented.xlsx",
+        content=_make_xlsx(list(LIVE_HEADERS), rows),
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"kind": "form", "record_count": 2}
+
+    items = client.get(f"/api/candidates?session_id={session}").json()["items"]
+    assert [(item["position"], item["department"]) for item in items] == [
+        ("Vị trí Y khoa Giả lập", "Khoa Ánh Sáng"),
+        ("Vị trí Hỗ trợ Giả lập", ""),
+    ]
+    medical = client.get(
+        f"/api/candidates/{items[0]['code']}?session_id={session}").json()
+    support = client.get(
+        f"/api/candidates/{items[1]['code']}?session_id={session}").json()
+    assert (medical["submitted_date"], medical["practising_certificate"],
+        medical["licence_present"]) == ("2025-11-06", True, True)
+    assert (support["submitted_date"], support["practising_certificate"],
+        support["licence_present"]) == ("2024-12-07", False, False)
+
+
 # 1. P-IMPORT-FIX.c1: Fractional Excel serial dates map to date floor
 def test_c1_fractional_excel_serial_dates():
     assert _date("45962.534722") == "2025-11-01"
