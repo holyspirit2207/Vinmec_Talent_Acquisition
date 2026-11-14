@@ -3,16 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
-
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.ai.client import AIClientError, create_client
-from app.ai.injection import detect_injection
-from app.ai.normalize import normalize_text
-from app.ai.pipeline import run_pipeline
-from app.ai.redact import RedactionError, redact_text
+from app.ai.pipeline import prepare_dossier, run_prepared
 from app.config import env_source
 from app.contracts import (
     AIAnalyzeRequest,
@@ -22,6 +17,7 @@ from app.contracts import (
     AITestConnectionRequest,
     AITestConnectionResponse,
 )
+from app.upload.store import UploadError, UploadStore
 
 
 router = APIRouter(prefix="/api/ui/ai", tags=["ai"])
@@ -29,8 +25,8 @@ FakeClient = Callable[[str], str]
 _CONNECTION_PROBE = "Reply with the single word OK."
 
 
-def _error(code: str) -> JSONResponse:
-    return JSONResponse({"error": {"code": code}}, status_code=400)
+def _error(code: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": {"code": code}}, status_code=status)
 
 
 def _client(request: Request) -> FakeClient | None:
@@ -89,42 +85,64 @@ class _ClientProbe:
             raise
 
 
-@router.post("/preview", response_model=AIPreviewResponse)
-def preview(body: AIPreviewRequest):
+def _prepared(body, request: Request):
     try:
-        redacted = redact_text(body.text)
-    except RedactionError:
-        return AIPreviewResponse(counts={}, sample=())
+        store = UploadStore(request.app.state.settings.data_dir)
+        store.ensure_available()
+        sheet, cv, _record = store.ai_sources(body.upload_id, body.candidate_id)
+    except UploadError as exc:
+        return _error(exc.code, 404)
+    return prepare_dossier(sheet, cv, request.app.state.settings.data_dir, body.candidate_id)
+
+
+@router.post("/preview", response_model=AIPreviewResponse)
+def preview(body: AIPreviewRequest, request: Request):
+    prepared = _prepared(body, request)
+    if isinstance(prepared, JSONResponse):
+        return prepared
+    if not prepared.sendable:
+        return AIPreviewResponse(counts={}, sample=(), text="", sendable=False,
+            reason=prepared.reason)
+    redacted = prepared.redacted
     counts = dict(redacted.preview.counts)
     sample = tuple(f"[[{category.upper()}_0001]]" for category in counts)
-    return AIPreviewResponse(counts=counts, sample=sample)
+    return AIPreviewResponse(counts=counts, sample=sample, text=redacted.text,
+        sendable=True, reason=prepared.reason)
 
 
 @router.post("/analyze", response_model=AIAnalyzeResponse)
 def analyze(body: AIAnalyzeRequest, request: Request):
     if not body.confirmed:
         return _error("confirmation_required")
-    state = _state(request)
-    if state:
-        return _analyze_response(state)
+    if not request.app.state.settings.ai_enabled:
+        return _analyze_response("off")
+    budget_store = request.app.state.ai_budget
+    if budget_store is None:
+        return _analyze_response("not_wired")
+    if not getattr(budget_store, "ready", True):
+        return _analyze_response("config_invalid")
+    prepared = _prepared(body, request)
+    if isinstance(prepared, JSONResponse):
+        return prepared
+    if prepared.reason == "synthetic_only":
+        return _analyze_response("synthetic_only")
+    if prepared.reason == "blocked_injection":
+        return _analyze_response("blocked_injection")
+    if not prepared.sendable:
+        return _analyze_response("schema_failure")
+    client_value = _client(request)
+    if client_value is None:
+        return _analyze_response("config_invalid")
     budget = _BudgetProbe(request.app.state.ai_budget)
-    client = _ClientProbe(_client(request))
-    result = run_pipeline(
-        Path(body.artifact_path),
-        request.app.state.settings.data_dir,
-        body.candidate_id,
-        body.upload_id,
-        budget,
-        client,
-    )
+    client = _ClientProbe(client_value)
+    result = run_prepared(prepared, body.candidate_id, body.upload_id, budget, client)
     if budget.exhausted:
         return _analyze_response("budget_exhausted")
     if client.failed:
         return _analyze_response("connection_failed")
     if not result.accepted:
-        if detect_injection(normalize_text(body.text).text).blocked:
-            return _analyze_response("blocked_injection")
-        return _analyze_response("schema_failure")
+        return _analyze_response(result.category if result.category in {
+            "budget_exhausted", "blocked_injection", "synthetic_only"} else "schema_failure")
     return _analyze_response("ok", result.payload())
 
 

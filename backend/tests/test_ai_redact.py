@@ -129,4 +129,4 @@ def test_module_has_no_io_network_logging_or_serializing_imports() -> None:
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module
     )
-    assert imports == {"__future__", "dataclasses", "re", "typing"}
+    assert imports == {"__future__", "dataclasses", "re", "typing", "unicodedata"}

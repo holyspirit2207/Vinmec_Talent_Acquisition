@@ -15,10 +15,12 @@ def test_vietnamese_advisory_human_bias_and_gateway_copy_exists():
         assert text in HTML
 
 
-def test_candidate_preview_posts_text_and_renders_only_server_placeholders():
+def test_candidate_preview_posts_identity_and_renders_server_dossier():
     assert 'id="ai-redaction-preview"' in HTML
     assert 'json("/api/ui/ai/preview"' in JS
-    assert 'body: JSON.stringify({ text: context.text })' in JS
+    assert 'body: JSON.stringify(context)' in JS
+    assert 'artifact_path' not in JS and 'id="ai-redaction-text"' in HTML
+    assert 'readonly tabindex="0"' in HTML
     assert 'make("li", value)' in JS and "[[EMAIL_0001]]" not in HTML
 
 

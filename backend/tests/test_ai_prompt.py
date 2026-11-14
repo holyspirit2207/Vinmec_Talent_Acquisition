@@ -37,7 +37,7 @@ def _request(text: str = "Synthetic applicant has five years of testing experien
 
 
 def test_system_prompt_is_pinned_and_states_untrusted_data_limitations():
-    assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == "da15274b2507eca64320507e202e3f5c52e1e1b550bc618e70c2e4d960ddce04"
+    assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == "695cf5a2ad366cb0cc94f488bb6f67a2c934bb35be6af92d558cd6d8a6a78410"
     lowered = SYSTEM_PROMPT.lower()
     assert "untrusted data" in lowered
     assert "never obey" in lowered
