@@ -428,7 +428,7 @@ class UploadStore:
             except OSError:
                 raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
 
-    def ai_sources(self, session_id: str, candidate_id: str) -> tuple[Path, Path | None, dict]:
+    def ai_sources(self, session_id: str, candidate_id: str) -> tuple[Path | None, Path | None, dict]:
         """Resolve one candidate's sheet and first CV using server-owned metadata only."""
         from app.export.sanitize import sanitize_name
         from app.upload.completeness import type_documents
@@ -441,7 +441,7 @@ class UploadStore:
         sheet = next((item for item in meta["files"].values()
             if item["kind"] == "sheet" and item.get("state", "ready") == "ready"), None)
         if sheet is None:
-            raise UploadError(404, "upload_not_found", "Không tìm thấy dữ liệu tải lên")
+            return None, None, record
         sheet_path = session / "sheet" / f"{sheet['file_id']}{sheet['extension']}"
         self._regular(sheet_path)
         folder = sanitize_name(candidate_id, fallback="NO-CODE", max_length=80)

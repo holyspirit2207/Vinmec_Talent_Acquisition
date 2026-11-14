@@ -63,14 +63,15 @@ def deny_network(monkeypatch):
     monkeypatch.setattr(socket, "create_connection", denied)
 
 
-def api(tmp_path, *, enabled=True, fake=None, cap=10_000):
+def api(tmp_path, *, enabled=True, fake=None, cap=10_000, real_upload=False):
     data = tmp_path / "data"
     budget = BudgetStore(data, cap, Clock())
     key = data / KEY_FILENAME
     key.write_bytes(TEST_KEY)
     key.chmod(0o600)
     app = create_app(
-        Settings(data_dir=data, ai_enabled=enabled), ai_client=fake, ai_budget=budget
+        Settings(data_dir=data, ai_enabled=enabled, ui_real_data_enabled=real_upload),
+        ai_client=fake, ai_budget=budget
     )
 
     async def loopback(scope, receive, send):
@@ -176,6 +177,49 @@ def test_injection_is_blocked_before_fake_or_budget(tmp_path):
     response = client.post("/api/ui/ai/analyze", json=invalid)
     assert response.json() == {"error": {"code": "invalid_request"}}
     assert fake.calls == []
+
+
+def test_real_unsigned_form_upload_is_unretained_and_synthetic_only(
+        monkeypatch, tmp_path):
+    def unexpected_client_creation(*_args, **_kwargs):
+        raise AssertionError("AI client must not be created")
+
+    monkeypatch.setattr("app.web.ai.create_client", unexpected_client_creation)
+    client, _budget = api(tmp_path, real_upload=True)
+    session_id = client.post("/api/uploads", json={}).json()["session_id"]
+    values = {
+        "Họ tên Anh/Chị:": "Ứng Viên Giả Lập",
+        "Vị trí ứng tuyển thuộc Khối:": "Chuyên môn",
+        "Bệnh viện mong muốn làm việc:": "Vinmec Synthetic",
+    }
+    unsigned = _make_xlsx(list(FORM_HEADERS), [
+        [values.get(header, "") for header in FORM_HEADERS]])
+    uploaded = client.put(f"/api/uploads/{session_id}/sheet",
+        params={"name": "unsigned.xlsx"}, content=unsigned,
+        headers={"content-type": "application/octet-stream"})
+    assert uploaded.status_code == 200
+    assert uploaded.json() == {"kind": "form", "record_count": 1}
+
+    store = UploadStore(tmp_path / "data")
+    session, meta = store.get_session(session_id, touch=False)
+    assert meta["candidate_records"][0]["candidate_code"] == "UV-00001"
+    assert not any(item["kind"] == "sheet" for item in meta["files"].values())
+    assert list((session / "sheet").iterdir()) == []
+
+    identity = {"upload_id": session_id, "candidate_id": "UV-00001"}
+    assert client.post("/api/ui/ai/preview", json=identity).json() == {
+        "counts": {}, "sample": [], "text": "", "sendable": False,
+        "reason": "synthetic_only"}
+    assert client.post("/api/ui/ai/analyze",
+        json={**identity, "confirmed": True}).json() == {
+        "status": "synthetic_only", "result": None}
+    with sqlite3.connect(tmp_path / "data" / STATE_FILENAME) as connection:
+        assert connection.execute("SELECT count(*) FROM audit").fetchone()[0] == 0
+
+    unknown = client.post("/api/ui/ai/preview", json={
+        "upload_id": session_id, "candidate_id": "UV-99999"})
+    assert unknown.status_code == 404
+    assert unknown.json() == {"error": {"code": "candidate_not_found"}}
 
 
 def test_budget_exhaustion_returns_category_without_retry(tmp_path):

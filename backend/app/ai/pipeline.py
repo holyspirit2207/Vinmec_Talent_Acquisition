@@ -49,9 +49,11 @@ class PreparedDossier:
         return self.redacted is not None and self.reason in {"", "form_only"}
 
 
-def prepare_dossier(sheet: Path, cv: Path | None, data_dir: Path,
+def prepare_dossier(sheet: Path | None, cv: Path | None, data_dir: Path,
         candidate_id: str) -> PreparedDossier:
     """Gate, rebuild, normalize and redact the same dossier used by both routes."""
+    if sheet is None:
+        return PreparedDossier(None, None, "synthetic_only")
     sheet_gate = verify_synthetic_file(sheet, data_dir)
     if not sheet_gate.allowed:
         return PreparedDossier(None, None, "synthetic_only")
