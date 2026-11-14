@@ -219,6 +219,7 @@
             <div id="document-empty" class="empty">Không có tài liệu trong mục này.</div>
             <div id="document-viewer" hidden>
               <p id="document-name" class="file-title"></p>
+              <div id="manual-assignment-actions" class="actions" hidden></div>
               <div id="pdf-toolbar" class="pdfbar"></div>
               <div class="page"><iframe id="pdf-frame" title="Xem tài liệu PDF"></iframe></div>
             </div>
@@ -305,6 +306,9 @@
         <input id="attachment-files" type="file" accept=".pdf,.docx" multiple>
         <label for="attachment-folder">Hoặc chọn thư mục hồ sơ</label>
         <input id="attachment-folder" type="file" accept=".pdf,.docx" multiple webkitdirectory>
+        <div id="upload-selection-actions" class="actions"></div>
+        <ul id="selected-folders" aria-label="Thư mục đã chọn"></ul>
+        <p id="upload-selection-summary" role="status" aria-live="polite">Sẽ tải 0 tệp</p>
         <p id="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p>
         <p id="upload-error" role="alert" hidden></p>
         <div id="upload-actions" class="actions"></div>

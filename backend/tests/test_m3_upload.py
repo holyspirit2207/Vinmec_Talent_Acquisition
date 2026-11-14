@@ -82,7 +82,7 @@ def test_m3_upload_create_session(tmp_path):
     assert (store_module.SHEET_MAX_BYTES, store_module.ATTACHMENT_MAX_BYTES,
         store_module.SESSION_MAX_BYTES, store_module.ATTACHMENT_MAX_COUNT,
         store_module.MAX_LIVE_SESSIONS, store_module.SESSION_IDLE_TTL_SECONDS) == (
-        10485760, 10485760, 104857600, 50, 3, 3600)
+        10485760, 10485760, 1073741824, 500, 3, 3600)
     assert (store_module.ZIP_MAX_ENTRIES, store_module.ZIP_MAX_UNCOMPRESSED_BYTES) == (1000, 50 * 1024 * 1024)
 
 

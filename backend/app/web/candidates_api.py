@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app.contracts import (CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
     CandidateDetailFile, CandidateListItem, CandidateListResponse, CandidateRequirements, FrozenModel)
-from app.export.sanitize import sanitize_name
+from app.upload.candidates import attachment_owner
 from app.upload.completeness import CompletenessConfigError, completeness, fold, load_rules, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience
 from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, UploadStore, valid_id
@@ -122,11 +122,11 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
 
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
+    codes = [record["candidate_code"] for record in meta.get("candidate_records", [])]
     items = []
     for record in meta.get("candidate_records", []):
-        folder = sanitize_name(record["candidate_code"], fallback="NO-CODE", max_length=80)
-        files = [item for item in attachments if sanitize_name(item["candidate_folder"],
-            fallback="NO-CODE", max_length=80) == folder]
+        files = [item for item in attachments
+            if attachment_owner(item, codes) == record["candidate_code"]]
         status = completeness(record["block"], record["position"],
             [item["display_name"] for item in files], rules)["doc_status"]
         _checklist, doc_done, doc_total, needs = _document_state(
@@ -172,10 +172,10 @@ def candidate_detail(request: Request, code: str, session_id: str):
         if item["candidate_code"] == code), None)
     if record is None:
         return _error(404, "candidate_not_found")
-    folder = sanitize_name(code, fallback="NO-CODE", max_length=80)
+    codes = [item["candidate_code"] for item in meta.get("candidate_records", [])]
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"
-        and sanitize_name(item["candidate_folder"], fallback="NO-CODE", max_length=80) == folder]
+        and attachment_owner(item, codes) == code]
     status = completeness(record["block"], record["position"],
         [item["display_name"] for item in attachments], rules)["doc_status"]
 

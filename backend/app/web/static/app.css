@@ -782,6 +782,36 @@ tbody tr[tabindex] {
   margin: 0;
 }
 
+#selected-folders,
+#unmatched-attachments {
+  padding: 0;
+  list-style: none;
+}
+
+#selected-folders li,
+.assignment-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+}
+
+.assignment-row select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 220px;
+}
+
+#attachment-folder {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
 .file-actions {
   display: inline-flex;
   gap: 8px;

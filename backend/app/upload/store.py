@@ -24,8 +24,8 @@ from app.upload.form_mapping import looks_like_form, map_form_rows, serialize_re
 ID_RE = re.compile(r"[0-9a-f]{32}")
 SHEET_MAX_BYTES = 10 * 1024 * 1024
 ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
-SESSION_MAX_BYTES = 100 * 1024 * 1024
-ATTACHMENT_MAX_COUNT = 50
+SESSION_MAX_BYTES = 1024 * 1024 * 1024
+ATTACHMENT_MAX_COUNT = 500
 MAX_LIVE_SESSIONS = 3
 SESSION_IDLE_TTL_SECONDS = 60 * 60
 ZIP_MAX_ENTRIES = 1000
@@ -413,6 +413,37 @@ class UploadStore:
                 raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
             return handle, item
 
+    def assign_attachment(self, session_id: str, file_id: str,
+            candidate_code: str | None) -> dict:
+        if not valid_id(file_id):
+            raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
+        with _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            item = meta["files"].get(file_id)
+            if item is None or item["kind"] != "attachment" \
+                    or item.get("state", "ready") != "ready":
+                raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
+            codes = {record["candidate_code"] for record in meta.get("candidate_records", [])}
+            if not codes:
+                sheet = next((value for value in meta["files"].values()
+                    if value["kind"] == "sheet" and value.get("state", "ready") == "ready"), None)
+                if sheet is not None:
+                    try:
+                        with self._open_session_file(session,
+                                ("sheet", f"{sheet['file_id']}{sheet['extension']}"), os.O_RDONLY) as handle:
+                            codes = {row[0].strip() for row in read_xlsx(handle)[1] if row and row[0].strip()}
+                    except XlsxError:
+                        codes = set()
+            if candidate_code is not None and candidate_code not in codes:
+                raise UploadError(422, "unknown_candidate", "Không tìm thấy ứng viên")
+            if candidate_code is None:
+                item.pop("candidate_code", None)
+            else:
+                item["candidate_code"] = candidate_code
+            self._touch(session, meta)
+            return item
+
     def open_sheet(self, session_id: str) -> tuple[object | None, dict]:
         with _lock(f"{self.root}/{session_id}"):
             session, meta = self.get_session(session_id)
@@ -430,8 +461,8 @@ class UploadStore:
 
     def ai_sources(self, session_id: str, candidate_id: str) -> tuple[Path | None, Path | None, dict]:
         """Resolve one candidate's sheet and first CV using server-owned metadata only."""
-        from app.export.sanitize import sanitize_name
         from app.upload.completeness import type_documents
+        from app.upload.candidates import attachment_owner
 
         session, meta = self.get_session(session_id, touch=False)
         record = next((item for item in meta.get("candidate_records", [])
@@ -444,10 +475,10 @@ class UploadStore:
             return None, None, record
         sheet_path = session / "sheet" / f"{sheet['file_id']}{sheet['extension']}"
         self._regular(sheet_path)
-        folder = sanitize_name(candidate_id, fallback="NO-CODE", max_length=80)
+        codes = [item["candidate_code"] for item in meta.get("candidate_records", [])]
         attachments = [item for item in meta["files"].values()
             if item["kind"] == "attachment" and item.get("state", "ready") == "ready"
-            and sanitize_name(item["candidate_folder"], fallback="NO-CODE", max_length=80) == folder]
+            and attachment_owner(item, codes) == candidate_id]
         cv_names = set(type_documents([item["display_name"] for item in attachments])["cv"])
         cv = next((item for item in attachments if item["display_name"] in cv_names), None)
         cv_path = None
