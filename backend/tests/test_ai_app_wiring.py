@@ -267,6 +267,7 @@ def test_dotenv_ai_values_reach_create_client(monkeypatch, tmp_path):
         "AI_ALLOWED_HOSTS=example.invalid\n",
         encoding="utf-8",
     )
+    monkeypatch.setenv("APP_ENV_FILE", str(tmp_path / ".env"))
     monkeypatch.chdir(tmp_path)
     (tmp_path / "data").mkdir(mode=0o700, exist_ok=True)
 
@@ -310,6 +311,7 @@ def test_process_env_overrides_dotenv_for_create_client(monkeypatch, tmp_path):
         "AI_ALLOWED_HOSTS=example.invalid\n",
         encoding="utf-8",
     )
+    monkeypatch.setenv("APP_ENV_FILE", str(tmp_path / ".env"))
     monkeypatch.setenv("AI_MODEL", "process-override-model")
     monkeypatch.chdir(tmp_path)
     (tmp_path / "data").mkdir(mode=0o700, exist_ok=True)

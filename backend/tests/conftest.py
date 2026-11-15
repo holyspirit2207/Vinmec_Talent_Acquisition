@@ -10,16 +10,8 @@ def repo_root() -> Path:
 
 
 @pytest.fixture(autouse=True)
-def isolate_test_env(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
-) -> None:
-    if request.node.name in {
-        "test_dotenv_ai_values_reach_create_client",
-        "test_process_env_overrides_dotenv_for_create_client",
-    }:
-        monkeypatch.setenv("APP_ENV_FILE", str(tmp_path / ".env"))
-    else:
-        monkeypatch.setenv("APP_ENV_FILE", str(tmp_path / "nonexistent.env"))
+def isolate_test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV_FILE", str(tmp_path / "nonexistent.env"))
 
     prefixes = (
         "AI_",
