@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import socket
 import stat
+import subprocess
+import sys
 import time
+from urllib.request import urlopen
 import zipfile
 
 import pytest
@@ -148,6 +152,37 @@ def test_same_secret_has_same_session_and_content_hashes(tmp_path):
     assert hashes(first) == hashes(second)
 
 
+def test_uvicorn_entrypoint_serves_demo_login():
+    root = Path(__file__).resolve().parents[2]
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    env = {**os.environ, "DEMO_MODE": "1", "DEMO_PASSWORD": PASSWORD,
+        "DEMO_SECRET": SECRET}
+    process = subprocess.Popen([sys.executable, "-m", "uvicorn", "api.index:app",
+        "--host", "127.0.0.1", "--port", str(port)], cwd=root, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                pytest.fail(process.stdout.read())
+            try:
+                with urlopen(f"http://127.0.0.1:{port}/demo/login", timeout=.2) as response:
+                    assert response.status == 200
+                    break
+            except OSError:
+                time.sleep(.05)
+        else:
+            pytest.fail("uvicorn startup timed out")
+    finally:
+        process.terminate()
+        try: process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
 def test_persistent_demo_session_survives_sweep_and_purge(tmp_path):
     _, configured = client(tmp_path)
     store = UploadStore(configured.data_dir)
@@ -202,5 +237,8 @@ def test_vercel_and_docs_contract():
     root = Path(__file__).resolve().parents[2]
     config = json.loads((root / "vercel.json").read_text())
     assert "demo/dataset/**" in config["functions"]["api/index.py"]["includeFiles"]
+    assert "runtime" not in config["functions"]["api/index.py"]
+    entrypoint = (root / "api/index.py").read_text()
+    assert "from app.main import app" in entrypoint and "create_app" not in entrypoint
     docs = (root / "docs/DEMO_HOSTED.md").read_text()
     assert "50.000" in docs and "phi thương mại" in docs and "mỗi instance" in docs

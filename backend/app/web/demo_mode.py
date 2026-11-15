@@ -152,6 +152,22 @@ async def _load(store: UploadStore, session_id: str, dataset: Path, key: bytes) 
                 _BytesStream(payload), str(len(payload)))
 
 
+def _run_load(store: UploadStore, session_id: str, dataset: Path, key: bytes) -> None:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(_load(store, session_id, dataset, key))
+        return
+    errors = []
+    def run():
+        try: asyncio.run(_load(store, session_id, dataset, key))
+        except Exception as exc: errors.append(exc)
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join()
+    if errors: raise errors[0]
+
+
 def preload_demo(settings) -> str:
     data_dir = Path(settings.data_dir)
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -170,6 +186,6 @@ def preload_demo(settings) -> str:
     try:
         store.get_session(session_id, touch=False)
     except Exception:
-        asyncio.run(_load(store, session_id, dataset, key))
+        _run_load(store, session_id, dataset, key)
     settings.demo_session_id = session_id
     return session_id
