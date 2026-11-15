@@ -24,9 +24,10 @@ def _dotenv(path: Path) -> dict[str, str]:
 
 
 def env_source(
-    environ: Mapping[str, str] | None = None, env_file: Path | str = ".env"
+    environ: Mapping[str, str] | None = None, env_file: Path | str | None = None
 ) -> dict[str, str]:
-    return {**_dotenv(Path(env_file)), **(os.environ if environ is None else environ)}
+    resolved_env_file = os.environ.get("APP_ENV_FILE", ".env") if env_file is None else env_file
+    return {**_dotenv(Path(resolved_env_file)), **(os.environ if environ is None else environ)}
 
 
 class Settings(BaseModel):
@@ -58,7 +59,7 @@ class Settings(BaseModel):
 
     @classmethod
     def from_env(
-        cls, environ: Mapping[str, str] | None = None, env_file: Path | str = ".env"
+        cls, environ: Mapping[str, str] | None = None, env_file: Path | str | None = None
     ) -> "Settings":
         source = env_source(environ=environ, env_file=env_file)
         token = source.get("SMARTSHEET_API_TOKEN") or None
