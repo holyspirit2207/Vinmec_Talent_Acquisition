@@ -108,11 +108,19 @@ def test_logout_clears_cookie(tmp_path):
 
 
 @pytest.mark.parametrize("method,path", [
-    ("post", "/api/uploads"), ("put", "/api/rules"),
+    ("post", "/api/uploads"),
     ("post", "/api/smartsheet/connect"), ("post", "/api/ui/jobs")])
 def test_demo_mutations_are_read_only(tmp_path, method, path):
     api, _ = client(tmp_path); login(api)
     response = getattr(api, method)(path, json={})
+    assert response.status_code == 403
+    assert response.json() == {"error": {"code": "demo_read_only"}}
+
+
+def test_demo_rules_read_succeeds_and_write_is_read_only(tmp_path):
+    api, _ = client(tmp_path); login(api)
+    assert api.get("/api/rules").status_code == 200
+    response = api.put("/api/rules", json={})
     assert response.status_code == 403
     assert response.json() == {"error": {"code": "demo_read_only"}}
 
