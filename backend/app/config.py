@@ -34,7 +34,7 @@ def env_source(
 class Settings(BaseModel):
     """Runtime settings; secrets stay wrapped and are never serialized."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     app_host: str = "127.0.0.1"
     app_port: int = Field(default=8000, ge=1, le=65535)

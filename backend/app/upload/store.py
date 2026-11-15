@@ -562,8 +562,11 @@ class UploadStore:
                         if path.is_symlink():
                             self._unlink_root_name(path.name)
                         else:
-                            meta = self._read_meta(self._session(path.name))
-                            if not meta.get("persistent"):
+                            try:
+                                meta = self._read_meta(self._session(path.name))
+                            except UploadError:
+                                meta = {}
+                            if not isinstance(meta, dict) or not meta.get("persistent"):
                                 self._delete(path)
                     except UploadError:
                         failed = True

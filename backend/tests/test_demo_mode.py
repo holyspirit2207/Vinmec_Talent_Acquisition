@@ -52,6 +52,21 @@ def test_demo_settings_refuse_missing_or_short_values(tmp_path):
             demo_password=SecretStr(PASSWORD), demo_secret=SecretStr("short"))
 
 
+@pytest.mark.parametrize("password,secret,extra,code", [
+    ("tiny", "fictional-secret-" * 3, {}, "demo_password_invalid"),
+    ("fictional-password", "tiny-secret", {}, "demo_secret_invalid"),
+    ("fictional-password", "fictional-secret-" * 3, {"APP_PORT": "invalid"}, "app_port"),
+])
+def test_demo_env_validation_diagnostics_hide_supplied_secrets(tmp_path, password, secret, extra, code):
+    with pytest.raises(ValidationError) as caught:
+        Settings.from_env({"DEMO_MODE": "1", "DEMO_PASSWORD": password,
+            "DEMO_SECRET": secret, **extra}, tmp_path / "none")
+    rendered = str(caught.value)
+    assert code in rendered
+    assert password not in rendered and secret not in rendered
+    assert "input_value" not in rendered
+
+
 def test_demo_env_forces_safe_defaults(monkeypatch, tmp_path):
     configured = Settings.from_env({"DEMO_MODE": "true", "DEMO_PASSWORD": PASSWORD,
         "DEMO_SECRET": SECRET, "UI_REAL_DATA_ENABLED": "1"}, tmp_path / "none")
@@ -187,6 +202,20 @@ def test_persistent_demo_session_survives_sweep_and_purge(tmp_path):
     _, configured = client(tmp_path)
     store = UploadStore(configured.data_dir)
     store.sweep_expired(now=time.time() + 100_000); store.purge_all()
+    assert store.get_session(configured.demo_session_id, touch=False)[1]["persistent"] is True
+
+
+@pytest.mark.parametrize("metadata", [None, "{broken", "[]", "null"])
+def test_purge_removes_orphan_uploads_and_preserves_demo(tmp_path, metadata):
+    _, configured = client(tmp_path)
+    store = UploadStore(configured.data_dir)
+    orphan = store.root / ("a" * 32)
+    orphan.mkdir()
+    (orphan / "payload.txt").write_text("fictional upload")
+    if metadata is not None:
+        (orphan / "meta.json").write_text(metadata)
+    store.purge_all()
+    assert not orphan.exists()
     assert store.get_session(configured.demo_session_id, touch=False)[1]["persistent"] is True
 
 
