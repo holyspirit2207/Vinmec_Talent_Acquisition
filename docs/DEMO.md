@@ -40,7 +40,11 @@ Script PowerShell tự dùng `py -3` khi có. Mở đúng URL `http://127.0.0.1:
 
 ## 4. Cái gì là thật, cái gì là giả
 
-Luồng upload, nhận dạng form, ghép attachment trong danh sách/chi tiết, quy tắc, checklist, tính kinh nghiệm và export là chức năng thật đang chạy cục bộ. Dữ liệu ứng viên, tài liệu và kết quả đánh giá trong gói là synthetic. Panel tóm tắt upload cũ có thể vẫn báo các tệp là chưa khớp dù danh sách và chi tiết đã ghép đúng theo thư mục `UV-0000N`; dùng danh sách/chi tiết để kiểm tra kết quả. Export dùng nguồn demo tích hợp riêng như mô tả ở trên. `UI_REAL_DATA_ENABLED=1` và `DATA_DIR` ngoài repository là bắt buộc cho walkthrough upload; `SOURCE_XLSX_PATH` và `ATTACHMENTS_DIR` chỉ dành cho nguồn tệp cấu hình khác. AI summary và CV reading hoạt động trong panel AI cho gói synthetic đã ký; attachment viewer vẫn cho phép xem tài liệu nguồn.
+Luồng upload, nhận dạng form, ghép attachment trong danh sách/chi tiết, quy tắc, checklist, tính kinh nghiệm và export là chức năng thật đang chạy cục bộ. Dữ liệu ứng viên, tài liệu và kết quả đánh giá trong gói là synthetic. Panel tóm tắt upload cũ không còn cảnh báo sai rằng tệp đã khớp vẫn chưa khớp. Export dùng nguồn demo tích hợp riêng như mô tả ở trên. `UI_REAL_DATA_ENABLED=1` và `DATA_DIR` ngoài repository là bắt buộc cho walkthrough upload; `SOURCE_XLSX_PATH` và `ATTACHMENTS_DIR` chỉ dành cho nguồn tệp cấu hình khác. AI summary và CV reading hoạt động trong panel AI cho gói synthetic đã ký; attachment viewer vẫn cho phép xem tài liệu nguồn.
+
+Trong hộp tải lên, chọn bảng XLSX rồi dùng **Thêm thư mục** nhiều lần để thêm các thư mục hồ sơ. PDF/DOCX được xếp hàng; PNG, JSON và các tệp khác được bỏ qua và số lượng bỏ qua hiện ngay trước khi tải. Có thể xoá từng thư mục hoặc dùng **Xoá lựa chọn**. Mỗi lần tải hỗ trợ tối đa 500 tệp đính kèm, mỗi tệp tối đa 10 MB.
+
+Sau khi tải, mục **Tệp chưa khớp ứng viên** chỉ hiện tệp chưa có chủ sở hữu. Chọn ứng viên (ví dụ `UV-00002 · Ứng Viên 2`) và bấm **Gán**; tệp sẽ xuất hiện trong tài liệu/checklist của ứng viên. Trong chi tiết ứng viên, tệp đó có nhãn **Gán thủ công** và nút **Bỏ gán** để đưa tệp trở lại danh sách chưa khớp.
 
 ## 5. Chưa được xây dựng
 

@@ -8,7 +8,7 @@ import re
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app.upload.candidates import candidate_listing
+from app.upload.candidates import candidate_listing, listing_from_records
 from app.upload.form_mapping import FormMappingError
 from app.upload.store import UploadError, UploadStore, valid_id
 
@@ -46,7 +46,9 @@ def _store(request: Request) -> UploadStore:
     content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
     if request.method == "POST" and content_type != "application/json":
         raise UploadError(415, "unsupported_media_type", "Content-Type không được hỗ trợ")
-    if request.method == "PUT" and content_type != "application/octet-stream":
+    assignment = request.url.path.endswith("/assignment")
+    if request.method == "PUT" and content_type != (
+            "application/json" if assignment else "application/octet-stream"):
         raise UploadError(415, "unsupported_media_type", "Content-Type không được hỗ trợ")
     if not request.app.state.settings.ui_real_data_enabled:
         raise UploadError(403, "real_data_disabled", "Tính năng dữ liệu thật chưa được bật")
@@ -118,6 +120,33 @@ async def put_attachment(request: Request, session_id: str, name: str):
     return await _put(request, session_id, name, "attachment")
 
 
+@router.put("/{session_id}/attachments/{file_id}/assignment")
+async def put_assignment(request: Request, session_id: str, file_id: str):
+    try:
+        _validate_ids(session_id, file_id)
+        declared = _content_length(request, required=True, maximum=POST_BODY_MAX_BYTES)
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > POST_BODY_MAX_BYTES:
+                raise UploadError(413, "request_too_large", "Nội dung yêu cầu vượt giới hạn")
+        if len(body) != declared:
+            raise UploadError(400, "invalid_content_length", "Content-Length không hợp lệ")
+        try:
+            parsed = json.loads(body)
+        except (ValueError, UnicodeDecodeError):
+            raise UploadError(400, "invalid_body", "Nội dung yêu cầu không hợp lệ")
+        if set(parsed) != {"candidate_code"} or not (
+                parsed["candidate_code"] is None or isinstance(parsed["candidate_code"], str)):
+            raise UploadError(400, "invalid_body", "Nội dung yêu cầu không hợp lệ")
+        return _store(request).assign_attachment(
+            session_id, file_id, parsed["candidate_code"])
+    except (TypeError, AttributeError):
+        return _error(UploadError(400, "invalid_body", "Nội dung yêu cầu không hợp lệ"))
+    except UploadError as exc:
+        return _error(exc)
+
+
 @router.get("/{session_id}")
 def get_upload(request: Request, session_id: str):
     try:
@@ -125,11 +154,7 @@ def get_upload(request: Request, session_id: str):
         sheet_file, meta = _store(request).open_sheet(session_id)
         try:
             if "candidate_records" in meta:
-                attachments = [item for item in meta["files"].values()
-                    if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
-                return {"candidates": [{**record, "attachments": []}
-                    for record in meta["candidate_records"]],
-                    "unmatched_attachments": attachments}
+                return listing_from_records(meta["candidate_records"], meta)
             return candidate_listing(sheet_file, meta)
         finally:
             if sheet_file is not None:

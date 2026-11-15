@@ -65,6 +65,9 @@ let aiPreviewReady = false;
 let aiRequestGeneration = 0;
 let detailNavigationGeneration = 0;
 let smartsheetHandle = null;
+let selectedFolderFiles = new Map();
+let selectedFolders = new Map();
+let attachmentAssignments = new Map();
 
 const smartsheetMessages = {
   real_data_disabled: "Kết nối dữ liệu thật chưa được bật. Cách 1 (tải tệp lên) vẫn hoạt động.",
@@ -119,6 +122,56 @@ function filePath(file) {
   return file.webkitRelativePath || file.name;
 }
 
+function supportedAttachment(file) {
+  const name = file.name.toLowerCase();
+  return name.endsWith(".pdf") || name.endsWith(".docx");
+}
+
+function selectedAttachments() {
+  return [...byId("attachment-files").files, ...selectedFolderFiles.values()]
+    .filter(supportedAttachment);
+}
+
+function updateUploadSelection() {
+  clearUploadError();
+  const files = [...byId("attachment-files").files, ...selectedFolderFiles.values()];
+  const queued = files.filter(supportedAttachment).length;
+  const skipped = files.length - queued;
+  byId("upload-selection-summary").textContent = `Sẽ tải ${queued} tệp`
+    + (skipped ? `; bỏ qua ${skipped} tệp không phải PDF/DOCX` : "");
+  const list = byId("selected-folders");
+  list.replaceChildren();
+  for (const [folder, paths] of selectedFolders) {
+    const item = make("li");
+    const remove = button("Xoá", "", () => {
+      for (const path of paths) selectedFolderFiles.delete(path);
+      selectedFolders.delete(folder);
+      updateUploadSelection();
+    });
+    item.append(make("span", `${folder} · ${paths.size} tệp`), remove);
+    list.append(item);
+  }
+}
+
+function addSelectedFolder() {
+  for (const file of byId("attachment-folder").files) {
+    const path = filePath(file);
+    const folder = path.split("/")[0] || "Thư mục";
+    selectedFolderFiles.set(path, file);
+    if (!selectedFolders.has(folder)) selectedFolders.set(folder, new Set());
+    selectedFolders.get(folder).add(path);
+  }
+  byId("attachment-folder").value = "";
+  updateUploadSelection();
+}
+
+function clearUploadSelection() {
+  for (const id of ["sheet-file", "attachment-files", "attachment-folder"]) byId(id).value = "";
+  selectedFolderFiles.clear();
+  selectedFolders.clear();
+  updateUploadSelection();
+}
+
 function fileLink(sessionId, file, mode, text) {
   const link = make("a", text, "file-action");
   link.href = `/api/uploads/${sessionId}/files/${file.file_id}?mode=${mode}`;
@@ -163,6 +216,7 @@ function renderUploadResult(data, showUpdatedTime = false) {
   const unmatched = byId("unmatched-attachments");
   container.replaceChildren();
   unmatched.replaceChildren();
+  attachmentAssignments = new Map();
 
   let total = data.unmatched_attachments.length;
   for (const candidate of data.candidates) {
@@ -173,13 +227,30 @@ function renderUploadResult(data, showUpdatedTime = false) {
     if (!candidate.attachments.length) {
       list.append(make("li", "Chưa có hồ sơ đính kèm."));
     } else {
-      for (const file of candidate.attachments) renderAttachment(list, file);
+      for (const file of candidate.attachments) {
+        if (file.candidate_code) attachmentAssignments.set(file.file_id, file.candidate_code);
+        renderAttachment(list, file);
+      }
     }
     section.append(heading, list);
     container.append(section);
   }
 
-  for (const file of data.unmatched_attachments) renderAttachment(unmatched, file);
+  for (const file of data.unmatched_attachments) {
+    const item = make("li", undefined, "assignment-row");
+    const select = make("select");
+    select.setAttribute("aria-label", `Chọn ứng viên cho ${file.display_name}`);
+    for (const candidate of data.candidates) {
+      const name = candidate.full_name || candidate.fields?.[1] || "";
+      const option = make("option", `${candidate.candidate_code} · ${name}`);
+      option.value = candidate.candidate_code;
+      select.append(option);
+    }
+    const assign = button("Gán", "", () => assignAttachment(file.file_id, select.value));
+    assign.disabled = !data.candidates.length;
+    item.append(make("span", file.display_name, "file-name"), select, assign);
+    unmatched.append(item);
+  }
   byId("attachment-empty").hidden = Boolean(data.candidates.length || data.unmatched_attachments.length);
   byId("unmatched-section").hidden = !data.unmatched_attachments.length;
   byId("attachment-count").textContent = `${total} tệp`;
@@ -187,6 +258,21 @@ function renderUploadResult(data, showUpdatedTime = false) {
   byId("upload-badge").textContent = "Hoàn tất";
   byId("delete-upload").hidden = false;
   setSource(data.candidates.length, total, data.unmatched_attachments.length, showUpdatedTime);
+}
+
+async function assignAttachment(fileId, candidateCode) {
+  try {
+    await json(`/api/uploads/${uploadSessionId}/attachments/${fileId}/assignment`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ candidate_code: candidateCode })
+    });
+    renderUploadResult(await json(`/api/uploads/${uploadSessionId}`));
+    await loadCandidates();
+    if (location.hash.startsWith("#candidate/")) await routeDetail();
+  } catch (error) {
+    uploadError(uploadMessages[error.message] || "Không thể cập nhật ứng viên cho tệp.");
+  }
 }
 
 function resetCandidateFilters() {
@@ -203,6 +289,9 @@ function clearSessionUi(statusMessage) {
   for (const id of ["sheet-file", "attachment-files", "attachment-folder"]) {
     byId(id).value = "";
   }
+  selectedFolderFiles.clear();
+  selectedFolders.clear();
+  updateUploadSelection();
   byId("candidate-attachments").replaceChildren();
   byId("unmatched-attachments").replaceChildren();
   byId("attachment-count").textContent = "0 tệp";
@@ -233,21 +322,18 @@ async function deleteUploadSession() {
 
 async function startUpload() {
   const sheet = byId("sheet-file").files[0];
-  const attachments = [
-    ...byId("attachment-files").files,
-    ...byId("attachment-folder").files
-  ];
+  const attachments = selectedAttachments();
   clearUploadError();
   if (!sheet || !attachments.length) {
     uploadError("Hãy chọn một bảng tính XLSX và ít nhất một hồ sơ PDF hoặc DOCX.");
     return;
   }
-  const invalidAttachment = attachments.some((file) => {
-    const name = file.name.toLowerCase();
-    return !name.endsWith(".pdf") && !name.endsWith(".docx");
-  });
-  if (!sheet.name.toLowerCase().endsWith(".xlsx") || invalidAttachment) {
+  if (!sheet.name.toLowerCase().endsWith(".xlsx")) {
     uploadError(uploadMessages.unsupported_file_type);
+    return;
+  }
+  if (attachments.length > 500) {
+    uploadError("Tối đa 500 tệp đính kèm mỗi lần tải");
     return;
   }
 
@@ -452,8 +538,18 @@ function showDocument(file) {
   activeFile = file;
   byId("document-empty").hidden = Boolean(file);
   byId("document-viewer").hidden = !file;
+  const manual = byId("manual-assignment-actions");
+  manual.replaceChildren();
+  manual.hidden = true;
   if (!file) return;
   byId("document-name").textContent = file.display_name;
+  const assigned = attachmentAssignments.has(file.file_id);
+  manual.hidden = !assigned;
+  if (assigned) {
+    manual.append(make("span", "Gán thủ công"), button("Bỏ gán", "", () => {
+      assignAttachment(file.file_id, null);
+    }));
+  }
   const download = byId("document-download");
   download.href = `/api/uploads/${uploadSessionId}/files/${file.file_id}?mode=download`;
   download.download = file.display_name;
@@ -1094,6 +1190,13 @@ byId("source-actions").append(
 );
 byId("delete-upload").hidden = !uploadSessionId;
 byId("upload-actions").append(button("Tải lên", "start-upload", startUpload));
+byId("upload-selection-actions").append(
+  button("Thêm thư mục", "add-folder", () => byId("attachment-folder").click()),
+  button("Xoá lựa chọn", "clear-upload-selection", clearUploadSelection)
+);
+byId("attachment-folder").addEventListener("change", addSelectedFolder);
+byId("attachment-files").addEventListener("change", updateUploadSelection);
+byId("sheet-file").addEventListener("change", clearUploadError);
 const smartsheetConnect = button("Kết nối", "smartsheet-connect", connectSmartsheet, "primary");
 const smartsheetDisconnect = button("Ngắt kết nối", "smartsheet-disconnect", disconnectSmartsheet);
 smartsheetConnect.disabled = true;
