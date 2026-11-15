@@ -31,6 +31,10 @@ def _validate_ids(session_id: str | None = None, file_id: str | None = None) -> 
 
 
 def _store(request: Request) -> UploadStore:
+    if request.app.state.settings.demo_mode:
+        store = UploadStore(request.app.state.settings.data_dir)
+        store.ensure_available()
+        return store
     peer = request.client.host if request.client else ""
     host = request.headers.get("host", "")
     host_match = re.fullmatch(r"(127\.0\.0\.1|localhost):([0-9]+)", host.lower())

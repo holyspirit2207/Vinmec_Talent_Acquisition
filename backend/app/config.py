@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import tempfile
 from typing import Literal, Mapping
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 
 def _dotenv(path: Path) -> dict[str, str]:
@@ -50,6 +51,23 @@ class Settings(BaseModel):
     ai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     ai_allowed_hosts: str = Field(default="", exclude=True, repr=False)
     ai_monthly_token_cap: int | None = Field(default=200_000, exclude=True, repr=False)
+    demo_mode: bool = False
+    demo_password: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    demo_secret: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    demo_session_id: str | None = Field(default=None, exclude=True, repr=False)
+
+    @model_validator(mode="after")
+    def validate_demo(self) -> "Settings":
+        if not self.demo_mode:
+            return self
+        password = self.demo_password.get_secret_value() if self.demo_password else ""
+        secret = self.demo_secret.get_secret_value() if self.demo_secret else ""
+        if len(password) < 8:
+            raise ValueError("demo_password_invalid")
+        if len(secret) < 32:
+            raise ValueError("demo_secret_invalid")
+        self.ui_real_data_enabled = False
+        return self
 
     @field_validator("candidate_code_column_title", mode="before")
     @classmethod
@@ -62,10 +80,12 @@ class Settings(BaseModel):
         cls, environ: Mapping[str, str] | None = None, env_file: Path | str | None = None
     ) -> "Settings":
         source = env_source(environ=environ, env_file=env_file)
+        demo_mode = source.get("DEMO_MODE", "").lower() in {"1", "true"}
         token = source.get("SMARTSHEET_API_TOKEN") or None
         ai_enabled = source.get("AI_ENABLED", "") in {"1", "true"}
         try:
-            ai_monthly_token_cap = int(source.get("AI_MONTHLY_TOKEN_CAP", "200000"))
+            default_cap = "50000" if demo_mode else "200000"
+            ai_monthly_token_cap = int(source.get("AI_MONTHLY_TOKEN_CAP", default_cap))
             if ai_monthly_token_cap <= 0:
                 ai_monthly_token_cap = None
         except ValueError:
@@ -75,7 +95,8 @@ class Settings(BaseModel):
             app_port=source.get("APP_PORT", "8000"),
             smartsheet_region=source.get("SMARTSHEET_REGION", "us").lower(),
             smartsheet_api_token=token,
-            data_dir=source.get("DATA_DIR", "data"),
+            data_dir=(Path(tempfile.mkdtemp(prefix="vinmec-demo-"))
+                if demo_mode else source.get("DATA_DIR", "data")),
             candidate_code_column_title=source.get(
                 "CANDIDATE_CODE_COLUMN_TITLE", "Primary Column"
             ),
@@ -88,6 +109,9 @@ class Settings(BaseModel):
             ai_api_key=source.get("AI_API_KEY") or None,
             ai_allowed_hosts=source.get("AI_ALLOWED_HOSTS", ""),
             ai_monthly_token_cap=ai_monthly_token_cap,
+            demo_mode=demo_mode,
+            demo_password=source.get("DEMO_PASSWORD") or None,
+            demo_secret=source.get("DEMO_SECRET") or None,
         )
 
 

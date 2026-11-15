@@ -14,6 +14,8 @@ def _error(code: str) -> JSONResponse:
 
 class LoopbackGuardMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        if request.app.state.settings.demo_mode:
+            return await call_next(request)
         if not (request.url.path == "/ui" or request.url.path.startswith(("/ui/", "/api/ui"))):
             return await call_next(request)
         peer = request.client.host if request.client else ""

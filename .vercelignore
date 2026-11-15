@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+backend/tests
+docs
+graphify-out
+.pytest_cache
+**/__pycache__
