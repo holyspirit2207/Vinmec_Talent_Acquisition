@@ -43,9 +43,9 @@ does not add real-data mode or local-model mode.
 | ID | Requirement | Owner |
 | --- | --- | --- |
 | AI-OUT-01 | Model output MUST be parsed with an allow-listed schema whose additional properties are forbidden. Wrong types, missing required fields, per-field overflow, and total overflow MUST reject the entire output. | M3-AI-8 |
-| AI-OUT-02 | Output containing email, phone, URL, national ID, instruction-like text, delimiter, or nonce material MUST be rejected, not cleaned or partially displayed. | M3-AI-8 |
+| AI-OUT-02 | Output containing email, phone, URL, national ID, instruction-like text, delimiter, or nonce material MUST be rejected. The located-quote exception below discards the entire unsafe quote, never cleans it or displays it partially. | M3-AI-8 |
 | AI-OUT-03 | Evidence references MUST point only to placeholder-safe local spans. Confidence and uncertainty indicators MUST be present. References MUST NOT recover original PII. Models MUST return quote text only (`{"text": string}`), without offsets. The server MUST locate quotes in the redacted dossier, exact match first then whitespace-normalized match, and publish original-text offsets and slices. Unlocated summary quotes MUST be dropped, with at least one located summary quote required; unlocated criterion quotes MUST become `unknown`. Confidence MUST accept int/float in [0,1], exclude bool, and publish float. | M3-AI-8 |
-| AI-OUT-04 | Decision, reject, recommendation, overall score, or rank fields MUST NOT exist. The only exception is an enum rating (`met`, `partly`, `not_met`, `unknown`) for each recruiter-defined `fit_criteria`; aggregate fit is computed only in application code. Claims or keys concerning age, gender, nationality, religion, marital status, disability/health, pregnancy, or photo MUST be rejected. | M3-AI-8 |
+| AI-OUT-04 | Decision, reject, recommendation, overall score, or rank fields MUST NOT exist. The only exception is an enum rating (`met`, `partly`, `not_met`, `unknown`) for each recruiter-defined `fit_criteria`; aggregate fit is computed only in application code. Claims or keys concerning age, gender, nationality, religion, marital status, disability/health, pregnancy, or photo MUST be rejected; unsafe located quotes are discarded under the rule below. | M3-AI-8 |
 | AI-OUT-05 | Every accepted result MUST carry the fixed bias/human-review warning and MUST be labeled advisory. No result may alter hiring state automatically. | M3-AI-8 and M3-AI-14 |
 | AI-OUT-06 | Schema, content, or policy failure MUST NOT trigger retry, lenient parsing, automatic repair, fence/markdown stripping, or a second model call. Errors MUST NOT echo output. | M3-AI-8 and M3-AI-15 |
 | AI-OUT-07 | The fake or real client MUST be invoked at most once for a summary. Hostile or malformed output MUST stop before audit/UI result publication. | M3-AI-12 and M3-AI-15 |
@@ -143,3 +143,25 @@ separately approve and configure the process environment, use **Test AI
 connection**, and then summarize one HMAC-marked synthetic CV. Evidence may keep
 only the status category and latency bucket; it must not keep credentials, the
 gateway URL, prompt content, or model output.
+
+### Vietnamese output vocabulary and located quotes (#129)
+
+Decision matching uses folded phrases: `nen tuyen`, `khong tuyen`,
+`de xuat tuyen`, `quyet dinh tuyen`, `tuyen chon`, `trung tuyen`,
+`loai ung vien`, `tu choi`, `cham diem`, `xep hang`, `de xuat`,
+`khuyen nghi`, `du dieu kien`, and `khong du dieu kien`. English stems
+and `phu hop` / `khong phu hop` remain blocked. Ordinary recruitment
+words (`ung tuyen`, `tuyen dung`, `vi tri tuyen`, `khoa tuyen`,
+`dot tuyen`, `nhu cau tuyen`) are allowed.
+
+Only quotes located by the server in the redacted dossier skip the
+label-colon structural check (for example, `Đào tạo: Đại học Y Minh Họa`).
+Schema/type/length violations still refuse the entire result.
+All other content checks remain active, including URL schemes, protected traits,
+decisions, aggregates, and injection markers. Unsafe located summary
+quotes are dropped individually; unsafe located criterion quotes become
+`unknown`. At least one safe located summary quote is required.
+Summary, uncertainty, and every note retain all checks and refuse the whole
+result on violations. Unsafe unlocated quotes still refuse; safe unlocated
+quotes are dropped or become `unknown`. Strict JSON, single-call behavior,
+and the synthetic gate are unchanged.
