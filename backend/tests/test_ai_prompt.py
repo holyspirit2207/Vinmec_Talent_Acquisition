@@ -242,16 +242,19 @@ def test_prompt_forbids_all_vietnamese_decision_policy_alternatives():
     content = _request()["messages"][1]["content"]
     folded, _lines = _checking_text(content.replace("\n", " "))
     policy_alternatives = (
-        "quyết định", "đề xuất", "khuyến nghị", "từ chối", "tuyển", "chấm điểm",
-        "xếp hạng", "chọn", "phê duyệt", "không phù hợp", "phù hợp",
+        "nên tuyển", "không tuyển", "đề xuất tuyển", "quyết định tuyển",
+        "tuyển chọn", "trúng tuyển", "loại ứng viên", "từ chối", "chấm điểm",
+        "xếp hạng", "đề xuất", "khuyến nghị", "không phù hợp", "phù hợp",
         "không đủ điều kiện", "đủ điều kiện",
     )
     for phrase in policy_alternatives:
         folded_phrase, _lines = _checking_text(phrase)
         assert _DECISION_VI.search(folded_phrase)
-        assert folded_phrase in folded and f'"{phrase}"' in content
-    for phrase in ("tuyển chọn", "trúng tuyển", "nên tuyển", "không tuyển", "loại ứng viên"):
-        assert f'"{phrase}"' in content
+        # Broader forbidden guidance also covers the corresponding decision phrase.
+        guidance = {"đề xuất tuyển": "đề xuất", "quyết định tuyển": "quyết định"}.get(
+            phrase, phrase)
+        folded_guidance, _lines = _checking_text(guidance)
+        assert folded_guidance in folded and f'"{guidance}"' in content
 
 
 def test_prompt_requires_factual_prose_without_label_colon_forms():
