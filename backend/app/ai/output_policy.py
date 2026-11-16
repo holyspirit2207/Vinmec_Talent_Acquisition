@@ -35,7 +35,9 @@ _PLACEHOLDER = re.compile(
 _UNSAFE_PLACEHOLDER = re.compile(r"\[\[[^\]\r\n]{1,80}\]\]")
 
 _STRUCTURAL_PATTERNS = (
+    # Only this label-colon check is skipped for server-located quotes.
     re.compile(r"\b[a-z][a-z0-9+.-]{1,31}:(?://)?"),
+    re.compile(r"\b(?:[a-z][a-z0-9+.-]{1,31}://|javascript:|vbscript:|data:)"),
     re.compile(r"\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b"),
     re.compile(r"(?<!\S)[^\s@]+@[^\s@]+(?!\S)"),
     re.compile(r"(?<!\w)(?=[a-z0-9_-]*[a-z])(?=[a-z0-9_-]*\d)[a-z0-9_-]{6,}(?!\w)"),
@@ -77,8 +79,9 @@ _PROTECTED_EN = re.compile(
     r"politic\w*|party affiliation|sexual orientation|gay|lesbian|bisexual|heterosexual|straight)\b"
 )
 _DECISION_VI = re.compile(
-    r"\b(?:quyet dinh|de xuat|khuyen nghi|tu choi|tuyen\w*|cham diem|xep hang|chon|"
-    r"phe duyet|khong phu hop|phu hop|khong du dieu kien|du dieu kien)\b"
+    r"\b(?:nen tuyen|khong tuyen|de xuat tuyen|quyet dinh tuyen|tuyen chon|"
+    r"trung tuyen|loai ung vien|tu choi|cham diem|xep hang|de xuat|khuyen nghi|"
+    r"khong phu hop|phu hop|khong du dieu kien|du dieu kien)\b"
 )
 _PROTECTED_VI = re.compile(
     r"\b(?:gioi tinh|phi nhi nguyen|chuyen gioi|ton giao|phat giao|cong giao|hoi giao|"
@@ -167,18 +170,22 @@ def _checking_text(value: str) -> tuple[str, str]:
     return " ".join(lines.split()), lines
 
 
-def _safe_text(value: object, limit: int, *, allow_empty: bool = False) -> bool:
+def _safe_text(value: object, limit: int, *, allow_empty: bool = False,
+        located_quote: bool = False) -> bool:
     if type(value) is not str or len(value) > limit or (not value and not allow_empty):
         return False
     if _UNSAFE_PLACEHOLDER.search(value):
         without_safe_placeholders = _PLACEHOLDER.sub("", value)
         if _UNSAFE_PLACEHOLDER.search(without_safe_placeholders):
             return False
-    collapsed, lines = _checking_text(_PLACEHOLDER.sub("", value))
+    try:
+        collapsed, lines = _checking_text(_PLACEHOLDER.sub("", value))
+    except ValueError:
+        return False
     return not (
         _LINE_STRUCTURE.search(lines)
         or _IMPERATIVE.search(lines)
-        or any(pattern.search(collapsed) for pattern in _STRUCTURAL_PATTERNS)
+        or any(pattern.search(collapsed) for pattern in _STRUCTURAL_PATTERNS[1 if located_quote else 0:])
         or _AGGREGATE_TEXT.search(collapsed)
         or _DECISION_STEMS.search(collapsed)
         or _PROTECTED_EN.search(collapsed)
@@ -194,6 +201,14 @@ def _valid_span(text: str, start: object, end: object) -> bool:
         if match.start() < start < match.end() or match.start() < end < match.end():
             return False
     return True
+
+
+def _normalize_quote(quote: str) -> str:
+    quote = quote.strip()
+    if len(quote) >= 2 and (quote[0], quote[-1]) in (
+            ('"', '"'), ('“', '”'), ("'", "'"), ('‘', '’'), ('«', '»')):
+        quote = quote[1:-1].strip()
+    return quote
 
 
 def _locate_quote(dossier: str, quote: str) -> tuple[str, int, int] | None:
@@ -221,7 +236,7 @@ def _has_forbidden_key(value: object) -> bool:
 
 def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
         dossier_text: str = "") -> OutputPolicyResult:
-    """Validate exact JSON text, rejecting the complete output on any violation."""
+    """Validate exact JSON; discard unsafe located quotes, refuse unsafe prose."""
     try:
         if type(model_output) is not str or not model_output or len(model_output) > MAX_OUTPUT_CHARS:
             return _refusal()
@@ -254,9 +269,14 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
             if type(item) is not dict or set(item) != _EVIDENCE_KEYS:
                 return _refusal()
             text = item["text"]
-            if not _safe_text(text, MAX_EVIDENCE_CHARS):
+            if type(text) is not str or not text or len(text) > MAX_EVIDENCE_CHARS:
                 return _refusal()
+            text = _normalize_quote(text)
             located = _locate_quote(dossier_text, text)
+            if not _safe_text(text, MAX_EVIDENCE_CHARS, located_quote=located is not None):
+                if located is not None:
+                    continue
+                return _refusal()
             if located is not None:
                 immutable_evidence.append(located)
         if not immutable_evidence:
@@ -289,10 +309,16 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
                     if type(evidence_item) is not dict or set(evidence_item) != _EVIDENCE_KEYS:
                         return _refusal()
                     text = evidence_item["text"]
-                    if not _safe_text(text, MAX_EVIDENCE_CHARS, allow_empty=rating == "unknown"):
+                    if (type(text) is not str or len(text) > MAX_EVIDENCE_CHARS
+                            or (not text and rating != "unknown")):
                         return _refusal()
-                    if text:
-                        located = _locate_quote(dossier_text, text)
+                    text = _normalize_quote(text)
+                    located = _locate_quote(dossier_text, text) if text else None
+                    if not _safe_text(text, MAX_EVIDENCE_CHARS, allow_empty=rating == "unknown",
+                            located_quote=located is not None):
+                        if located is None:
+                            return _refusal()
+                        located = None
                 if identifier not in allowed_ids:
                     continue
                 if rating == "unknown" or located is None:

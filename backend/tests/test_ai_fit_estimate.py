@@ -44,3 +44,22 @@ def test_dropped_rating_is_unknown():
 def test_forced_unknown_does_not_contribute_weight():
     result = calculate_fit_estimate(_criteria(100), _ratings("unknown"))
     assert result["coverage"] == 0 and result["criteria"][0]["quote"] == ""
+
+
+def test_located_form_quote_supports_fit_but_unsafe_quote_has_no_coverage():
+    import json
+    from app.ai.output_policy import validate_model_output
+
+    criteria = _criteria(100)
+    safe = "Đào tạo: Đại học Y Minh Họa"
+    unsafe = "Đánh giá: 85%"
+    for quote, coverage, percent in ((safe, 1, 100), (unsafe, 0, None)):
+        output = json.dumps({"summary": "Ứng viên ứng tuyển vị trí Bác sĩ cấp cứu",
+            "evidence": [{"text": safe}], "confidence": .8,
+            "uncertainty": "Cần xác minh kinh nghiệm",
+            "criteria": [{"id": "c0", "rating": "met", "evidence": {"text": quote}}],
+            "notes": {"strengths": [], "gaps": [], "verify": []}})
+        payload = validate_model_output(output, criteria, safe + ". " + unsafe).payload()
+        result = calculate_fit_estimate(criteria, tuple(payload["criteria"]))
+        assert result["coverage"] == coverage
+        assert result["percent"] == percent

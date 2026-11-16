@@ -291,7 +291,7 @@ def test_whole_corpus_logs_audit_and_reprs_are_content_free(context, caplog):
     "evidence", "criterion_quote"])
 @pytest.mark.parametrize("aggregate", ["Overall match 85%", "85 %", "85 phần trăm",
     "85 percent", "8/10", "85/100", "Overall match 8", "Tổng thể 85", "Điểm tổng 8"])
-def test_model_aggregate_text_refuses_whole_result_at_every_text_boundary(field, aggregate):
+def test_model_aggregate_text_is_never_published_at_any_text_boundary(field, aggregate):
     value = json.loads(fit_output([{"id": "cv_consistency", "rating": "met",
         "evidence": {"text": "Synthetic"}}]))
     if field in ("summary", "uncertainty"):
@@ -302,10 +302,18 @@ def test_model_aggregate_text_refuses_whole_result_at_every_text_boundary(field,
         value["evidence"].append({"text": aggregate})
     else:
         value["criteria"][0]["evidence"]["text"] = aggregate
-    # Located aggregate quotes must refuse too; an unlocated quote must not hide the defect.
+    # Located aggregates are discarded; authored aggregate prose refuses the result.
     result = validate_model_output(json.dumps(value), FIT_RULES, "Synthetic dossier " + aggregate)
-    assert not result.accepted
-    assert result.payload() is None
+    if field in ("evidence", "criterion_quote"):
+        assert result.accepted
+        payload = result.payload()
+        assert all(aggregate not in item["text"] for item in payload["evidence"])
+        if field == "criterion_quote":
+            assert payload["criteria"][0]["rating"] == "unknown"
+            assert payload["criteria"][0]["evidence"]["text"] == ""
+    else:
+        assert not result.accepted
+        assert result.payload() is None
 
 
 @pytest.mark.parametrize("text", ["9 năm kinh nghiệm", "3 giấy tờ"])
