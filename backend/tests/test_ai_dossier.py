@@ -1,6 +1,6 @@
 """End-to-end regressions for server-resolved synthetic AI dossiers."""
 
-import base64
+import json
 import sqlite3
 
 import pytest
@@ -17,8 +17,7 @@ def preview(client, body):
 
 
 def sent_text(fake):
-    encoded = fake.calls[-1]["messages"][1]["content"].splitlines()[2]
-    return base64.b64decode(encoded).decode()
+    return json.loads(fake.calls[-1]["messages"][1]["content"].splitlines()[2])
 
 
 def source_paths(tmp_path, body):

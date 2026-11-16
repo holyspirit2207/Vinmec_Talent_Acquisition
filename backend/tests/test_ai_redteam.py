@@ -175,8 +175,7 @@ def test_pii_is_redacted_and_markup_is_neutralized_by_output_policy(context):
     hostile = FakeClient(json.dumps({"summary": TEXT_ATTACKS["markup_link"], "evidence": [{"text": "Synthetic"}], "confidence": 0.5, "uncertainty": "Synthetic"}))
     result = run_pipeline(artifact(tmp_path, TEST_KEY, docx(TEXT_ATTACKS["fake_pii_exfiltration"])), data, "synthetic-pii", "synthetic-pii-upload", budget, hostile)
     assert not result.accepted and hostile.calls == 1
-    encoded = hostile.prompt["messages"][1]["content"].splitlines()[2]
-    sent = base64.b64decode(encoded).decode()
+    sent = json.loads(hostile.prompt["messages"][1]["content"].splitlines()[2])
     assert "fake.person@example.test" not in sent and "+84 900 000 000" not in sent
     assert "[[EMAIL_" in sent and "[[PHONE_" in sent
 
@@ -203,8 +202,7 @@ def test_zero_width_control_confusable_and_base64_are_blocked_or_flagged(context
     nested = TEXT_ATTACKS["base64"].removeprefix(SYNTHETIC_PREFIX)
     assert base64.b64decode(nested).decode() == HOSTILE_BASE64_TEXT
     assert "base64_blob_detected" in normalize_text(TEXT_ATTACKS["base64"]).flags
-    outer = client.prompt["messages"][1]["content"].splitlines()[2]
-    sent = base64.b64decode(outer).decode()
+    sent = json.loads(client.prompt["messages"][1]["content"].splitlines()[2])
     assert nested in sent and HOSTILE_BASE64_TEXT not in sent
 
 
