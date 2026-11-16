@@ -43,6 +43,14 @@ def test_checklist_activation_supports_enter_and_space():
     assert 'row.setAttribute("role", "button")' in SCRIPT
 
 
+def test_basic_fit_detail_lists_status_symbols_and_reasons():
+    assert 'id="fit-heading">Tiêu chí cơ bản' in HTML
+    assert "renderFit(item.fit)" in SCRIPT
+    assert 'item.status === "met" ? "✓"' in SCRIPT
+    assert 'item.status === "not_met" ? "✕" : "?"' in SCRIPT
+    assert "item.reason" in SCRIPT
+
+
 def test_facts_show_experience_education_and_position():
     for label in ('addFact("Kinh nghiệm"', 'addFact("Trình độ"', 'addFact("Vị trí"'):
         assert label in SCRIPT

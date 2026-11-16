@@ -568,7 +568,7 @@ button:disabled {
 
 .tools {
   display: grid;
-  grid-template-columns: minmax(210px, 1.6fr) repeat(3, minmax(135px, 1fr));
+  grid-template-columns: minmax(210px, 1.6fr) repeat(5, minmax(135px, 1fr));
   gap: 10px;
   padding: 14px;
 }
@@ -627,6 +627,21 @@ input[type="file"] {
 .list-card h2 {
   padding: 15px 16px 0;
   font-size: 18px;
+}
+
+.fit-advisory {
+  margin: 6px 16px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.detail-card .fit-advisory {
+  margin: 6px 0 0;
+}
+
+.fit-value {
+  white-space: nowrap;
+  font-weight: 800;
 }
 
 .quick-filters {

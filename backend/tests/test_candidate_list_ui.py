@@ -31,11 +31,11 @@ def test_candidate_shell_and_exact_navigation_copy():
     assert all("href" not in attrs and attrs.get("tabindex") == "0" for attrs in disabled)
 
 
-def test_table_has_approved_six_columns_and_no_row_menu():
+def test_table_has_approved_fit_column_and_no_row_menu():
     parser = Tags()
     parser.feed(HTML)
     headings = [attrs for tag, attrs in parser.tags if tag == "th"]
-    assert len(headings) == 9
+    assert len(headings) == 10
     assert all(item.get("scope") == "col" for item in headings)
     assert "row-menu" not in HTML + JS
 
