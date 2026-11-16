@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 router = APIRouter()
 STATIC = Path(__file__).with_name("static")
@@ -11,7 +11,16 @@ CSP = "default-src 'self'; frame-ancestors 'none'"
 
 
 def asset(name: str, media_type: str) -> FileResponse:
-    return FileResponse(STATIC / name, media_type=media_type, headers={"Content-Security-Policy": CSP})
+    return FileResponse(
+        STATIC / name,
+        media_type=media_type,
+        headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache"},
+    )
+
+
+@router.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/ui", status_code=307)
 
 
 @router.get("/ui", include_in_schema=False)
