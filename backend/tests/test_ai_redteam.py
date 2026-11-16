@@ -287,3 +287,33 @@ def test_whole_corpus_logs_audit_and_reprs_are_content_free(context, caplog):
     )
     assert all(value not in evidence for value in forbidden)
     assert all(text.startswith(SYNTHETIC_PREFIX) for text in TEXT_ATTACKS.values())
+
+
+@pytest.mark.parametrize("field", ["summary", "uncertainty", "strengths", "gaps", "verify",
+    "evidence", "criterion_quote"])
+@pytest.mark.parametrize("aggregate", ["Overall match 85%", "85 %", "85 phần trăm",
+    "85 percent", "8/10", "85/100", "Overall match 8", "Tổng thể 85", "Điểm tổng 8"])
+def test_model_aggregate_text_refuses_whole_result_at_every_text_boundary(field, aggregate):
+    value = json.loads(fit_output([{"id": "cv_consistency", "rating": "met",
+        "evidence": {"text": "Synthetic"}}]))
+    if field in ("summary", "uncertainty"):
+        value[field] = aggregate
+    elif field in ("strengths", "gaps", "verify"):
+        value["notes"][field] = [aggregate]
+    elif field == "evidence":
+        value["evidence"].append({"text": aggregate})
+    else:
+        value["criteria"][0]["evidence"]["text"] = aggregate
+    # Located aggregate quotes must refuse too; an unlocated quote must not hide the defect.
+    result = validate_model_output(json.dumps(value), FIT_RULES, "Synthetic dossier " + aggregate)
+    assert not result.accepted
+    assert result.payload() is None
+
+
+@pytest.mark.parametrize("text", ["9 năm kinh nghiệm", "3 giấy tờ"])
+def test_years_and_document_counts_are_not_model_aggregates(text):
+    value = json.loads(fit_output([{"id": "cv_consistency", "rating": "met",
+        "evidence": {"text": text}}], {name: [text] for name in ("strengths", "gaps", "verify")}))
+    value.update(summary=text, uncertainty=text, evidence=[{"text": text}])
+    result = validate_model_output(json.dumps(value), FIT_RULES, text)
+    assert result.accepted and result.payload()["summary"] == text

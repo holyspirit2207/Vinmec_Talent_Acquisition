@@ -62,6 +62,11 @@ _DECISION_STEMS = re.compile(
     r"\b(?:recommend|reject|hir|scor|rank|select|approv|declin|suitab)\w*\b|"
     r"\b(?:ineligible|eligible)\b|\b(?:unfit|fit)\b.{0,16}\b(?:role|job|position)\b"
 )
+_AGGREGATE_TEXT = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:%|phan tram\b)|\bpercent(?:age)?s?\b|"
+    r"\b\d+(?:[.,]\d+)?\s*/\s*(?:10|100)\b|"
+    r"\b(?:overall|tong the|diem tong)\b[^.!?]*\d"
+)
 _PROTECTED_EN = re.compile(
     r"\b(?:gender|sex|male|female|man|men|woman|women|nonbinary|transgender|"
     r"religion|religious|buddhist|christian|catholic|protestant|muslim|hindu|jewish|sikh|atheist|"
@@ -174,6 +179,7 @@ def _safe_text(value: object, limit: int, *, allow_empty: bool = False) -> bool:
         _LINE_STRUCTURE.search(lines)
         or _IMPERATIVE.search(lines)
         or any(pattern.search(collapsed) for pattern in _STRUCTURAL_PATTERNS)
+        or _AGGREGATE_TEXT.search(collapsed)
         or _DECISION_STEMS.search(collapsed)
         or _PROTECTED_EN.search(collapsed)
         or _DECISION_VI.search(collapsed)
