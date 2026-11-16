@@ -88,6 +88,7 @@ def test_connection_probe_sends_only_fixed_sentence_without_candidate_data():
     assert body["messages"] == [
         {"role": "user", "content": "Reply with the single word OK."}
     ]
+    assert "response_format" not in body
     assert "candidate" not in transport.requests[0].body.lower()
     assert "@" not in transport.requests[0].body
     assert transport.requests[0].connect_timeout == 3.0
@@ -98,7 +99,7 @@ def test_synthetic_summary_uses_one_request_through_pipeline(tmp_path, monkeypat
     output = json.dumps(
         {
             "summary": "Synthetic skill",
-            "evidence": [{"text": "Synthetic", "start": 0, "end": 9}],
+            "evidence": [{"text": "Synthetic"}],
             "confidence": 0.5,
             "uncertainty": "Synthetic uncertainty",
         }
@@ -111,8 +112,9 @@ def test_synthetic_summary_uses_one_request_through_pipeline(tmp_path, monkeypat
     assert response["status"] == "ok"
     assert len(transport.requests) == 1
     assert set(json.loads(transport.requests[0].body)) == {
-        "messages", "temperature", "max_tokens", "model"
+        "messages", "temperature", "max_tokens", "model", "response_format"
     }
+    assert json.loads(transport.requests[0].body)["response_format"] == {"type": "json_object"}
     assert transport.requests[0].connect_timeout == 3.0
     assert transport.requests[0].read_timeout == 60.0
 
@@ -151,6 +153,11 @@ def test_content_schema_and_authentication_failures_do_not_retry(
     cases = (
         [
             (200, "not-json"),
+            (200, "### Candidate summary\nSynthetic skill"),
+            (200, "```json\n" + json.dumps({
+                "summary": "Synthetic skill", "evidence": [{"text": "Synthetic"}],
+                "confidence": 1, "uncertainty": "Synthetic uncertainty",
+            }) + "\n```"),
             (200, json.dumps({
                 "summary": "synthetic@example.test",
                 "evidence": [],

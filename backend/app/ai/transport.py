@@ -182,6 +182,10 @@ def _request(
         {"role": "user", "content": "Reply with the single word OK."},
         {"role": "user", "content": ""},
     ]
+    if not probe:
+        payload = json.loads(body)
+        payload["response_format"] = {"type": "json_object"}
+        body = json.dumps(payload, ensure_ascii=True, separators=policy.json_separators)
     return ConnectionRequest(
         ip=pinned_ip,
         port=port,

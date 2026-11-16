@@ -23,7 +23,7 @@ MAX_UNCERTAINTY_CHARS: Final = 240
 
 _TOP_LEVEL_KEYS = frozenset({"summary", "evidence", "confidence", "uncertainty"})
 _FIT_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS | {"criteria", "notes"}
-_EVIDENCE_KEYS = frozenset({"text", "start", "end"})
+_EVIDENCE_KEYS = frozenset({"text"})
 _CRITERION_KEYS = frozenset({"id", "rating", "evidence"})
 _NOTE_KEYS = frozenset({"strengths", "gaps", "verify"})
 _RATINGS = frozenset({"met", "partly", "not_met", "unknown"})
@@ -190,6 +190,20 @@ def _valid_span(text: str, start: object, end: object) -> bool:
     return True
 
 
+def _locate_quote(dossier: str, quote: str) -> tuple[str, int, int] | None:
+    """Locate safe model text and return offsets into the original redacted dossier."""
+    start = dossier.find(quote)
+    end = start + len(quote)
+    if start < 0:
+        match = re.search(r"\s+".join(re.escape(part) for part in quote.split()), dossier)
+        if match is None:
+            return None
+        start, end = match.span()
+    if not _valid_span(dossier, start, end):
+        return None
+    return dossier[start:end], start, end
+
+
 def _has_forbidden_key(value: object) -> bool:
     if type(value) is dict:
         return any(str(key).casefold() in _FORBIDDEN_KEYS or _has_forbidden_key(item)
@@ -223,7 +237,7 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
             or type(evidence) is not list
             or not evidence
             or len(evidence) > MAX_EVIDENCE_ITEMS
-            or type(confidence) is not float
+            or type(confidence) not in (int, float)
             or not 0.0 <= confidence <= 1.0
             or not _safe_text(uncertainty, MAX_UNCERTAINTY_CHARS)
         ):
@@ -233,10 +247,14 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
         for item in evidence:
             if type(item) is not dict or set(item) != _EVIDENCE_KEYS:
                 return _refusal()
-            text, start, end = item["text"], item["start"], item["end"]
-            if not _safe_text(text, MAX_EVIDENCE_CHARS) or not _valid_span(text, start, end):
+            text = item["text"]
+            if not _safe_text(text, MAX_EVIDENCE_CHARS):
                 return _refusal()
-            immutable_evidence.append((text, start, end))
+            located = _locate_quote(dossier_text, text)
+            if located is not None:
+                immutable_evidence.append(located)
+        if not immutable_evidence:
+            return _refusal()
 
         immutable_criteria = []
         immutable_notes = ()
@@ -259,19 +277,22 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
                 identifier, rating = item["id"], item["rating"]
                 if type(identifier) is not str or rating not in _RATINGS:
                     return _refusal()
+                evidence_item = item.get("evidence")
+                located = None
+                if "evidence" in item:
+                    if type(evidence_item) is not dict or set(evidence_item) != _EVIDENCE_KEYS:
+                        return _refusal()
+                    text = evidence_item["text"]
+                    if not _safe_text(text, MAX_EVIDENCE_CHARS, allow_empty=rating == "unknown"):
+                        return _refusal()
+                    if text:
+                        located = _locate_quote(dossier_text, text)
                 if identifier not in allowed_ids:
                     continue
-                evidence_item = item.get("evidence")
-                valid = type(evidence_item) is dict and set(evidence_item) == _EVIDENCE_KEYS
-                if valid:
-                    text, start, end = (evidence_item[key] for key in ("text", "start", "end"))
-                    if not _safe_text(text, MAX_EVIDENCE_CHARS):
-                        return _refusal()
-                    valid = _valid_span(dossier_text, start, end) and dossier_text[start:end] == text
-                if rating != "unknown" and not valid:
+                if rating == "unknown" or located is None:
                     rating, text, start, end = "unknown", "", 0, 0
-                elif rating == "unknown":
-                    text, start, end = "", 0, 0
+                else:
+                    text, start, end = located
                 immutable_criteria.append((identifier, rating, text, start, end))
             immutable_notes = tuple(note_groups)
 
@@ -280,7 +301,7 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
             ADVISORY_LABEL,
             summary,
             tuple(immutable_evidence),
-            confidence,
+            float(confidence),
             uncertainty,
             str(ADVISORY_LABEL),
             str(BIAS_WARNING),
@@ -291,10 +312,10 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
         return _refusal()
 
 
-def validate_client_output(client_call: Callable[[], str]) -> OutputPolicyResult:
+def validate_client_output(client_call: Callable[[], str], dossier_text: str = "") -> OutputPolicyResult:
     """Invoke an injected client once and validate its returned string without retry."""
     try:
         output = client_call()
     except Exception:
         return _refusal()
-    return validate_model_output(output)
+    return validate_model_output(output, dossier_text=dossier_text)

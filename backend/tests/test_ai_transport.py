@@ -124,8 +124,9 @@ def test_benign_request_resolves_once_and_pins_ip_with_host_sni_and_fixed_target
     assert request.connect_timeout > 0 and request.read_timeout > 0
     assert ("Host", "example.invalid") in request.headers
     assert ("Authorization", "Bearer FAKE_KEY_NEVER_REAL") in request.headers
+    assert __import__("json").loads(request.body)["response_format"] == {"type": "json_object"}
     assert set(__import__("json").loads(request.body)) == {
-        "messages", "temperature", "max_tokens"
+        "messages", "temperature", "max_tokens", "response_format"
     }
 
 

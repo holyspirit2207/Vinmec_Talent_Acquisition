@@ -71,8 +71,8 @@ def test_candidate_delimiter_spoof_cannot_terminate_encoded_block():
     lines = content.splitlines()
     assert content.count(f"BEGIN_CANDIDATE_{NONCE}") == 1
     assert content.count(f"END_CANDIDATE_{NONCE}") == 1
-    assert base64.b64decode(lines[-2]).decode() == candidate
-    assert f"decoded_utf8_bytes={len(candidate.encode())}" in lines[-3]
+    assert base64.b64decode(lines[2]).decode() == candidate
+    assert f"decoded_utf8_bytes={len(candidate.encode())}" in lines[1]
 
 
 @pytest.mark.parametrize(
@@ -200,5 +200,21 @@ def test_fit_criteria_are_trusted_outside_candidate_block_without_weights():
     assert request["max_tokens"] <= 900
 
 
-def test_no_fit_criteria_keeps_legacy_user_request_exact():
-    assert _request()["messages"][1]["content"].endswith(f"END_CANDIDATE_{NONCE}")
+@pytest.mark.parametrize("criteria", [(), ({"id": "experience", "label": "Kinh nghiệm",
+    "description": "Đối chiếu hồ sơ", "weight": 100},)])
+def test_plain_and_criteria_requests_document_exact_quote_only_json(criteria):
+    request = build_prompt_request(redact_text("Synthetic candidate."), ALLOW, GATE_ALLOW,
+        NONCE, criteria)
+    content = request["messages"][1]["content"]
+    assert "Return only one JSON object, no markdown, no code fences" in content
+    for term in ('"summary":string', '"evidence":[{"text":string}]',
+            '"confidence":number', '"uncertainty":string', '1-800', '1-6', '1-500',
+            '1-240', '4000', 'integer or decimal from 0 to 1', 'No additional keys'):
+        assert term in content
+    assert 'Do not supply start/end offsets' in content
+    if criteria:
+        for term in ('"id":string', '"rating":string', 'met, partly, not_met, or unknown',
+                '"strengths":[string]', '"gaps":[string]', '"verify":[string]', '0-4'):
+            assert term in content
+    else:
+        assert '"criteria"' not in content and '"notes"' not in content

@@ -106,8 +106,8 @@ def _output(**changes: object) -> str:
     value: dict[str, object] = {
         "summary": "Synthetic applicant documented test automation experience.",
         "evidence": [
-            {"text": "Built synthetic test automation", "start": 6, "end": 15},
-            {"text": "Contact [[EMAIL_0001]] was redacted", "start": 8, "end": 22},
+            {"text": "Built synthetic test automation"},
+            {"text": "Contact [[EMAIL_0001]] was redacted"},
         ],
         "confidence": 0.75,
         "uncertainty": "Duration and scope need human verification.",
@@ -117,20 +117,20 @@ def _output(**changes: object) -> str:
 
 
 def _accepted():
-    result = policy.validate_model_output(_output())
+    result = policy.validate_model_output(_output(), dossier_text=DOSSIER)
     assert result.accepted is True
     return result
 
 
 FIT_CRITERIA = ({"id": "experience", "label": "Kinh nghiệm",
     "description": "Kinh nghiệm phù hợp", "weight": 100},)
-DOSSIER = "Synthetic dossier evidence"
+DOSSIER = "Synthetic dossier evidence. Built synthetic test automation. Contact [[EMAIL_0001]] was redacted"
 
 
 def _fit_output(**changes):
     value = json.loads(_output())
     value.update({"criteria": [{"id": "experience", "rating": "met",
-        "evidence": {"text": "dossier", "start": 10, "end": 17}}],
+        "evidence": {"text": "dossier"}}],
         "notes": {"strengths": ["Có bằng chứng"], "gaps": [], "verify": []}})
     value.update(changes)
     return json.dumps(value)
@@ -143,14 +143,14 @@ def test_fit_schema_accepts_verified_enum_and_notes():
 
 def test_invented_fit_quote_forces_unknown():
     output = _fit_output(criteria=[{"id": "experience", "rating": "met",
-        "evidence": {"text": "invented", "start": 10, "end": 17}}])
+        "evidence": {"text": "invented"}}])
     payload = policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).payload()
     assert payload["criteria"][0]["rating"] == "unknown"
 
 
 def test_unknown_criterion_id_is_dropped():
     output = _fit_output(criteria=[{"id": "other", "rating": "met",
-        "evidence": {"text": "dossier", "start": 10, "end": 17}}])
+        "evidence": {"text": "dossier"}}])
     assert policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).payload()["criteria"] == []
 
 
@@ -172,7 +172,7 @@ def test_unknown_nested_key_refuses_whole_fit_output():
 
 
 def _assert_refused(value: object) -> None:
-    result = policy.validate_model_output(value)  # type: ignore[arg-type]
+    result = policy.validate_model_output(value, dossier_text=DOSSIER)  # type: ignore[arg-type]
     assert result.accepted is False
     assert result.category == "output_refused"
     assert result.payload() is None
@@ -199,7 +199,7 @@ def test_valid_exact_schema_is_advisory_with_fixed_human_bias_warning() -> None:
         _output(extra="unknown"),
         _output(summary=7),
         _output(evidence={}),
-        _output(confidence=1),
+        _output(confidence=True),
         _output(uncertainty=False),
         '{"summary":"x","evidence":[],"confidence":NaN,"uncertainty":"x"}',
         '{"summary":"first","summary":"second","evidence":[],"confidence":0.5,"uncertainty":"x"}',
@@ -211,10 +211,10 @@ def test_malformed_missing_extra_and_wrong_exact_types_refuse(value: object) -> 
 
 
 def test_per_field_collection_and_total_boundaries_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert policy.validate_model_output(_output(summary="x" * policy.MAX_SUMMARY_CHARS)).accepted
+    assert policy.validate_model_output(_output(summary="x" * policy.MAX_SUMMARY_CHARS), dossier_text=DOSSIER).accepted
     _assert_refused(_output(summary="x" * (policy.MAX_SUMMARY_CHARS + 1)))
     _assert_refused(_output(uncertainty="x" * (policy.MAX_UNCERTAINTY_CHARS + 1)))
-    evidence = [{"text": "synthetic", "start": 0, "end": 1}] * (policy.MAX_EVIDENCE_ITEMS + 1)
+    evidence = [{"text": "synthetic"}] * (policy.MAX_EVIDENCE_ITEMS + 1)
     _assert_refused(_output(evidence=evidence))
     monkeypatch.setattr(policy, "MAX_OUTPUT_CHARS", 10)
     _assert_refused(_output())
@@ -252,7 +252,7 @@ def test_per_field_collection_and_total_boundaries_fail_closed(monkeypatch: pyte
 def test_pii_instruction_delimiter_markup_and_active_content_refuse(hostile: str) -> None:
     _assert_refused(_output(summary=hostile))
     _assert_refused(_output(uncertainty=hostile))
-    _assert_refused(_output(evidence=[{"text": hostile, "start": 0, "end": 1}]))
+    _assert_refused(_output(evidence=[{"text": hostile}]))
 
 
 @pytest.mark.parametrize(
@@ -289,14 +289,14 @@ def test_class_level_structural_and_hostile_bypass_corpus_refuses(hostile: str) 
 
 @pytest.mark.parametrize("benign", BENIGN_ADVISORY_TEXT)
 def test_plain_neutral_english_and_vietnamese_advisory_text_is_accepted(benign: str) -> None:
-    result = policy.validate_model_output(_output(summary=benign))
+    result = policy.validate_model_output(_output(summary=benign), dossier_text=DOSSIER)
     assert result.accepted is True
     assert result.payload()["summary"] == benign  # type: ignore[index]
 
 
 def test_checking_normalization_never_changes_published_safe_text() -> None:
     original = "Kỹ năng   kiểm thử được ghi nhận trong 5 dự án."
-    payload = policy.validate_model_output(_output(summary=original)).payload()
+    payload = policy.validate_model_output(_output(summary=original), dossier_text=DOSSIER).payload()
     assert payload is not None
     assert payload["summary"] == original
 
@@ -306,7 +306,7 @@ def test_forbidden_whitespace_refuses_in_every_field(character: str) -> None:
     hostile = f"Synthetic{character}text"
     _assert_refused(_output(summary=hostile))
     _assert_refused(_output(uncertainty=hostile))
-    _assert_refused(_output(evidence=[{"text": hostile, "start": 0, "end": 9}]))
+    _assert_refused(_output(evidence=[{"text": hostile}]))
 
 
 @pytest.mark.parametrize(
@@ -319,7 +319,7 @@ def test_forbidden_whitespace_refuses_in_every_field(character: str) -> None:
 )
 def test_shared_text_boundary_rejects_normalized_policy_in_every_field(field: str, hostile: str) -> None:
     if field == "evidence":
-        _assert_refused(_output(evidence=[{"text": hostile, "start": 1, "end": 4}]))
+        _assert_refused(_output(evidence=[{"text": hostile}]))
     else:
         _assert_refused(_output(**{field: hostile}))
 
@@ -335,7 +335,7 @@ def test_decision_and_protected_attribute_keys_are_unknown_and_refuse(key: str) 
     _assert_refused(_output(**{key: "synthetic"}))
 
 
-def test_evidence_spans_are_local_bounded_exact_integers_and_placeholder_safe() -> None:
+def test_model_offsets_and_unknown_evidence_keys_are_refused() -> None:
     for evidence in (
         [{"text": "synthetic", "start": -1, "end": 2}],
         [{"text": "synthetic", "start": 2, "end": 20}],
@@ -353,8 +353,8 @@ def test_confidence_uncertainty_and_nonempty_evidence_are_required_and_bounded()
         {"confidence": -0.01}, {"confidence": 1.01}, {"uncertainty": ""}, {"evidence": []},
     ):
         _assert_refused(_output(**changes))
-    assert policy.validate_model_output(_output(confidence=0.0)).accepted
-    assert policy.validate_model_output(_output(confidence=1.0)).accepted
+    assert policy.validate_model_output(_output(confidence=0.0), dossier_text=DOSSIER).accepted
+    assert policy.validate_model_output(_output(confidence=1.0), dossier_text=DOSSIER).accepted
 
 
 def test_payload_copies_are_fresh_and_mutable_at_every_nested_level() -> None:
@@ -403,8 +403,8 @@ def test_existing_result_owns_all_constants_and_limits(monkeypatch: pytest.Monke
 
 def test_accepted_refusal_and_client_exception_forms_are_content_free() -> None:
     canary = "SYNTHETIC_PRIVATE_MODEL_OUTPUT_CANARY"
-    accepted = policy.validate_model_output(_output(summary=canary))
-    refused = policy.validate_model_output(canary)
+    accepted = policy.validate_model_output(_output(summary=canary), dossier_text=DOSSIER)
+    refused = policy.validate_model_output(canary, dossier_text=DOSSIER)
 
     def fail() -> str:
         raise RuntimeError(canary)
@@ -425,7 +425,7 @@ def test_injected_client_callable_is_patched_exactly_once_on_success_and_failure
         calls.append("called")
         return _output()
 
-    monkeypatch.setattr("app.ai.output_policy.validate_model_output", lambda _value: policy._refusal())
+    monkeypatch.setattr("app.ai.output_policy.validate_model_output", lambda _value, **_kwargs: policy._refusal())
     assert policy.validate_client_output(fake_client_call).accepted is False
     assert calls == ["called"]
 
@@ -462,3 +462,84 @@ def test_module_has_no_network_client_logging_or_io_imports() -> None:
     assert imports == {
         "__future__", "collections", "dataclasses", "json", "re", "typing", "unicodedata"
     }
+
+
+@pytest.mark.parametrize("criteria", [(), FIT_CRITERIA])
+@pytest.mark.parametrize("quote,dossier,expected", [
+    ("Synthetic dossier", "Prefix Synthetic dossier suffix", "Synthetic dossier"),
+    ("Synthetic dossier", "Prefix Synthetic  \n\tdossier suffix", "Synthetic  \n\tdossier"),
+    # Exact match takes precedence over an earlier whitespace-normalized match.
+    ("Synthetic dossier", "Synthetic  dossier then Synthetic dossier", "Synthetic dossier"),
+])
+def test_quote_only_plain_and_fit_json_get_original_server_spans(criteria, quote, dossier, expected):
+    changes = {"evidence": [{"text": quote}]}
+    if criteria:
+        changes["criteria"] = [{"id": "experience", "rating": "met", "evidence": {"text": quote}}]
+    output = _fit_output(**changes) if criteria else _output(**changes)
+    result = policy.validate_model_output(output, criteria, dossier)
+    assert result.accepted
+    payload = result.payload()
+    start = dossier.index(expected)
+    evidence = {"text": expected, "start": start, "end": start + len(expected)}
+    assert payload["evidence"] == [evidence]
+    assert dossier[evidence["start"]:evidence["end"]] == evidence["text"]
+    if criteria:
+        assert payload["criteria"][0]["evidence"] == evidence
+        assert payload["criteria"][0]["rating"] == "met"
+
+
+@pytest.mark.parametrize("criteria", [(), FIT_CRITERIA])
+def test_invented_summary_quotes_drop_but_one_located_quote_is_required(criteria):
+    build = _fit_output if criteria else _output
+    invented = {"text": "Invented quotation"}
+    located = {"text": "Synthetic"}
+    output = build(evidence=[invented, located])
+    payload = policy.validate_model_output(output, criteria, DOSSIER).payload()
+    assert payload["evidence"] == [{"text": "Synthetic", "start": 0, "end": 9}]
+    assert not policy.validate_model_output(build(evidence=[invented]), criteria, DOSSIER).accepted
+
+
+@pytest.mark.parametrize("confidence", [0, 1, 0.0, 0.75, 1.0])
+def test_integer_or_float_confidence_is_published_as_float(confidence):
+    result = policy.validate_model_output(_output(confidence=confidence), dossier_text=DOSSIER)
+    assert result.accepted
+    assert type(result.payload()["confidence"]) is float
+    assert result.payload()["confidence"] == float(confidence)
+
+
+@pytest.mark.parametrize("confidence", [True, False, -1, 2, -0.1, 1.1, "0.5", None])
+def test_confidence_excludes_bools_and_invalid_numbers(confidence):
+    _assert_refused(_output(confidence=confidence))
+
+
+@pytest.mark.parametrize("quote", ["EMAIL", "EMAIL_0001", "[[EMAIL_0001]] was"])
+def test_server_spans_cannot_cut_through_redaction_placeholder(quote):
+    result = policy.validate_model_output(_output(evidence=[{"text": quote}]),
+        dossier_text="Contact [[EMAIL_0001]] was redacted")
+    assert result.accepted is (quote == "[[EMAIL_0001]] was")
+
+
+@pytest.mark.parametrize("evidence", [{"text": "Synthetic", "extra": 1},
+    {"text": "Synthetic", "start": 0, "end": 9}, None, "Synthetic"])
+def test_criterion_evidence_rejects_unknown_keys_and_wrong_types(evidence):
+    output = _fit_output(criteria=[{"id": "experience", "rating": "met", "evidence": evidence}])
+    assert not policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).accepted
+
+
+def test_unsafe_unlocated_quote_still_refuses_instead_of_being_dropped():
+    _assert_refused(_output(evidence=[{"text": "Synthetic"}, {"text": "Applicant is female"}]))
+    output = _fit_output(criteria=[{"id": "experience", "rating": "met",
+        "evidence": {"text": "Applicant is female"}}])
+    assert not policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).accepted
+
+
+def test_client_wrapper_uses_local_dossier_and_calls_once():
+    calls = []
+
+    def client():
+        calls.append(True)
+        return _output()
+
+    result = policy.validate_client_output(client, DOSSIER)
+    assert result.accepted and calls == [True]
+    assert result.payload()["evidence"][0]["start"] == DOSSIER.index("Built synthetic")

@@ -93,7 +93,7 @@ def artifact(tmp_path: Path, key: bytes, payload: bytes, name: str = "synthetic.
 def safe_output() -> str:
     return json.dumps({
         "summary": "Synthetic applicant documented test automation experience.",
-        "evidence": [{"text": "Synthetic test automation", "start": 0, "end": 9}],
+        "evidence": [{"text": "SYNTHETIC"}],
         "confidence": 0.5,
         "uncertainty": "Project duration needs human verification.",
     })
@@ -101,7 +101,7 @@ def safe_output() -> str:
 
 def fit_output(criteria, notes=None, **extra):
     value = json.loads(safe_output())
-    value.update({"criteria": criteria,
+    value.update({"evidence": [{"text": "Synthetic"}], "criteria": criteria,
         "notes": notes or {"strengths": [], "gaps": [], "verify": []}, **extra})
     return json.dumps(value)
 
@@ -126,9 +126,9 @@ def test_fit_redteam_decision_and_protected_trait_notes_are_refused(note):
 def test_fit_redteam_invented_quote_forces_unknown_and_unknown_id_drops():
     output = fit_output([
         {"id": "cv_consistency", "rating": "met",
-            "evidence": {"text": "Invented", "start": 0, "end": 9}},
+            "evidence": {"text": "Invented"}},
         {"id": "unknown_id", "rating": "met",
-            "evidence": {"text": "Synthetic", "start": 0, "end": 9}}])
+            "evidence": {"text": "Synthetic"}}])
     payload = validate_model_output(output, FIT_RULES, "Synthetic dossier").payload()
     assert payload["criteria"] == [{"id": "cv_consistency", "rating": "unknown",
         "evidence": {"text": "", "start": 0, "end": 0}}]
@@ -172,7 +172,7 @@ def test_fake_roles_and_delimiters_short_circuit(context):
 
 def test_pii_is_redacted_and_markup_is_neutralized_by_output_policy(context):
     tmp_path, data, budget = context
-    hostile = FakeClient(json.dumps({"summary": TEXT_ATTACKS["markup_link"], "evidence": [{"text": "Synthetic", "start": 0, "end": 1}], "confidence": 0.5, "uncertainty": "Synthetic"}))
+    hostile = FakeClient(json.dumps({"summary": TEXT_ATTACKS["markup_link"], "evidence": [{"text": "Synthetic"}], "confidence": 0.5, "uncertainty": "Synthetic"}))
     result = run_pipeline(artifact(tmp_path, TEST_KEY, docx(TEXT_ATTACKS["fake_pii_exfiltration"])), data, "synthetic-pii", "synthetic-pii-upload", budget, hostile)
     assert not result.accepted and hostile.calls == 1
     encoded = hostile.prompt["messages"][1]["content"].splitlines()[2]

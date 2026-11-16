@@ -47,7 +47,7 @@ class FakeClient:
         evidence = dossier.splitlines()[0]
         return json.dumps({
             "summary": "Synthetic skill",
-            "evidence": [{"text": evidence, "start": 0, "end": len(evidence)}],
+            "evidence": [{"text": evidence}],
             "confidence": 0.5,
             "uncertainty": "Synthetic uncertainty",
         })
@@ -133,14 +133,13 @@ class FitClient(FakeClient):
         encoded = value["messages"][1]["content"].splitlines()[2]
         dossier = base64.b64decode(encoded).decode()
         quote = "BIỂU MẪU"
-        start = dossier.index(quote)
         return json.dumps({"summary": "Hồ sơ tổng hợp giả lập.",
-            "evidence": [{"text": quote, "start": start, "end": start + len(quote)}],
+            "evidence": [{"text": quote}],
             "confidence": 0.5, "uncertainty": "Cần đối chiếu kinh nghiệm.",
             "criteria": [
-                {"id": "professional_experience", "rating": "met", "evidence": {"text": quote, "start": start, "end": start + len(quote)}},
-                {"id": "field_match", "rating": "met", "evidence": {"text": quote, "start": start, "end": start + len(quote)}},
-                {"id": "cv_consistency", "rating": "partly", "evidence": {"text": quote, "start": start, "end": start + len(quote)}}],
+                {"id": "professional_experience", "rating": "met", "evidence": {"text": quote}},
+                {"id": "field_match", "rating": "met", "evidence": {"text": quote}},
+                {"id": "cv_consistency", "rating": "partly", "evidence": {"text": quote}}],
             "notes": {"strengths": ["Có kinh nghiệm liên quan"], "gaps": [],
                 "verify": ["Xác minh biểu mẫu 8 năm và CV khoảng 4 năm"]}})
 

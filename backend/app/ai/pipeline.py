@@ -172,7 +172,7 @@ def run_pipeline(
         if not reserved.ok:
             return PipelineResult()
         reservation = reserved.reservation
-        output = validate_model_output(client(prompt))
+        output = validate_model_output(client(prompt), dossier_text=redacted.text)
         finished = budget.finish(reservation, upload_id, output.accepted, "fast")
         reservation = ""
         if not output.accepted or not finished.ok:
