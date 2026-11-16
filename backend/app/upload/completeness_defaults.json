@@ -2,6 +2,26 @@
   "status": "pending_hr_confirmation",
   "blocks": {
     "Chuyên môn": ["cv", "degree", "practising_certificate"],
-    "Hỗ trợ": ["cv"]
+    "Hỗ trợ": ["cv"],
+    "Bác sĩ": {"required": ["cv", "degree", "practising_certificate"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
+      {"id": "clinical_experience", "label": "Kinh nghiệm lâm sàng phù hợp", "description": "Kinh nghiệm chuyên môn liên quan đến vị trí", "weight": 40},
+      {"id": "specialty_match", "label": "Chuyên khoa phù hợp với khoa", "description": "Chuyên khoa hoặc lĩnh vực phù hợp với đơn vị tuyển dụng", "weight": 30},
+      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn trong CV nhất quán với biểu mẫu", "weight": 30}
+    ]},
+    "Điều dưỡng/KTV/Hộ sinh": {"required": ["cv", "degree", "practising_certificate"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
+      {"id": "clinical_experience", "label": "Kinh nghiệm lâm sàng phù hợp", "description": "Kinh nghiệm chuyên môn liên quan đến vị trí", "weight": 40},
+      {"id": "field_match", "label": "Lĩnh vực phù hợp với khoa", "description": "Lĩnh vực đào tạo hoặc thực hành phù hợp với đơn vị tuyển dụng", "weight": 30},
+      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn trong CV nhất quán với biểu mẫu", "weight": 30}
+    ]},
+    "Dược sĩ": {"required": ["cv", "degree", "practising_certificate"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
+      {"id": "professional_experience", "label": "Kinh nghiệm dược phù hợp", "description": "Kinh nghiệm chuyên môn liên quan đến vị trí", "weight": 40},
+      {"id": "field_match", "label": "Lĩnh vực phù hợp với đơn vị", "description": "Lĩnh vực chuyên môn phù hợp với đơn vị tuyển dụng", "weight": 30},
+      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn trong CV nhất quán với biểu mẫu", "weight": 30}
+    ]},
+    "Khối Phi Y tế": {"required": ["cv"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
+      {"id": "professional_experience", "label": "Kinh nghiệm nghề nghiệp phù hợp", "description": "Kinh nghiệm liên quan đến vị trí", "weight": 40},
+      {"id": "field_match", "label": "Lĩnh vực phù hợp với phòng ban", "description": "Lĩnh vực chuyên môn phù hợp với đơn vị tuyển dụng", "weight": 30},
+      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin nghề nghiệp trong CV nhất quán với biểu mẫu", "weight": 30}
+    ]}
   }
 }

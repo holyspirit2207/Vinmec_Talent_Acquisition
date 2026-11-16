@@ -30,6 +30,11 @@ const ruleMessages = {
   rules_too_large: "Quy định vượt giới hạn cho phép.",
   rules_target_unsafe: "Không thể lưu quy định tại vị trí này.",
   rules_write_failed: "Không thể lưu quy định. Vui lòng thử lại.",
+  rules_read_only: "Chế độ demo chỉ cho phép xem quy định.",
+  fit_weights_not_100: "Tổng trọng số tiêu chí phải bằng đúng 100%.",
+  fit_duplicate_id: "Các tiêu chí phải có mã duy nhất.",
+  fit_invalid: "Tiêu chí chưa hợp lệ. Vui lòng kiểm tra nội dung và trọng số.",
+  fit_protected_trait: "Tiêu chí không được đề cập đặc điểm được pháp luật bảo vệ.",
   completeness_config_invalid: "Không thể đọc quy định hiện tại.",
   forbidden_client: "Chỉ có thể chỉnh sửa trên máy này.",
   forbidden_host: "Chỉ có thể chỉnh sửa trên máy này.",
@@ -751,7 +756,93 @@ async function routeDetail() {
 }
 
 function blankRule() {
-  return { required: [], optional: [], min_experience_years: null, min_education: null };
+  return { required: [], optional: [], min_experience_years: null, min_education: null, fit_criteria: [] };
+}
+
+function criterionId(index) {
+  return `fit_criterion_${index + 1}`;
+}
+
+function nextCriterionId() {
+  const used = new Set(collectFitCriteria().map((item) => item.id));
+  let index = 0;
+  while (used.has(criterionId(index))) index += 1;
+  return criterionId(index);
+}
+
+function renderFitCriteria(criteria) {
+  const container = byId("fit-criteria");
+  container.replaceChildren();
+  for (const [index, criterion] of (criteria || []).entries()) {
+    const row = make("div", undefined, "fit-criterion");
+    row.dataset.id = criterion.id || criterionId(index);
+    const label = make("label", "Tên tiêu chí");
+    const labelInput = make("input");
+    labelInput.value = criterion.label || ""; labelInput.maxLength = 80; labelInput.required = true;
+    label.append(labelInput);
+    const description = make("label", "Mô tả");
+    const descriptionInput = make("textarea");
+    descriptionInput.value = criterion.description || ""; descriptionInput.maxLength = 300; descriptionInput.rows = 2;
+    description.append(descriptionInput);
+    const weight = make("label", "Trọng số (%)");
+    const weightInput = make("input");
+    weightInput.type = "number"; weightInput.min = "1"; weightInput.max = "100";
+    weightInput.inputMode = "numeric"; weightInput.required = true; weightInput.value = criterion.weight || "";
+    weight.append(weightInput);
+    const remove = button("Xóa", undefined, () => {
+      row.parentNode.removeChild(row);
+      updateFitState();
+    });
+    remove.className = "fit-remove";
+    row.append(label, description, weight, remove);
+    row.querySelectorAll("input, textarea").forEach((input) => input.addEventListener("input", updateFitState));
+    container.append(row);
+  }
+  updateFitState();
+}
+
+function collectFitCriteria() {
+  return [...byId("fit-criteria").children].map((row, index) => {
+    const fields = row.querySelectorAll("input, textarea");
+    return { id: row.dataset.id || criterionId(index), label: fields[0].value.trim(),
+      description: fields[1].value.trim(), weight: Number(fields[2].value) };
+  });
+}
+
+function fitValidation() {
+  const criteria = collectFitCriteria();
+  const total = criteria.reduce((sum, item) => sum + (Number.isInteger(item.weight) ? item.weight : 0), 0);
+  const protectedTerms = ["tuổi", "tuoi", "age", "giới tính", "gioi tinh", "gender",
+    "sức khỏe", "suc khoe", "health", "hôn nhân", "hon nhan", "marital", "tôn giáo",
+    "ton giao", "religion", "dân tộc", "dan toc", "ethnicity", "quốc tịch", "quoc tich",
+    "nationality", "mang thai", "pregnancy", "khuyết tật", "khuyet tat", "disability",
+    "ảnh", "anh", "photo"];
+  const protectedTrait = new RegExp(`(^|\\W)(${protectedTerms.join("|")})(\\W|$)`, "iu");
+  let message = "";
+  if (criteria.length > 8) message = "Chỉ được tạo tối đa 8 tiêu chí.";
+  else if (criteria.some((item) => !item.label || item.label.length > 80
+      || item.description.length > 300 || !Number.isInteger(item.weight)
+      || item.weight < 1 || item.weight > 100)) {
+    message = "Điền tên và trọng số từ 1 đến 100 cho từng tiêu chí.";
+  } else if (criteria.some((item) => protectedTrait.test(`${item.label} ${item.description}`))) {
+    message = ruleMessages.fit_protected_trait;
+  } else if (criteria.length && total !== 100) message = "Tổng trọng số phải bằng đúng 100%.";
+  return { criteria, total, message };
+}
+
+function updateFitState() {
+  const { total, message } = fitValidation();
+  const totalElement = byId("fit-total");
+  totalElement.textContent = `Tổng: ${total}% / 100%`;
+  totalElement.classList.toggle("valid", total === 100 && !message);
+  byId("fit-error").textContent = message;
+  const readOnly = Boolean(rulesData?.read_only);
+  byId("add-fit-criterion").disabled = readOnly || byId("fit-criteria").children.length >= 8;
+  byId("fit-criteria").querySelectorAll("input, textarea, button").forEach((control) => {
+    control.disabled = readOnly;
+  });
+  const save = byId("save-rules");
+  if (save) save.disabled = readOnly || Boolean(message);
 }
 
 function candidateCounts() {
@@ -763,7 +854,7 @@ function candidateCounts() {
 }
 
 function ruleFor(position) {
-  return rulesData.rules.positions[position] || blankRule();
+  return rulesData.rules.positions[position] || rulesData.rules.blocks[position] || blankRule();
 }
 
 function setDocumentLevels(rule) {
@@ -781,6 +872,7 @@ function showRule(position) {
   setDocumentLevels(rule);
   byId("min-experience").value = rule.min_experience_years ?? "";
   byId("min-education").value = rule.min_education || "";
+  renderFitCriteria(rule.fit_criteria || []);
   byId("alias-name").value = "";
   updateAliasPreview();
   byId("rules-status").textContent = "";
@@ -858,6 +950,12 @@ async function loadRulesScreen() {
       json("/api/rules"), loadAllRuleCandidates()
     ]);
     renderPositions();
+    const readOnly = Boolean(rulesData.read_only);
+    byId("rule-editor").querySelectorAll("input, select, textarea").forEach((control) => {
+      control.disabled = readOnly;
+    });
+    byId("rules-actions").hidden = readOnly;
+    if (readOnly) byId("rules-status").textContent = "Chế độ demo: quy định chỉ để xem.";
   } catch (error) {
     byId("rules-load-error").textContent = ruleMessages[error.message]
       || "Không thể tải quy định. Vui lòng thử lại.";
@@ -875,12 +973,20 @@ function collectRule() {
   const years = byId("min-experience").value;
   rule.min_experience_years = years === "" ? null : Number(years);
   rule.min_education = byId("min-education").value || null;
+  const criteria = collectFitCriteria();
+  if (criteria.length) rule.fit_criteria = criteria;
   return rule;
 }
 
 async function saveRules() {
   const status = byId("rules-status");
   const payload = JSON.parse(JSON.stringify(rulesData.rules));
+  const validation = fitValidation();
+  if (validation.message || rulesData.read_only) {
+    status.textContent = validation.message || ruleMessages.rules_read_only;
+    updateFitState();
+    return;
+  }
   payload.positions[activePosition] = collectRule();
   const alias = byId("alias-name").value;
   if (alias) payload.aliases[alias] = activePosition;
@@ -898,7 +1004,7 @@ async function saveRules() {
   } catch (error) {
     status.textContent = ruleMessages[error.message] || "Không thể lưu quy định. Vui lòng thử lại.";
   } finally {
-    byId("save-rules").disabled = false;
+    updateFitState();
   }
 }
 
@@ -1254,6 +1360,13 @@ for (const label of ["Tên", "Ứng viên"]) {
 }
 byId("position-head").append(positionHeadRow);
 byId("rules-actions").append(button("Lưu", "save-rules", saveRules, "primary"));
+byId("fit-actions").append(button("Thêm tiêu chí", "add-fit-criterion", () => {}));
+byId("add-fit-criterion").addEventListener("click", () => {
+  if (byId("fit-criteria").children.length >= 8) return;
+  const item = { id: nextCriterionId(), label: "", description: "", weight: "" };
+  renderFitCriteria([...collectFitCriteria(), item]);
+  byId("fit-criteria").lastElementChild.querySelector("input").focus();
+});
 byId("copy-position").addEventListener("change", () => {
   const source = byId("copy-position").value;
   if (!source) return;
@@ -1261,6 +1374,7 @@ byId("copy-position").addEventListener("change", () => {
   setDocumentLevels(rule);
   byId("min-experience").value = rule.min_experience_years ?? "";
   byId("min-education").value = rule.min_education || "";
+  renderFitCriteria(rule.fit_criteria || []);
   byId("rules-status").textContent = `Đã sao chép từ “${source}”. Hãy chọn Lưu để xác nhận.`;
 });
 byId("alias-name").addEventListener("change", updateAliasPreview);

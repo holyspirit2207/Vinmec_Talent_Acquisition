@@ -204,10 +204,16 @@ def generate_form_demo(out: Path | str, seed: int = 2207) -> Path:
         "blocks": {},
         "positions": {
             "Điều dưỡng": {"required": ["cv", "degree"], "optional": ["health_certificate"],
-                "min_experience_years": 2, "min_education": "college"},
+                "min_experience_years": 2, "min_education": "college", "fit_criteria": [
+                    {"id": "clinical_experience", "label": "Kinh nghiệm lâm sàng phù hợp", "description": "Kinh nghiệm liên quan đến vị trí", "weight": 40},
+                    {"id": "field_match", "label": "Lĩnh vực phù hợp với khoa", "description": "Lĩnh vực phù hợp với đơn vị tuyển dụng", "weight": 30},
+                    {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn nhất quán", "weight": 30}]},
             "Bác sĩ": {"required": ["cv", "degree", "practising_certificate"],
                 "optional": ["recommendation_letter"], "min_experience_years": 3,
-                "min_education": "bachelor"},
+                "min_education": "bachelor", "fit_criteria": [
+                    {"id": "clinical_experience", "label": "Kinh nghiệm lâm sàng phù hợp", "description": "Kinh nghiệm liên quan đến vị trí", "weight": 40},
+                    {"id": "specialty_match", "label": "Chuyên khoa phù hợp với khoa", "description": "Chuyên khoa phù hợp với đơn vị tuyển dụng", "weight": 30},
+                    {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn nhất quán", "weight": 30}]},
         },
         "aliases": {"Y tá": "Điều dưỡng"},
     }
