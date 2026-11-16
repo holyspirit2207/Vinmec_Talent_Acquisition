@@ -77,6 +77,23 @@
             <option value="dat">Đạt</option>
           </select>
         </label>
+        <label for="fit-sort">
+          Sắp xếp mức đáp ứng
+          <select id="fit-sort">
+            <option value="">Mặc định</option>
+            <option value="fit_desc">% cao → thấp</option>
+            <option value="fit_asc">% thấp → cao</option>
+          </select>
+        </label>
+        <label for="min-fit">
+          Mức đáp ứng tối thiểu
+          <select id="min-fit">
+            <option value="">Tất cả</option>
+            <option value="50">≥ 50%</option>
+            <option value="80">≥ 80%</option>
+            <option value="100">100%</option>
+          </select>
+        </label>
       </section>
 
       <section id="quick-filters" class="quick-filters list-view"
@@ -84,6 +101,9 @@
 
       <section class="card list-card list-view" aria-labelledby="results-heading">
         <h2 id="results-heading">Danh sách ứng viên</h2>
+        <p class="fit-advisory">
+          Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng
+        </p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="table-scroll" role="region" aria-label="Bảng ứng viên" tabindex="0">
           <table>
@@ -93,6 +113,7 @@
                 <th scope="col">Ứng viên</th>
                 <th scope="col">Vị trí</th>
                 <th scope="col">Kinh nghiệm</th>
+                <th scope="col">% đáp ứng</th>
                 <th scope="col">Hồ sơ</th>
                 <th scope="col">Cần làm</th>
                 <th scope="col">Đánh giá</th>
@@ -168,6 +189,11 @@
         </header>
         <div class="detail-layout">
           <div class="detail-summary">
+            <section class="card detail-card" aria-labelledby="fit-heading">
+              <h2 id="fit-heading">Tiêu chí cơ bản</h2>
+              <p id="detail-fit-summary" class="fit-advisory"></p>
+              <ul id="detail-fit" class="detail-checklist"></ul>
+            </section>
             <section class="card detail-card" aria-labelledby="checklist-heading">
               <h2 id="checklist-heading"></h2>
               <ul id="detail-checklist" class="detail-checklist"></ul>

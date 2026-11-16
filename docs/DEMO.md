@@ -33,8 +33,8 @@ Script PowerShell tự dùng `py -3` khi có. Mở đúng URL `http://127.0.0.1:
 ## 3. Kịch bản trình diễn (10 phút)
 
 1. **0:00–2:00 — Tải dữ liệu.** Trong upload box, tải `GIA-he-thong-ung-tuyen-online-Vinmec.xlsx`. Với tài liệu, dùng đúng điều khiển **Tải thư mục** và chọn cả thư mục `/tmp/vinmec-form-demo`, hoặc tải riêng từng thư mục `UV-0000N`, để trình duyệt giữ tên thư mục ứng viên. Không chọn rời toàn bộ PDF/DOCX vì sẽ mất đường dẫn dùng để ghép hồ sơ. Thư mục `GIA-KHONG-KHOP` là trường hợp cố ý không khớp.
-2. **2:00–4:00 — Danh sách.** Mở danh sách ứng viên, thử tìm kiếm và quick filters “Đủ hồ sơ/Cần bổ sung”; giải thích counts, `x/y giấy tờ` và cột “Cần làm”.
-3. **4:00–7:00 — Chi tiết.** Mở lần lượt ứng viên đủ/thiếu/khác kinh nghiệm. Chỉ ra checklist, facts/experience, attachment viewer và nút prev/next.
+2. **2:00–4:00 — Danh sách.** Mở danh sách ứng viên, thử tìm kiếm và quick filters “Đủ hồ sơ/Cần bổ sung”; giải thích counts, `x/y giấy tờ`, cột “Cần làm” và “% đáp ứng”. Chọn “% cao → thấp”, rồi lọc “≥ 80%”; đây chỉ là đối chiếu tiêu chí cơ bản, không phải quyết định tuyển dụng.
+3. **4:00–7:00 — Chi tiết.** Mở UV-00004 và UV-00007 trong bộ synthetic đầy đủ để đọc tiêu chí ✕ cùng lý do (2 năm so với yêu cầu 3 năm; thiếu CV). Chỉ ra “Tiêu chí cơ bản”, checklist hồ sơ, facts/experience, attachment viewer và nút prev/next.
 4. **7:00–9:00 — Quy tắc.** Mở quy tắc vị trí và nhập nội dung tương ứng từ `/tmp/vinmec-form-demo/completeness_rules.json`. Màn hình hiện liệt kê biến thể alias `Y tá` thành một hàng vị trí riêng; quan hệ `Y tá` → `Điều dưỡng` nằm trong tệp JSON và được áp dụng khi tính hồ sơ.
 5. **9:00–10:00 — Xuất.** Tạo export, theo dõi trạng thái `partial`, `failed`, `retry` nếu xuất hiện, rồi bấm **Tải ZIP**. Export hiện chạy nguồn demo tích hợp riêng, không xuất năm ứng viên vừa upload; vì vậy số đếm export có thể bằng 0.
 

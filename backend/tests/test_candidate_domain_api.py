@@ -100,7 +100,8 @@ def test_api_defaults_and_exact_item_keys(tmp_path):
     assert (body["total"], body["page"], body["page_size"]) == (1, 1, 25)
     assert set(body["items"][0]) == {"code", "name", "khoi", "position", "department",
         "years_experience", "file_count", "doc_status", "cv_evaluation", "doc_done",
-        "doc_total", "needs"}
+        "doc_total", "needs", "fit"}
+    assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown"}
 
 
 def test_api_pages_3000_rows_and_out_of_range(tmp_path):
@@ -132,6 +133,39 @@ def test_filters_combine_with_and_and_facets_are_distinct(tmp_path):
     assert [item["code"] for item in body["items"]] == ["UV-00002"]
     assert body["facets"] == {"position": ["A", "B"], "doc_status": ["can_bo_sung"],
         "cv_evaluation": ["chua_danh_gia", "Đạt"]}
+
+
+def test_fit_sort_filter_are_before_pagination_stable_and_null_last(tmp_path):
+    records = [_record(1, position="A", experience_years=3),
+        _record(2, position="A", experience_years=1),
+        _record(3, position="A", experience_years=3),
+        _record(4, block="Không rõ", position="Không rõ", experience_years=20)]
+    api, session, data = _client(tmp_path, records)
+    (data / "completeness_rules.json").write_text(json.dumps({"blocks": {}, "positions": {
+        "A": {"required": [], "optional": [], "min_experience_years": 2,
+            "min_education": None}}, "aliases": {}}))
+
+    descending = _get(api, session, sort="fit_desc", page=1, page_size=2).json()
+    assert [item["code"] for item in descending["items"]] == ["UV-00001", "UV-00003"]
+    assert descending["total"] == 4
+    ascending = _get(api, session, sort="fit_asc").json()
+    assert [item["code"] for item in ascending["items"]] == [
+        "UV-00002", "UV-00001", "UV-00003", "UV-00004"]
+    filtered = _get(api, session, min_fit=80).json()
+    assert [item["code"] for item in filtered["items"]] == ["UV-00001", "UV-00003"]
+
+
+@pytest.mark.parametrize(("params", "code"), [
+    ({"sort": "newest"}, "invalid_sort"),
+    ({"min_fit": -1}, "invalid_min_fit"),
+    ({"min_fit": 101}, "invalid_min_fit"),
+    ({"min_fit": "many"}, "invalid_min_fit"),
+])
+def test_invalid_fit_query_is_coded_422(tmp_path, params, code):
+    api, session, _ = _client(tmp_path, [_record()])
+    response = _get(api, session, **params)
+    assert response.status_code == 422
+    assert response.json() == {"error": {"code": code}}
 
 
 def test_full_response_scan_never_exposes_interview_result(tmp_path):
