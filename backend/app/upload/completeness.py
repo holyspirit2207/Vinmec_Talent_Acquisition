@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 from types import MappingProxyType
 from typing import Mapping
 import unicodedata
@@ -10,13 +11,46 @@ import unicodedata
 DOCUMENT_TYPES = frozenset({"cv", "degree", "practising_certificate", "health_certificate", "recommendation_letter"})
 EDUCATION_LEVELS = ("high_school", "vocational", "college", "bachelor", "master", "doctorate")
 RULE_KEYS = frozenset({"required", "optional", "min_experience_years", "min_education"})
+FIT_ID = re.compile(r"[a-z][a-z0-9_]{1,31}\Z")
+PROTECTED_TRAITS = (
+    "tuoi", "age", "gioi tinh", "gender", "hon nhan", "ket hon", "marital", "ton giao",
+    "religion", "dan toc", "ethnicity", "quoc tich", "nationality", "mang thai",
+    "pregnancy", "khuyet tat", "disability", "benh ly", "tien su benh", "medical history",
+    "medical condition", "ngoai hinh", "appearance", "photo", "portrait",
+)
+PHOTO_TRAITS = (
+    "anh chan dung", "anh the", "anh ca nhan", "anh ung vien", "hinh anh ca nhan",
+    "hinh anh ung vien",
+)
+HEALTH_EXCEPTIONS = (
+    "cham soc suc khoe", "bao ve suc khoe", "giao duc suc khoe", "health care", "healthcare",
+    "health service", "health services", "health education", "public health", "occupational health",
+)
 
 class CompletenessConfigError(ValueError):
     code = "completeness_config_invalid"
-    def __init__(self): super().__init__(self.code)
+    def __init__(self, code: str | None = None):
+        self.code = code or self.code
+        super().__init__(self.code)
 
 def fold(value: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", value).casefold() if unicodedata.category(c) != "Mn")
+
+def _fold_fit(value: str) -> str:
+    return fold(value).replace("đ", "d")
+
+def _has_term(text: str, term: str) -> bool:
+    return re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", text) is not None
+
+def _has_protected_trait(value: str) -> bool:
+    text = _fold_fit(value)
+    if any(_has_term(text, trait) for trait in PROTECTED_TRAITS):
+        return True
+    if text.strip() in {"anh", "hinh anh"} or any(_has_term(text, trait) for trait in PHOTO_TRAITS):
+        return True
+    for phrase in HEALTH_EXCEPTIONS:
+        text = re.sub(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", " ", text)
+    return _has_term(text, "suc khoe") or _has_term(text, "health")
 
 def type_documents(filenames: list[str]) -> dict[str, list[str]]:
     # Keep the legacy empty-bucket shape; new buckets appear when matched.
@@ -32,10 +66,35 @@ def type_documents(filenames: list[str]) -> dict[str, list[str]]:
         typed.setdefault(kind, []).append(filename)
     return typed
 
+def _fit_criteria(value: object) -> tuple[Mapping, ...]:
+    if not isinstance(value, list) or not 1 <= len(value) <= 8:
+        raise CompletenessConfigError("fit_invalid")
+    criteria, identifiers, total = [], set(), 0
+    for item in value:
+        if not isinstance(item, dict) or set(item) != {"id", "label", "description", "weight"}:
+            raise CompletenessConfigError("fit_invalid")
+        identifier, label = item["id"], item["label"]
+        description, weight = item["description"], item["weight"]
+        if (not isinstance(identifier, str) or not FIT_ID.fullmatch(identifier)
+                or not isinstance(label, str) or not 1 <= len(label) <= 80
+                or not isinstance(description, str) or len(description) > 300
+                or type(weight) is not int or not 1 <= weight <= 100):
+            raise CompletenessConfigError("fit_invalid")
+        if identifier in identifiers:
+            raise CompletenessConfigError("fit_duplicate_id")
+        if _has_protected_trait(label) or _has_protected_trait(description):
+            raise CompletenessConfigError("fit_protected_trait")
+        identifiers.add(identifier); total += weight
+        criteria.append(MappingProxyType(dict(item)))
+    if total != 100:
+        raise CompletenessConfigError("fit_weights_not_100")
+    return tuple(criteria)
+
 def _rule(value: object) -> Mapping:
     if isinstance(value, list):
         value = {"required": value, "optional": [], "min_experience_years": None, "min_education": None}
-    if not isinstance(value, dict) or set(value) != RULE_KEYS: raise CompletenessConfigError()
+    if not isinstance(value, dict) or not RULE_KEYS <= set(value) or set(value) - RULE_KEYS - {"fit_criteria"}:
+        raise CompletenessConfigError()
     required, optional = value["required"], value["optional"]
     if (not isinstance(required, list) or not isinstance(optional, list)
             or any(not isinstance(x, str) or x not in DOCUMENT_TYPES for x in required + optional)
@@ -44,7 +103,10 @@ def _rule(value: object) -> Mapping:
     years, education = value["min_experience_years"], value["min_education"]
     if (years is not None and (type(years) is not int or not 0 <= years <= 60)) or (education is not None and education not in EDUCATION_LEVELS):
         raise CompletenessConfigError()
-    return MappingProxyType({"required": tuple(required), "optional": tuple(optional), "min_experience_years": years, "min_education": education})
+    rule = {"required": tuple(required), "optional": tuple(optional), "min_experience_years": years, "min_education": education}
+    if "fit_criteria" in value:
+        rule["fit_criteria"] = _fit_criteria(value["fit_criteria"])
+    return MappingProxyType(rule)
 
 def validate_rules(value: object, *, defaults: bool = False) -> Mapping:
     expected = {"status", "blocks"} if defaults else {"blocks", "positions", "aliases"}
@@ -84,7 +146,10 @@ def load_rules(data_dir: Path | str) -> Mapping:
     except (OSError, UnicodeError, json.JSONDecodeError, TypeError): raise CompletenessConfigError()
 
 def serializable_rules(rules: Mapping) -> dict:
-    def unpack(rule): return {"required": list(rule["required"]), "optional": list(rule["optional"]), "min_experience_years": rule["min_experience_years"], "min_education": rule["min_education"]}
+    def unpack(rule):
+        value = {"required": list(rule["required"]), "optional": list(rule["optional"]), "min_experience_years": rule["min_experience_years"], "min_education": rule["min_education"]}
+        if "fit_criteria" in rule: value["fit_criteria"] = [dict(item) for item in rule["fit_criteria"]]
+        return value
     return {"blocks": {k: unpack(v) for k, v in rules["blocks"].items()}, "positions": {k: unpack(v) for k, v in rules["positions"].items()}, "aliases": dict(rules["aliases"])}
 
 def completeness(block: str, position: str, filenames: list[str], rules: Mapping) -> dict:

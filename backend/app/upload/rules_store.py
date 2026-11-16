@@ -22,7 +22,8 @@ class RulesStore:
             rules = validate_rules(json.loads(content.decode("utf-8")))
             normalized = serializable_rules(rules)
             return normalized, json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-        except CompletenessConfigError: raise RulesStoreError("rules_invalid")
+        except CompletenessConfigError as exc:
+            raise RulesStoreError(exc.code if exc.code.startswith("fit_") else "rules_invalid")
         except (UnicodeError, json.JSONDecodeError, TypeError): raise RulesStoreError("rules_invalid")
     def replace(self, content: bytes) -> dict:
         normalized, encoded = self.validate_bytes(content)

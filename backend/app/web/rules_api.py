@@ -41,12 +41,14 @@ def get_rules(request: Request):
     if response := _guard(request): return response
     try:
         rules = serializable_rules(load_rules(request.app.state.settings.data_dir))
-        return {"rules": rules, "aliases": rules["aliases"], "positions": _positions(request.app.state.settings.data_dir)}
+        return {"rules": rules, "aliases": rules["aliases"], "positions": _positions(request.app.state.settings.data_dir),
+            "read_only": not request.app.state.settings.ui_real_data_enabled}
     except CompletenessConfigError as exc: return _error(exc.code, 500)
 
 @router.put("")
 async def put_rules(request: Request):
     if response := _guard(request): return response
+    if not request.app.state.settings.ui_real_data_enabled: return _error("rules_read_only", 403)
     declared = request.headers.get("content-length")
     if declared:
         try:
@@ -57,4 +59,4 @@ async def put_rules(request: Request):
         body.extend(chunk)
         if len(body) > MAX_RULES_BYTES: return _error("rules_too_large", 413)
     try: return {"rules": RulesStore(request.app.state.settings.data_dir).replace(bytes(body))}
-    except RulesStoreError as exc: return _error(exc.code, 413 if exc.code == "rules_too_large" else 400 if exc.code == "rules_invalid" else 409)
+    except RulesStoreError as exc: return _error(exc.code, 413 if exc.code == "rules_too_large" else 400 if exc.code == "rules_invalid" or exc.code.startswith("fit_") else 409)

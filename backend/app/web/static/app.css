@@ -518,7 +518,8 @@ button:disabled {
 }
 
 .document-rules,
-.alias-editor {
+.alias-editor,
+.fit-editor {
   padding: 14px;
   margin: 16px 0;
   border: 1px solid var(--line);
@@ -526,7 +527,8 @@ button:disabled {
 }
 
 .document-rules legend,
-.alias-editor legend {
+.alias-editor legend,
+.fit-editor legend {
   padding: 0 6px;
   font-weight: 700;
 }
@@ -544,6 +546,23 @@ button:disabled {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+
+.fit-criterion {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(190px, 1.4fr) minmax(110px, 0.5fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.fit-criterion label,
+.fit-criterion input,
+.fit-criterion textarea { min-width: 0; width: 100%; }
+.fit-remove { margin-bottom: 2px; }
+.fit-summary { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-top: 12px; }
+#fit-total { font-weight: 700; }
+#fit-total.valid { color: #176b3a; }
 
 .rule-fields label,
 .alias-editor label,
@@ -957,9 +976,12 @@ tbody tr[tabindex] {
   }
 
   .rules-grid,
-  .rule-fields {
+  .rule-fields,
+  .fit-criterion {
     grid-template-columns: 1fr;
   }
+
+  .fit-summary { align-items: stretch; flex-direction: column; }
 
   thead {
     position: absolute;
