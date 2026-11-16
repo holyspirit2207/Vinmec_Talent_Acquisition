@@ -2,9 +2,11 @@
 
 import json
 import socket
+import sqlite3
 
 import pytest
 
+from app.ai.budget import STATE_FILENAME
 from app.ai.client import create_client
 from app.ai.transport import ConnectionResponse
 from tests.test_ai_routes import analyze_body, api
@@ -88,6 +90,8 @@ def test_connection_probe_sends_only_fixed_sentence_without_candidate_data():
     ]
     assert "candidate" not in transport.requests[0].body.lower()
     assert "@" not in transport.requests[0].body
+    assert transport.requests[0].connect_timeout == 3.0
+    assert transport.requests[0].read_timeout == 10.0
 
 
 def test_synthetic_summary_uses_one_request_through_pipeline(tmp_path, monkeypatch):
@@ -109,6 +113,35 @@ def test_synthetic_summary_uses_one_request_through_pipeline(tmp_path, monkeypat
     assert set(json.loads(transport.requests[0].body)) == {
         "messages", "temperature", "max_tokens", "model"
     }
+    assert transport.requests[0].connect_timeout == 3.0
+    assert transport.requests[0].read_timeout == 60.0
+
+
+def test_sixty_one_second_analyze_timeout_is_connection_failure_and_releases_budget(
+        tmp_path, monkeypatch):
+    class Clock:
+        value = 1.0
+
+        def __call__(self):
+            return self.value
+
+    clock = Clock()
+
+    def delayed_transport(_request):
+        clock.value += 61.0
+        return ConnectionResponse(200, (b'{}',), PUBLIC_IP, True)
+
+    live_client = create_client(configured(), resolver=lambda _host: (PUBLIC_IP,),
+        connection_factory=delayed_transport, clock=clock)
+    monkeypatch.setattr("app.web.ai.create_client", lambda *a, **k: live_client)
+    route, _ = api(tmp_path)
+    response = route.post("/api/ui/ai/analyze", json=analyze_body(tmp_path))
+    assert response.json() == {"status": "connection_failed", "result": None}
+    with sqlite3.connect(tmp_path / "data" / STATE_FILENAME) as connection:
+        statuses = connection.execute("SELECT status FROM audit ORDER BY rowid").fetchall()
+        reservations = connection.execute("SELECT count(*) FROM reservations").fetchone()[0]
+    assert statuses[-2:] == [("reserved",), ("released",)]
+    assert reservations == 0
 
 
 @pytest.mark.parametrize("failure", ["output", "authentication"])
