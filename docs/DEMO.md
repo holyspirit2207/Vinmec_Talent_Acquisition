@@ -50,3 +50,11 @@ Sau khi tải, mục **Tệp chưa khớp ứng viên** chỉ hiện tệp chưa
 
 - Kết nối/đồng bộ Smartsheet chưa có trong màn hình demo.
 - Login/auth và Hosting không thuộc prototype cục bộ này.
+
+# AI fit estimate (synthetic only)
+
+Open synthetic candidate `UV-00003`, create the redacted preview, tick both confirmations, and analyze.
+The AI panel shows evidence coverage, per-criterion enum ratings and verified quotes, plus Điểm mạnh,
+Còn thiếu, and Cần xác minh notes. Return to the list and sort by **AI ước tính**. A result below
+60% evidence coverage shows **Chưa đủ dữ liệu** without a percentage. The estimate is advisory and
+exists only for the upload session.

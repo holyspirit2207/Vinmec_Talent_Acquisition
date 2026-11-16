@@ -87,6 +87,7 @@ def analyze_body(tmp_path, **changes):
     store = UploadStore(data)
     session_id = store.create_session()["session_id"]
     session, meta = store.get_session(session_id, touch=False)
+    candidate_id = changes.pop("candidate_id", "UV-00001")
     values = {
         "Họ tên Anh/Chị:": "Nguyễn Giả Lập",
         "Vị trí ứng tuyển thuộc Khối:": changes.pop("block", "Chuyên môn"),
@@ -103,7 +104,8 @@ def analyze_body(tmp_path, **changes):
     }
     row = [values.get(header, "") for header in FORM_HEADERS]
     sheet_id, cv_id = "1" * 32, "2" * 32
-    sheet = signed(_make_xlsx(list(FORM_HEADERS), [row]), TEST_KEY)
+    row_number = int(candidate_id.split("-")[1])
+    sheet = signed(_make_xlsx(list(FORM_HEADERS), [row] * row_number), TEST_KEY)
     (session / "sheet" / f"{sheet_id}.xlsx").write_bytes(sheet)
     cv_text = changes.pop("cv_text", "Synthetic CV skill for Nguyen Gia Lap")
     (session / "attachments" / f"{cv_id}.docx").write_bytes(signed(docx(cv_text), TEST_KEY))
@@ -111,17 +113,56 @@ def analyze_body(tmp_path, **changes):
         sheet_id: {"file_id": sheet_id, "kind": "sheet", "extension": ".xlsx",
             "display_name": "synthetic.xlsx", "candidate_folder": "", "size": len(sheet), "state": "ready"},
         cv_id: {"file_id": cv_id, "kind": "attachment", "extension": ".docx",
-            "display_name": "CV synthetic.docx", "candidate_folder": "UV-00001", "size": 1, "state": "ready"},
+            "display_name": "CV synthetic.docx", "candidate_folder": candidate_id, "size": 1, "state": "ready"},
     }
-    meta["candidate_records"] = [{"candidate_code": "UV-00001", "full_name": "Nguyễn Giả Lập"}]
+    meta["candidate_records"] = [{"candidate_code": candidate_id, "full_name": "Nguyễn Giả Lập",
+        "block": changes.pop("record_block", "Chuyên môn"), "position": ""}]
     store._write_meta(session, meta)
     body = {
-        "candidate_id": "UV-00001",
+        "candidate_id": candidate_id,
         "upload_id": session_id,
         "confirmed": True,
     }
     body.update(changes)
     return body
+
+
+class FitClient(FakeClient):
+    def __call__(self, value):
+        self.calls.append(value)
+        encoded = value["messages"][1]["content"].splitlines()[2]
+        dossier = base64.b64decode(encoded).decode()
+        quote = "BIỂU MẪU"
+        start = dossier.index(quote)
+        return json.dumps({"summary": "Hồ sơ tổng hợp giả lập.",
+            "evidence": [{"text": quote, "start": start, "end": start + len(quote)}],
+            "confidence": 0.5, "uncertainty": "Cần đối chiếu kinh nghiệm.",
+            "criteria": [
+                {"id": "professional_experience", "rating": "met", "evidence": {"text": quote, "start": start, "end": start + len(quote)}},
+                {"id": "field_match", "rating": "met", "evidence": {"text": quote, "start": start, "end": start + len(quote)}},
+                {"id": "cv_consistency", "rating": "partly", "evidence": {"text": quote, "start": start, "end": start + len(quote)}}],
+            "notes": {"strengths": ["Có kinh nghiệm liên quan"], "gaps": [],
+                "verify": ["Xác minh biểu mẫu 8 năm và CV khoảng 4 năm"]}})
+
+
+def test_uv_00003_fit_end_to_end_stores_session_only_and_budget_includes_output(tmp_path):
+    fake = FitClient()
+    client, _ = api(tmp_path, fake=fake, cap=100_000)
+    request = analyze_body(tmp_path, candidate_id="UV-00003", record_block="Khối Phi Y tế",
+        summary="8 years synthetic experience", cv_text="4 years synthetic experience")
+    body = client.post("/api/ui/ai/analyze", json=request).json()
+    assert body["status"] == "ok" and body["result"]["fit"]["percent"] == 85
+    assert body["result"]["fit"]["coverage"] == 1
+    assert next(item for item in body["result"]["fit"]["criteria"]
+        if item["id"] == "cv_consistency")["rating"] == "partly"
+    assert "8 năm" in body["result"]["notes"]["verify"][0]
+    assert len(fake.calls) == 1
+    store = UploadStore(tmp_path / "data")
+    _session, meta = store.get_session(request["upload_id"], touch=False)
+    assert meta["ai_fits"]["UV-00003"]["percent"] == 85
+    with sqlite3.connect(tmp_path / "data" / STATE_FILENAME) as connection:
+        token_count = connection.execute("SELECT max(token_count) FROM audit").fetchone()[0]
+    assert token_count >= 900
 
 
 def test_network_deny_self_test_and_preview_hides_original_pii(tmp_path, caplog):

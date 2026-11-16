@@ -122,6 +122,55 @@ def _accepted():
     return result
 
 
+FIT_CRITERIA = ({"id": "experience", "label": "Kinh nghiệm",
+    "description": "Kinh nghiệm phù hợp", "weight": 100},)
+DOSSIER = "Synthetic dossier evidence"
+
+
+def _fit_output(**changes):
+    value = json.loads(_output())
+    value.update({"criteria": [{"id": "experience", "rating": "met",
+        "evidence": {"text": "dossier", "start": 10, "end": 17}}],
+        "notes": {"strengths": ["Có bằng chứng"], "gaps": [], "verify": []}})
+    value.update(changes)
+    return json.dumps(value)
+
+
+def test_fit_schema_accepts_verified_enum_and_notes():
+    result = policy.validate_model_output(_fit_output(), FIT_CRITERIA, DOSSIER)
+    assert result.accepted and result.payload()["criteria"][0]["rating"] == "met"
+
+
+def test_invented_fit_quote_forces_unknown():
+    output = _fit_output(criteria=[{"id": "experience", "rating": "met",
+        "evidence": {"text": "invented", "start": 10, "end": 17}}])
+    payload = policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).payload()
+    assert payload["criteria"][0]["rating"] == "unknown"
+
+
+def test_unknown_criterion_id_is_dropped():
+    output = _fit_output(criteria=[{"id": "other", "rating": "met",
+        "evidence": {"text": "dossier", "start": 10, "end": 17}}])
+    assert policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).payload()["criteria"] == []
+
+
+@pytest.mark.parametrize("key", ["total", "score", "percent", "rank", "overall"])
+def test_aggregate_keys_refuse_whole_fit_output(key):
+    assert not policy.validate_model_output(_fit_output(**{key: 75}),
+        FIT_CRITERIA, DOSSIER).accepted
+
+
+@pytest.mark.parametrize("text", ["Nên tuyển ứng viên", "Ứng viên nữ"])
+def test_unsafe_fit_note_refuses_whole_output(text):
+    output = _fit_output(notes={"strengths": [], "gaps": [], "verify": [text]})
+    assert not policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).accepted
+
+
+def test_unknown_nested_key_refuses_whole_fit_output():
+    output = _fit_output(notes={"strengths": [], "gaps": [], "verify": [], "extra": []})
+    assert not policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).accepted
+
+
 def _assert_refused(value: object) -> None:
     result = policy.validate_model_output(value)  # type: ignore[arg-type]
     assert result.accepted is False

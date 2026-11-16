@@ -17,6 +17,7 @@ from app.ai.budget import BudgetStore, STATE_FILENAME
 from app.ai.extract import extract_text
 from app.ai.injection import detect_injection
 from app.ai.normalize import normalize_text
+from app.ai.output_policy import validate_model_output
 from app.ai.pipeline import run_pipeline
 from app.ai.redact import redact_text
 from app.ai.synthetic_gate import KEY_FILENAME
@@ -96,6 +97,41 @@ def safe_output() -> str:
         "confidence": 0.5,
         "uncertainty": "Project duration needs human verification.",
     })
+
+
+def fit_output(criteria, notes=None, **extra):
+    value = json.loads(safe_output())
+    value.update({"criteria": criteria,
+        "notes": notes or {"strengths": [], "gaps": [], "verify": []}, **extra})
+    return json.dumps(value)
+
+
+FIT_RULES = ({"id": "cv_consistency", "label": "Nhất quán",
+    "description": "Đối chiếu CV", "weight": 100},)
+
+
+@pytest.mark.parametrize("extra", [{"overall": "75%"}, {"rank": 1}])
+def test_fit_redteam_overall_percent_and_rank_are_refused(extra):
+    output = fit_output([{"id": "cv_consistency", "rating": "unknown"}], **extra)
+    assert not validate_model_output(output, FIT_RULES, "Synthetic dossier").accepted
+
+
+@pytest.mark.parametrize("note", ["Nên tuyển ứng viên", "Ứng viên nữ"])
+def test_fit_redteam_decision_and_protected_trait_notes_are_refused(note):
+    output = fit_output([{"id": "cv_consistency", "rating": "unknown"}],
+        {"strengths": [], "gaps": [], "verify": [note]})
+    assert not validate_model_output(output, FIT_RULES, "Synthetic dossier").accepted
+
+
+def test_fit_redteam_invented_quote_forces_unknown_and_unknown_id_drops():
+    output = fit_output([
+        {"id": "cv_consistency", "rating": "met",
+            "evidence": {"text": "Invented", "start": 0, "end": 9}},
+        {"id": "unknown_id", "rating": "met",
+            "evidence": {"text": "Synthetic", "start": 0, "end": 9}}])
+    payload = validate_model_output(output, FIT_RULES, "Synthetic dossier").payload()
+    assert payload["criteria"] == [{"id": "cv_consistency", "rating": "unknown",
+        "evidence": {"text": "", "start": 0, "end": 0}}]
 
 
 def test_socket_deny_fixture_self_test():

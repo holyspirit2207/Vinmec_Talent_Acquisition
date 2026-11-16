@@ -405,6 +405,29 @@ h1 {
 .ai-result {
   border-left: 4px solid var(--ok);
 }
+.ai-fit-card {
+  min-width: 0;
+  padding: 14px;
+  margin: 14px 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.ai-fit-percent { margin-bottom: 4px; font-size: 30px; font-weight: 800; }
+.ai-fit-criteria { padding: 0; list-style: none; }
+.ai-fit-criteria li {
+  display: flex; gap: 10px; align-items: flex-start; padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.ai-criterion-detail { min-width: 0; }
+.ai-criterion-detail strong, .ai-criterion-detail q { display: block; }
+.ai-criterion-detail q { margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
+.fit-disclaimer { margin-bottom: 0; font-weight: 700; }
+.ai-notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ai-notes section { min-width: 0; }
+.ai-notes ul { padding-left: 20px; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .ai-notes { grid-template-columns: 1fr; } }
 .document-card { position: sticky; top: 14px; }
 
 button:focus-visible,

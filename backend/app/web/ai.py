@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.ai.client import AIClientError, create_client
+from app.ai.fit_estimate import calculate_fit_estimate
 from app.ai.pipeline import prepare_dossier, run_prepared
 from app.config import env_source
 from app.contracts import (
@@ -18,6 +19,7 @@ from app.contracts import (
     AITestConnectionResponse,
 )
 from app.upload.store import UploadError, UploadStore
+from app.upload.completeness import fold, load_rules
 
 
 router = APIRouter(prefix="/api/ui/ai", tags=["ai"])
@@ -95,6 +97,14 @@ def _prepared(body, request: Request):
     return prepare_dossier(sheet, cv, request.app.state.settings.data_dir, body.candidate_id)
 
 
+def _criteria(record: dict, data_dir) -> tuple[object, ...]:
+    rules = load_rules(data_dir)
+    position = record.get("position", "")
+    canonical = rules["aliases"].get(fold(position), position)
+    rule = rules["positions"].get(canonical, rules["blocks"].get(record.get("block", "")))
+    return tuple(rule.get("fit_criteria", ())) if rule else ()
+
+
 @router.post("/preview", response_model=AIPreviewResponse)
 def preview(body: AIPreviewRequest, request: Request):
     prepared = _prepared(body, request)
@@ -135,7 +145,10 @@ def analyze(body: AIAnalyzeRequest, request: Request):
         return _analyze_response("config_invalid")
     budget = _BudgetProbe(request.app.state.ai_budget)
     client = _ClientProbe(client_value)
-    result = run_prepared(prepared, body.candidate_id, body.upload_id, budget, client)
+    store = UploadStore(request.app.state.settings.data_dir)
+    _sheet, _cv, record = store.ai_sources(body.upload_id, body.candidate_id)
+    criteria = _criteria(record, request.app.state.settings.data_dir)
+    result = run_prepared(prepared, body.candidate_id, body.upload_id, budget, client, criteria)
     if budget.exhausted:
         return _analyze_response("budget_exhausted")
     if client.failed:
@@ -143,7 +156,12 @@ def analyze(body: AIAnalyzeRequest, request: Request):
     if not result.accepted:
         return _analyze_response(result.category if result.category in {
             "budget_exhausted", "blocked_injection", "synthetic_only"} else "schema_failure")
-    return _analyze_response("ok", result.payload())
+    payload = result.payload()
+    if criteria:
+        fit = calculate_fit_estimate(criteria, payload["criteria"])
+        payload = {**payload, "fit": fit}
+        store.save_ai_fit(body.upload_id, body.candidate_id, fit)
+    return _analyze_response("ok", payload)
 
 
 @router.post("/test-connection", response_model=AITestConnectionResponse)

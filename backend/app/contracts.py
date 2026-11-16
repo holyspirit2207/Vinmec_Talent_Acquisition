@@ -64,6 +64,10 @@ class CandidateFitSummary(FrozenModel):
     unknown: int = Field(ge=0)
 
 
+class CandidateAIFit(FrozenModel):
+    percent: int | None = Field(default=None, ge=0, le=100)
+
+
 class CandidateFitCriterion(FrozenModel):
     id: str
     label: str
@@ -89,6 +93,7 @@ class CandidateListItem(FrozenModel):
     doc_total: int = Field(ge=0)
     needs: tuple[DocumentType, ...]
     fit: CandidateFitSummary = CandidateFitSummary(percent=None, met=0, known=0, unknown=0)
+    ai_fit: CandidateAIFit = CandidateAIFit(percent=None)
 
 
 class CandidateFacets(FrozenModel):
@@ -163,6 +168,7 @@ class CandidateDetail(FrozenModel):
     requirements: CandidateRequirements
     fit: CandidateFitDetail = CandidateFitDetail(
         percent=None, met=0, known=0, unknown=0, criteria=())
+    ai_fit: dict[str, Any] | None = None
 
 
 class ResultStatus(str, Enum):
