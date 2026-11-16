@@ -13,9 +13,12 @@ EDUCATION_LEVELS = ("high_school", "vocational", "college", "bachelor", "master"
 RULE_KEYS = frozenset({"required", "optional", "min_experience_years", "min_education"})
 FIT_ID = re.compile(r"[a-z][a-z0-9_]{1,31}\Z")
 PROTECTED_TRAITS = (
-    "tuoi", "age", "gioi tinh", "gender", "suc khoe", "health", "hon nhan", "marital",
-    "ton giao", "religion", "dan toc", "ethnicity", "quoc tich", "nationality",
-    "mang thai", "pregnancy", "khuyet tat", "disability", "anh", "photo",
+    "anh chan dung", "anh the", "anh ca nhan", "hinh anh ca nhan", "ngoai hinh", "photo",
+    "portrait", "appearance", "tinh trang suc khoe", "suc khoe ca nhan", "benh ly",
+    "tien su benh", "health status", "medical history", "medical condition", "tuoi", "age",
+    "gioi tinh", "gender", "hon nhan", "marital", "ket hon", "ton giao", "religion",
+    "dan toc", "ethnicity", "quoc tich", "nationality", "mang thai", "pregnancy",
+    "khuyet tat", "disability",
 )
 
 class CompletenessConfigError(ValueError):

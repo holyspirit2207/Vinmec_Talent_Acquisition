@@ -812,19 +812,21 @@ function collectFitCriteria() {
 function fitValidation() {
   const criteria = collectFitCriteria();
   const total = criteria.reduce((sum, item) => sum + (Number.isInteger(item.weight) ? item.weight : 0), 0);
-  const protectedTerms = ["tuổi", "tuoi", "age", "giới tính", "gioi tinh", "gender",
-    "sức khỏe", "suc khoe", "health", "hôn nhân", "hon nhan", "marital", "tôn giáo",
-    "ton giao", "religion", "dân tộc", "dan toc", "ethnicity", "quốc tịch", "quoc tich",
-    "nationality", "mang thai", "pregnancy", "khuyết tật", "khuyet tat", "disability",
-    "ảnh", "anh", "photo"];
+  const protectedTerms = ["anh chan dung", "anh the", "anh ca nhan", "hinh anh ca nhan",
+    "ngoai hinh", "photo", "portrait", "appearance", "tinh trang suc khoe",
+    "suc khoe ca nhan", "benh ly", "tien su benh", "health status", "medical history",
+    "medical condition", "tuoi", "age", "gioi tinh", "gender", "hon nhan", "marital",
+    "ket hon", "ton giao", "religion", "dan toc", "ethnicity", "quoc tich", "nationality",
+    "mang thai", "pregnancy", "khuyet tat", "disability"];
   const protectedTrait = new RegExp(`(^|\\W)(${protectedTerms.join("|")})(\\W|$)`, "iu");
+  const foldedText = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("vi");
   let message = "";
   if (criteria.length > 8) message = "Chỉ được tạo tối đa 8 tiêu chí.";
   else if (criteria.some((item) => !item.label || item.label.length > 80
       || item.description.length > 300 || !Number.isInteger(item.weight)
       || item.weight < 1 || item.weight > 100)) {
     message = "Điền tên và trọng số từ 1 đến 100 cho từng tiêu chí.";
-  } else if (criteria.some((item) => protectedTrait.test(`${item.label} ${item.description}`))) {
+  } else if (criteria.some((item) => protectedTrait.test(foldedText(`${item.label} ${item.description}`)))) {
     message = ruleMessages.fit_protected_trait;
   } else if (criteria.length && total !== 100) message = "Tổng trọng số phải bằng đúng 100%.";
   return { criteria, total, message };

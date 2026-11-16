@@ -1,11 +1,15 @@
 import json
+from pathlib import Path
+import re
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from app.upload.completeness import CompletenessConfigError, load_rules, serializable_rules, validate_rules
+from app.upload.completeness import (
+    CompletenessConfigError, PROTECTED_TRAITS, load_rules, serializable_rules, validate_rules,
+)
 from app.upload.rules_store import RulesStore, RulesStoreError
 
 
@@ -51,15 +55,29 @@ def test_invalid_shape_has_coded_reason(criteria, code):
         validate_rules(config(criteria))
 
 
-@pytest.mark.parametrize("label", ["Độ TUỔI phù hợp", "Yêu cầu tuoi phù hợp", "Good AGE match", "Tình trạng sức khỏe", "gender", "ẢNH hồ sơ"])
+@pytest.mark.parametrize("label", [
+    "Ảnh chân dung đẹp", "Tình trạng sức khỏe tốt", "Độ tuổi 25-30", "Giới tính nữ",
+    "Đã kết hôn", "Medical history",
+])
 def test_protected_traits_are_rejected_accent_insensitively(label):
     with pytest.raises(CompletenessConfigError, match="fit_protected_trait"):
         validate_rules(config([criterion(label=label)]))
 
 
-def test_job_relevant_adjacent_words_are_not_false_positives():
-    rules = validate_rules(config([criterion(label="Ngành nghề phù hợp", description="Photography workflow phù hợp công việc")]))
+@pytest.mark.parametrize("label", [
+    "Trình độ tiếng Anh", "Kinh nghiệm chăm sóc sức khỏe cộng đồng", "Healthcare experience",
+    "Anh văn giao tiếp",
+])
+def test_job_relevant_terms_are_not_false_positives(label):
+    rules = validate_rules(config([criterion(label=label)]))
     assert rules["positions"]["Điều dưỡng"]["fit_criteria"][0]["weight"] == 100
+
+
+def test_client_protected_terms_equal_server_terms():
+    source = (Path(__file__).parents[1] / "app/web/static/app.js").read_text(encoding="utf-8")
+    match = re.search(r"const protectedTerms = (\[.*?\]);", source, re.DOTALL)
+    assert match is not None
+    assert tuple(json.loads(match.group(1))) == PROTECTED_TRAITS
 
 
 def test_legacy_file_without_fit_criteria_loads_unchanged(tmp_path):
@@ -95,7 +113,6 @@ def test_demo_mode_allows_get_but_refuses_put(tmp_path):
 
 
 def test_defaults_include_pending_hr_fit_criteria_for_role_groups():
-    from pathlib import Path
     defaults = json.loads((Path(__file__).parents[1] / "app/upload/completeness_defaults.json").read_text(encoding="utf-8"))
     assert defaults["status"] == "pending_hr_confirmation"
     assert {"Bác sĩ", "Điều dưỡng/KTV/Hộ sinh", "Dược sĩ", "Khối Phi Y tế"} <= defaults["blocks"].keys()
