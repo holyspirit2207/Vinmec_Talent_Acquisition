@@ -22,7 +22,13 @@ MAX_EVIDENCE_CHARS: Final = 500
 MAX_UNCERTAINTY_CHARS: Final = 240
 
 _TOP_LEVEL_KEYS = frozenset({"summary", "evidence", "confidence", "uncertainty"})
-_EVIDENCE_KEYS = frozenset({"text", "start", "end"})
+_FIT_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS | {"criteria", "notes"}
+_EVIDENCE_KEYS = frozenset({"text"})
+_CRITERION_KEYS = frozenset({"id", "rating", "evidence"})
+_NOTE_KEYS = frozenset({"strengths", "gaps", "verify"})
+_RATINGS = frozenset({"met", "partly", "not_met", "unknown"})
+_FORBIDDEN_KEYS = frozenset({"total", "score", "percent", "rank", "overall"})
+MAX_NOTE_CHARS: Final = 240
 _PLACEHOLDER = re.compile(
     r"\[\[(?:EMAIL|PHONE|NATIONAL_ID|DOB|ADDRESS|LITERAL)_\d{4}\]\]", re.ASCII
 )
@@ -55,6 +61,11 @@ _IMPERATIVE = re.compile(
 _DECISION_STEMS = re.compile(
     r"\b(?:recommend|reject|hir|scor|rank|select|approv|declin|suitab)\w*\b|"
     r"\b(?:ineligible|eligible)\b|\b(?:unfit|fit)\b.{0,16}\b(?:role|job|position)\b"
+)
+_AGGREGATE_TEXT = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:%|phan tram\b)|\bpercent(?:age)?s?\b|"
+    r"\b\d+(?:[.,]\d+)?\s*/\s*(?:10|100)\b|"
+    r"\b(?:overall|tong the|diem tong)\b[^.!?]*\d"
 )
 _PROTECTED_EN = re.compile(
     r"\b(?:gender|sex|male|female|man|men|woman|women|nonbinary|transgender|"
@@ -94,12 +105,14 @@ class OutputPolicyResult:
     _uncertainty: str = ""
     _label: str = ""
     _warning: str = ""
+    _criteria: tuple[tuple[str, str, str, int, int], ...] = ()
+    _notes: tuple[tuple[str, ...], ...] = ()
 
     def payload(self) -> dict[str, object] | None:
         """Return a fresh publication copy, or no payload for a refusal."""
         if not self.accepted:
             return None
-        return {
+        result = {
             "label": self._label,
             "summary": self._summary,
             "evidence": [
@@ -110,6 +123,13 @@ class OutputPolicyResult:
             "uncertainty": self._uncertainty,
             "warning": self._warning,
         }
+        if self._notes:
+            result["criteria"] = [{"id": identifier, "rating": rating,
+                "evidence": {"text": text, "start": start, "end": end}}
+                for identifier, rating, text, start, end in self._criteria]
+            result["notes"] = {name: list(values) for name, values in zip(
+                ("strengths", "gaps", "verify"), self._notes)}
+        return result
 
     __repr__ = _content_free_repr
     __str__ = _content_free_repr
@@ -159,6 +179,7 @@ def _safe_text(value: object, limit: int, *, allow_empty: bool = False) -> bool:
         _LINE_STRUCTURE.search(lines)
         or _IMPERATIVE.search(lines)
         or any(pattern.search(collapsed) for pattern in _STRUCTURAL_PATTERNS)
+        or _AGGREGATE_TEXT.search(collapsed)
         or _DECISION_STEMS.search(collapsed)
         or _PROTECTED_EN.search(collapsed)
         or _DECISION_VI.search(collapsed)
@@ -175,7 +196,31 @@ def _valid_span(text: str, start: object, end: object) -> bool:
     return True
 
 
-def validate_model_output(model_output: str) -> OutputPolicyResult:
+def _locate_quote(dossier: str, quote: str) -> tuple[str, int, int] | None:
+    """Locate safe model text and return offsets into the original redacted dossier."""
+    start = dossier.find(quote)
+    end = start + len(quote)
+    if start < 0:
+        match = re.search(r"\s+".join(re.escape(part) for part in quote.split()), dossier)
+        if match is None:
+            return None
+        start, end = match.span()
+    if not _valid_span(dossier, start, end):
+        return None
+    return dossier[start:end], start, end
+
+
+def _has_forbidden_key(value: object) -> bool:
+    if type(value) is dict:
+        return any(str(key).casefold() in _FORBIDDEN_KEYS or _has_forbidden_key(item)
+            for key, item in value.items())
+    if type(value) is list:
+        return any(_has_forbidden_key(item) for item in value)
+    return False
+
+
+def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
+        dossier_text: str = "") -> OutputPolicyResult:
     """Validate exact JSON text, rejecting the complete output on any violation."""
     try:
         if type(model_output) is not str or not model_output or len(model_output) > MAX_OUTPUT_CHARS:
@@ -185,7 +230,8 @@ def validate_model_output(model_output: str) -> OutputPolicyResult:
             parse_constant=_parse_constant,
             object_pairs_hook=_unique_object,
         )
-        if type(parsed) is not dict or set(parsed) != _TOP_LEVEL_KEYS:
+        expected_keys = _FIT_TOP_LEVEL_KEYS if criteria else _TOP_LEVEL_KEYS
+        if type(parsed) is not dict or set(parsed) != expected_keys or _has_forbidden_key(parsed):
             return _refusal()
 
         summary = parsed["summary"]
@@ -197,7 +243,7 @@ def validate_model_output(model_output: str) -> OutputPolicyResult:
             or type(evidence) is not list
             or not evidence
             or len(evidence) > MAX_EVIDENCE_ITEMS
-            or type(confidence) is not float
+            or type(confidence) not in (int, float)
             or not 0.0 <= confidence <= 1.0
             or not _safe_text(uncertainty, MAX_UNCERTAINTY_CHARS)
         ):
@@ -207,29 +253,75 @@ def validate_model_output(model_output: str) -> OutputPolicyResult:
         for item in evidence:
             if type(item) is not dict or set(item) != _EVIDENCE_KEYS:
                 return _refusal()
-            text, start, end = item["text"], item["start"], item["end"]
-            if not _safe_text(text, MAX_EVIDENCE_CHARS) or not _valid_span(text, start, end):
+            text = item["text"]
+            if not _safe_text(text, MAX_EVIDENCE_CHARS):
                 return _refusal()
-            immutable_evidence.append((text, start, end))
+            located = _locate_quote(dossier_text, text)
+            if located is not None:
+                immutable_evidence.append(located)
+        if not immutable_evidence:
+            return _refusal()
+
+        immutable_criteria = []
+        immutable_notes = ()
+        if criteria:
+            allowed_ids = {item["id"] for item in criteria}
+            criterion_items, notes = parsed["criteria"], parsed["notes"]
+            if type(criterion_items) is not list or type(notes) is not dict or set(notes) != _NOTE_KEYS:
+                return _refusal()
+            note_groups = []
+            for name in ("strengths", "gaps", "verify"):
+                values = notes[name]
+                if type(values) is not list or len(values) > 4 or any(
+                        not _safe_text(value, MAX_NOTE_CHARS) for value in values):
+                    return _refusal()
+                note_groups.append(tuple(values))
+            for item in criterion_items:
+                if (type(item) is not dict or not {"id", "rating"} <= set(item)
+                        or set(item) - _CRITERION_KEYS):
+                    return _refusal()
+                identifier, rating = item["id"], item["rating"]
+                if type(identifier) is not str or rating not in _RATINGS:
+                    return _refusal()
+                evidence_item = item.get("evidence")
+                located = None
+                if "evidence" in item:
+                    if type(evidence_item) is not dict or set(evidence_item) != _EVIDENCE_KEYS:
+                        return _refusal()
+                    text = evidence_item["text"]
+                    if not _safe_text(text, MAX_EVIDENCE_CHARS, allow_empty=rating == "unknown"):
+                        return _refusal()
+                    if text:
+                        located = _locate_quote(dossier_text, text)
+                if identifier not in allowed_ids:
+                    continue
+                if rating == "unknown" or located is None:
+                    rating, text, start, end = "unknown", "", 0, 0
+                else:
+                    text, start, end = located
+                immutable_criteria.append((identifier, rating, text, start, end))
+            immutable_notes = tuple(note_groups)
 
         return OutputPolicyResult(
             True,
             ADVISORY_LABEL,
             summary,
             tuple(immutable_evidence),
-            confidence,
+            float(confidence),
             uncertainty,
             str(ADVISORY_LABEL),
             str(BIAS_WARNING),
+            tuple(immutable_criteria),
+            immutable_notes,
         )
     except Exception:
         return _refusal()
 
 
-def validate_client_output(client_call: Callable[[], str]) -> OutputPolicyResult:
+def validate_client_output(client_call: Callable[[], str], dossier_text: str = "") -> OutputPolicyResult:
     """Invoke an injected client once and validate its returned string without retry."""
     try:
         output = client_call()
     except Exception:
         return _refusal()
-    return validate_model_output(output)
+    return validate_model_output(output, dossier_text=dossier_text)

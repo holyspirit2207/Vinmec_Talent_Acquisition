@@ -124,8 +124,9 @@ def test_benign_request_resolves_once_and_pins_ip_with_host_sni_and_fixed_target
     assert request.connect_timeout > 0 and request.read_timeout > 0
     assert ("Host", "example.invalid") in request.headers
     assert ("Authorization", "Bearer FAKE_KEY_NEVER_REAL") in request.headers
+    assert __import__("json").loads(request.body)["response_format"] == {"type": "json_object"}
     assert set(__import__("json").loads(request.body)) == {
-        "messages", "temperature", "max_tokens"
+        "messages", "temperature", "max_tokens", "response_format"
     }
 
 
@@ -199,7 +200,7 @@ def test_slow_oversized_and_malformed_responses_refuse_without_retry():
     clock = FakeClock()
 
     def slow():
-        clock.value += 11
+        clock.value += 61
         return response()
 
     cases = [
@@ -212,6 +213,42 @@ def test_slow_oversized_and_malformed_responses_refuse_without_retry():
     for responses, selected_clock in cases:
         result, _, factory, _ = invoke(responses=responses, clock=selected_clock)
         assert result == TransportResult() and len(factory.requests) == 1
+
+
+@pytest.mark.parametrize(("elapsed", "accepted"), [(30.0, True), (61.0, False)])
+def test_generation_total_timeout_accepts_thirty_seconds_and_refuses_sixty_one(
+        elapsed, accepted):
+    clock = FakeClock()
+
+    def delayed():
+        clock.value += elapsed
+        return response()
+
+    result, _, factory, _ = invoke(responses=[delayed], clock=clock)
+    assert result.ok is accepted
+    assert len(factory.requests) == 1
+    assert factory.requests[0].connect_timeout == 3.0
+    assert factory.requests[0].read_timeout == 60.0
+
+
+@pytest.mark.parametrize(("elapsed", "accepted"), [(9.0, True), (11.0, False)])
+def test_connection_probe_keeps_short_total_timeout(elapsed, accepted):
+    clock = FakeClock()
+
+    def delayed():
+        clock.value += elapsed
+        return response()
+
+    probe = PromptRequest(
+        "user", "Reply with the single word OK.", "user", "", TEMPERATURE, MAX_TOKENS
+    )
+    result, _, factory, _ = invoke(
+        responses=[delayed], given_prompt=probe, clock=clock
+    )
+    assert result.ok is accepted
+    assert len(factory.requests) == 1
+    assert factory.requests[0].connect_timeout == 3.0
+    assert factory.requests[0].read_timeout == 10.0
 
 
 def test_invalid_prompt_and_internal_failure_are_content_free_and_do_not_connect(caplog):
@@ -269,6 +306,7 @@ def test_inflight_policy_snapshots_every_behavior_constant(monkeypatch):
         "REQUEST_PATH": "/changed",
         "CONNECT_TIMEOUT_SECONDS": -1.0,
         "READ_TIMEOUT_SECONDS": -1.0,
+        "PROBE_READ_TIMEOUT_SECONDS": -1.0,
         "MAX_RESPONSE_BYTES": 0,
         "MAX_ATTEMPTS": 1,
         "TLS_VERIFY_REQUIRED": False,

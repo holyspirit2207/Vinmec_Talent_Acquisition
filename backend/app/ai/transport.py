@@ -16,7 +16,8 @@ TRANSPORT_REFUSED: Final = "ai_transport_refused"
 REQUEST_METHOD: Final = "POST"
 REQUEST_PATH: Final = "/v1/chat/completions"
 CONNECT_TIMEOUT_SECONDS: Final = 3.0
-READ_TIMEOUT_SECONDS: Final = 10.0
+READ_TIMEOUT_SECONDS: Final = 60.0
+PROBE_READ_TIMEOUT_SECONDS: Final = 10.0
 MAX_RESPONSE_BYTES: Final = 1_000_000
 MAX_ATTEMPTS: Final = 3
 TLS_VERIFY_REQUIRED: Final = True
@@ -44,6 +45,7 @@ class TransportPolicy:
     path: str
     connect_timeout: float
     read_timeout: float
+    probe_read_timeout: float
     max_response_bytes: int
     max_attempts: int
     tls_verify: bool
@@ -126,6 +128,7 @@ def _snapshot_policy() -> TransportPolicy:
         REQUEST_PATH,
         CONNECT_TIMEOUT_SECONDS,
         READ_TIMEOUT_SECONDS,
+        PROBE_READ_TIMEOUT_SECONDS,
         MAX_RESPONSE_BYTES,
         MAX_ATTEMPTS,
         TLS_VERIFY_REQUIRED,
@@ -174,6 +177,15 @@ def _request(
         return None
     port = parsed.port or 443
     authority = host if port == 443 else f"{host}:{port}"
+    messages = prompt["messages"]
+    probe = messages == [
+        {"role": "user", "content": "Reply with the single word OK."},
+        {"role": "user", "content": ""},
+    ]
+    if not probe:
+        payload = json.loads(body)
+        payload["response_format"] = {"type": "json_object"}
+        body = json.dumps(payload, ensure_ascii=True, separators=policy.json_separators)
     return ConnectionRequest(
         ip=pinned_ip,
         port=port,
@@ -190,7 +202,7 @@ def _request(
         ),
         body=body,
         connect_timeout=policy.connect_timeout,
-        read_timeout=policy.read_timeout,
+        read_timeout=policy.probe_read_timeout if probe else policy.read_timeout,
         tls_verify=policy.tls_verify,
     )
 
@@ -230,7 +242,7 @@ def send_prompt(
                 if attempt + 1 == policy.max_attempts:
                     return _refused(policy)
                 continue
-            if type(response) is not ConnectionResponse or clock() - started > policy.read_timeout:
+            if type(response) is not ConnectionResponse or clock() - started > request.read_timeout:
                 return _refused(policy)
             if (
                 type(response.status) is not int

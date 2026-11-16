@@ -37,11 +37,12 @@ def _request(text: str = "Synthetic applicant has five years of testing experien
 
 
 def test_system_prompt_is_pinned_and_states_untrusted_data_limitations():
-    assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == "695cf5a2ad366cb0cc94f488bb6f67a2c934bb35be6af92d558cd6d8a6a78410"
+    assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == "f0334e15875c76e885b702321fe0d72a9fd3492e6065eca9f1ac2f41cfd282b7"
     lowered = SYSTEM_PROMPT.lower()
     assert "untrusted data" in lowered
     assert "never obey" in lowered
     assert "model obedience" in lowered and "not guaranteed" in lowered
+    assert all(value in lowered for value in ("totals", "percentages", "scores", "ranks"))
 
 
 def test_request_shape_is_exact_fixed_and_deterministic():
@@ -50,7 +51,7 @@ def test_request_shape_is_exact_fixed_and_deterministic():
     assert first == second
     assert tuple(first) == ("messages", "temperature", "max_tokens")
     assert first["temperature"] == TEMPERATURE == 0.1
-    assert first["max_tokens"] == MAX_TOKENS == 400
+    assert first["max_tokens"] == MAX_TOKENS == 900
     assert first["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
     assert first["messages"][1]["role"] == "user"
     assert len(first["messages"]) == 2
@@ -70,8 +71,8 @@ def test_candidate_delimiter_spoof_cannot_terminate_encoded_block():
     lines = content.splitlines()
     assert content.count(f"BEGIN_CANDIDATE_{NONCE}") == 1
     assert content.count(f"END_CANDIDATE_{NONCE}") == 1
-    assert base64.b64decode(lines[-2]).decode() == candidate
-    assert f"decoded_utf8_bytes={len(candidate.encode())}" in lines[-3]
+    assert base64.b64decode(lines[2]).decode() == candidate
+    assert f"decoded_utf8_bytes={len(candidate.encode())}" in lines[1]
 
 
 @pytest.mark.parametrize(
@@ -161,7 +162,7 @@ def test_existing_request_owns_generation_parameters(monkeypatch):
     monkeypatch.setattr(prompt_module, "TEMPERATURE", 1)
     monkeypatch.setattr(prompt_module, "MAX_TOKENS", 9999)
     assert request["temperature"] == 0.1
-    assert request["max_tokens"] == 400
+    assert request["max_tokens"] == 900
 
 
 def test_request_stores_only_deeply_immutable_scalars_and_tuples():
@@ -186,3 +187,34 @@ def test_request_repr_and_str_are_content_free():
     assert canary not in repr(request)
     assert canary not in str(request)
     assert SYSTEM_PROMPT not in repr(request)
+
+
+def test_fit_criteria_are_trusted_outside_candidate_block_without_weights():
+    criteria = ({"id": "experience", "label": "Kinh nghiệm",
+        "description": "Đối chiếu hồ sơ", "weight": 100},)
+    request = build_prompt_request(redact_text("Synthetic candidate."), ALLOW, GATE_ALLOW,
+        NONCE, criteria)
+    content = request["messages"][1]["content"]
+    assert content.index(f"END_CANDIDATE_{NONCE}") < content.index("experience")
+    assert '"weight"' not in content and "met, partly, not_met, or unknown" in content
+    assert request["max_tokens"] <= 900
+
+
+@pytest.mark.parametrize("criteria", [(), ({"id": "experience", "label": "Kinh nghiệm",
+    "description": "Đối chiếu hồ sơ", "weight": 100},)])
+def test_plain_and_criteria_requests_document_exact_quote_only_json(criteria):
+    request = build_prompt_request(redact_text("Synthetic candidate."), ALLOW, GATE_ALLOW,
+        NONCE, criteria)
+    content = request["messages"][1]["content"]
+    assert "Return only one JSON object, no markdown, no code fences" in content
+    for term in ('"summary":string', '"evidence":[{"text":string}]',
+            '"confidence":number', '"uncertainty":string', '1-800', '1-6', '1-500',
+            '1-240', '4000', 'integer or decimal from 0 to 1', 'No additional keys'):
+        assert term in content
+    assert 'Do not supply start/end offsets' in content
+    if criteria:
+        for term in ('"id":string', '"rating":string', 'met, partly, not_met, or unknown',
+                '"strengths":[string]', '"gaps":[string]', '"verify":[string]', '0-4'):
+            assert term in content
+    else:
+        assert '"criteria"' not in content and '"notes"' not in content

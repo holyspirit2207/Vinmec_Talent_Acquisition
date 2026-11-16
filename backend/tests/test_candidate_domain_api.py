@@ -100,7 +100,7 @@ def test_api_defaults_and_exact_item_keys(tmp_path):
     assert (body["total"], body["page"], body["page_size"]) == (1, 1, 25)
     assert set(body["items"][0]) == {"code", "name", "khoi", "position", "department",
         "years_experience", "file_count", "doc_status", "cv_evaluation", "doc_done",
-        "doc_total", "needs", "fit"}
+        "doc_total", "needs", "fit", "ai_fit"}
     assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown"}
 
 
@@ -153,6 +153,19 @@ def test_fit_sort_filter_are_before_pagination_stable_and_null_last(tmp_path):
         "UV-00002", "UV-00001", "UV-00003", "UV-00004"]
     filtered = _get(api, session, min_fit=80).json()
     assert [item["code"] for item in filtered["items"]] == ["UV-00001", "UV-00003"]
+
+
+def test_ai_fit_sort_is_before_pagination_and_null_last(tmp_path):
+    api, session, data = _client(tmp_path, [_record(1), _record(2), _record(3)])
+    store = UploadStore(data)
+    path, meta = store.get_session(session, touch=False)
+    meta["ai_fits"] = {"UV-00001": {"percent": 40}, "UV-00003": {"percent": 80}}
+    store._write_meta(path, meta)
+    descending = _get(api, session, sort="ai_fit_desc", page_size=2).json()
+    assert [item["code"] for item in descending["items"]] == ["UV-00003", "UV-00001"]
+    ascending = _get(api, session, sort="ai_fit_asc").json()
+    assert [item["code"] for item in ascending["items"]] == ["UV-00001", "UV-00003", "UV-00002"]
+    assert ascending["items"][-1]["ai_fit"] == {"percent": None}
 
 
 @pytest.mark.parametrize(("params", "code"), [

@@ -457,7 +457,7 @@ function restoreFitState() {
   const params = new URLSearchParams(query);
   const sort = params.get("sort");
   const minimum = params.get("min_fit");
-  if (["fit_desc", "fit_asc"].includes(sort)) byId("fit-sort").value = sort;
+  if (["fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc"].includes(sort)) byId("fit-sort").value = sort;
   if (["50", "80", "100"].includes(minimum)) byId("min-fit").value = minimum;
 }
 
@@ -511,6 +511,10 @@ function renderList(data) {
       "fit-value");
     if (fit.percent === null) fitValue.title = fitReason;
     cell(row, "% đáp ứng", fitValue);
+    const aiFit = item.ai_fit || { percent: null };
+    const aiValue = make("span", aiFit.percent === null ? "—" : `${aiFit.percent}%`, "fit-value");
+    aiValue.title = "Ước tính tham khảo, không phải quyết định tuyển dụng";
+    cell(row, "AI ước tính", aiValue);
     const documents = make("div", undefined, "document-summary");
     const done = item.doc_done ?? 0;
     const total = item.doc_total ?? 0;
@@ -1283,8 +1287,39 @@ function initializeAiConsent(item) {
   byId("ai-redaction-text").value = "";
   byId("ai-result").hidden = true;
   byId("ai-summary").textContent = "";
+  byId("ai-fit-card").hidden = true;
+  byId("ai-notes").replaceChildren();
   byId("ai-state-message").textContent = "Hãy tạo bản xem trước đã che trước khi xác nhận.";
   updateAiControls();
+}
+
+function renderAiResult(result) {
+  byId("ai-summary").textContent = String(result.summary || "");
+  const fit = result.fit;
+  byId("ai-fit-card").hidden = !fit;
+  if (fit) {
+    byId("ai-fit-percent").textContent = fit.percent === null ? "Chưa đủ dữ liệu" : `${fit.percent}%`;
+    byId("ai-fit-coverage").textContent = `độ phủ bằng chứng ${Math.round(fit.coverage * 100)}%`;
+    const labels = { met: "Đạt", partly: "Một phần", not_met: "Chưa đạt", unknown: "Chưa rõ" };
+    byId("ai-fit-criteria").replaceChildren(...fit.criteria.map((item) => {
+      const row = make("li");
+      const detail = make("span", undefined, "ai-criterion-detail");
+      detail.append(make("strong", `${item.label} · ${item.weight}%`),
+        make("q", item.quote || "Không có trích dẫn hợp lệ"));
+      row.append(chip(labels[item.rating] || labels.unknown,
+        item.rating === "met" ? "ok" : item.rating === "not_met" ? "warn" : "neutral"), detail);
+      return row;
+    }));
+  }
+  const notes = result.notes || {};
+  const container = byId("ai-notes");
+  container.replaceChildren();
+  for (const [key, title] of [["strengths", "Điểm mạnh"], ["gaps", "Còn thiếu"], ["verify", "Cần xác minh"]]) {
+    const section = make("section");
+    section.append(make("h4", title), make("ul"));
+    section.lastElementChild.replaceChildren(...(notes[key] || []).map((text) => make("li", text)));
+    container.append(section);
+  }
 }
 
 const aiSend = button("Gửi bản đã che để nhận tư vấn", "ai-send", () => {}, "primary");
@@ -1371,8 +1406,8 @@ aiSend.addEventListener("click", async () => {
     });
     if (!currentAiRequest(generation, candidateId)) return;
     byId("ai-result").hidden = response.status !== "ok";
-    byId("ai-summary").textContent = response.status === "ok" && response.result
-      ? String(response.result.summary || "") : "";
+    if (response.status === "ok" && response.result) renderAiResult(response.result);
+    else byId("ai-summary").textContent = "";
     byId("ai-state-message").textContent = response.status === "ok"
       ? "Đã nhận tư vấn. Con người vẫn quyết định tuyển dụng."
       : aiStateMessages[response.status] || aiStateMessages.schema_failure;

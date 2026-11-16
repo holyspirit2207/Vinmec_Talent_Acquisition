@@ -71,3 +71,29 @@ def test_ai_ui_has_no_external_resource_or_sensitive_configuration_rendering():
                          re.IGNORECASE)
     assert "response.text" not in JS
     assert 'catch (_error)' in JS[JS.index('aiPreview.addEventListener("click"'):]
+
+
+def test_mobile_fit_ancestors_allow_grid_children_to_shrink():
+    # Child wrapping cannot help when an implicit auto-minimum parent track overflows.
+    for selector in (".detail-summary", ".ai-panel", ".ai-result"):
+        block = re.findall(re.escape(selector) + r"\s*\{([^}]+)\}", CSS)[-1]
+        assert "min-width: 0;" in block
+    summary = re.search(r"\.detail-summary\s*\{([^}]+)\}", CSS).group(1)
+    assert "grid-template-columns: minmax(0, 1fr);" in summary
+    mobile = CSS.split("@media (max-width: 860px)", 1)[1]
+    layout = re.search(r"\.detail-layout\s*\{([^}]+)\}", mobile).group(1)
+    assert "grid-template-columns: minmax(0, 1fr);" in layout
+
+
+def test_fit_labels_weights_quotes_and_notes_wrap_without_clipping():
+    row = re.search(r"\.ai-fit-criteria li\s*\{([^}]+)\}", CSS).group(1)
+    assert "flex-wrap: wrap;" in row and "min-width: 0;" in row
+    detail = re.search(r"\.ai-criterion-detail\s*\{([^}]+)\}", CSS).group(1)
+    assert "min-width: 0;" in detail and "flex: 1 1 160px;" in detail
+    chip = re.search(r"\.ai-fit-criteria \.chip\s*\{([^}]+)\}", CSS).group(1)
+    assert "flex-shrink: 0;" in chip and "max-width: 100%;" in chip
+    quote = re.findall(r"\.ai-criterion-detail q\s*\{([^}]+)\}", CSS)[-1]
+    assert "overflow-wrap: anywhere;" in quote
+    assert re.search(r"@media \(max-width: 600px\)\s*\{\s*\.ai-notes\s*\{"
+        r"\s*grid-template-columns: minmax\(0, 1fr\);", CSS)
+    assert ".ai-notes ul { padding-left: 20px; overflow-wrap: anywhere; }" in CSS

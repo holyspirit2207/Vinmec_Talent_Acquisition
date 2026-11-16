@@ -31,7 +31,7 @@ does not add real-data mode or local-model mode.
 
 | ID | Requirement | Owner |
 | --- | --- | --- |
-| AI-PR-01 | The source-controlled system prompt MUST state that candidate text is untrusted data, MUST NOT be obeyed, and model obedience is not guaranteed. Its exact hash MUST be pinned by a test. | M3-AI-7 |
+| AI-PR-01 | The source-controlled system prompt MUST state that candidate text is untrusted data, MUST NOT be obeyed, and model obedience is not guaranteed. Its exact hash MUST be pinned by a test. Both plain and criteria requests MUST state exact JSON keys, types, enums, and limits and require one JSON object without markdown or code fences; generation transport MUST send `response_format: {"type":"json_object"}`. | M3-AI-7 |
 | AI-PR-02 | Only normalized, redacted, synthetic-verified text MAY enter the candidate data block. Raw bytes, original PII, and the placeholder map MUST NOT enter any request. | M3-AI-7 and M3-AI-12 |
 | AI-PR-03 | Candidate text MUST be JSON-string encoded or base64 encoded inside a per-request nonce-delimited, length-declared block that embedded text cannot terminate. | M3-AI-7 |
 | AI-PR-04 | A summary request MUST contain exactly one system message and one user message. It MUST contain no tools, functions, history, file attachment, retrieval, streaming, or executable extension field. | M3-AI-7 |
@@ -44,10 +44,10 @@ does not add real-data mode or local-model mode.
 | --- | --- | --- |
 | AI-OUT-01 | Model output MUST be parsed with an allow-listed schema whose additional properties are forbidden. Wrong types, missing required fields, per-field overflow, and total overflow MUST reject the entire output. | M3-AI-8 |
 | AI-OUT-02 | Output containing email, phone, URL, national ID, instruction-like text, delimiter, or nonce material MUST be rejected, not cleaned or partially displayed. | M3-AI-8 |
-| AI-OUT-03 | Evidence references MUST point only to placeholder-safe local spans. Confidence and uncertainty indicators MUST be present. References MUST NOT recover original PII. | M3-AI-8 |
-| AI-OUT-04 | Decision, reject, recommendation, score, or rank fields MUST NOT exist. Claims or keys concerning age, gender, nationality, religion, marital status, disability/health, pregnancy, or photo MUST be rejected. | M3-AI-8 |
+| AI-OUT-03 | Evidence references MUST point only to placeholder-safe local spans. Confidence and uncertainty indicators MUST be present. References MUST NOT recover original PII. Models MUST return quote text only (`{"text": string}`), without offsets. The server MUST locate quotes in the redacted dossier, exact match first then whitespace-normalized match, and publish original-text offsets and slices. Unlocated summary quotes MUST be dropped, with at least one located summary quote required; unlocated criterion quotes MUST become `unknown`. Confidence MUST accept int/float in [0,1], exclude bool, and publish float. | M3-AI-8 |
+| AI-OUT-04 | Decision, reject, recommendation, overall score, or rank fields MUST NOT exist. The only exception is an enum rating (`met`, `partly`, `not_met`, `unknown`) for each recruiter-defined `fit_criteria`; aggregate fit is computed only in application code. Claims or keys concerning age, gender, nationality, religion, marital status, disability/health, pregnancy, or photo MUST be rejected. | M3-AI-8 |
 | AI-OUT-05 | Every accepted result MUST carry the fixed bias/human-review warning and MUST be labeled advisory. No result may alter hiring state automatically. | M3-AI-8 and M3-AI-14 |
-| AI-OUT-06 | Schema, content, or policy failure MUST NOT trigger retry, lenient parsing, automatic repair, or a second model call. Errors MUST NOT echo output. | M3-AI-8 and M3-AI-15 |
+| AI-OUT-06 | Schema, content, or policy failure MUST NOT trigger retry, lenient parsing, automatic repair, fence/markdown stripping, or a second model call. Errors MUST NOT echo output. | M3-AI-8 and M3-AI-15 |
 | AI-OUT-07 | The fake or real client MUST be invoked at most once for a summary. Hostile or malformed output MUST stop before audit/UI result publication. | M3-AI-12 and M3-AI-15 |
 
 ## Mandatory egress and configuration guardrails
@@ -59,7 +59,7 @@ does not add real-data mode or local-model mode.
 | AI-EG-03 | Every resolved address MUST be checked. Any loopback, private, link-local, multicast, reserved, or IPv4-mapped forbidden address MUST reject the destination. Resolution MUST be injectable in tests. | M3-AI-9 |
 | AI-EG-04 | The transport MUST connect to a pre-validated IP while using the original host for TLS SNI and HTTP Host. It MUST NOT perform a second resolution. Certificate verification MUST remain enabled. | M3-AI-10 |
 | AI-EG-05 | Redirects and environment proxies MUST be disabled. Authorization MUST be sent only to the validated destination. Full URLs and credentials MUST NOT appear in errors or logs. | M3-AI-10 |
-| AI-EG-06 | Connect/read timeouts and response-size caps MUST be enforced. Retry MUST be bounded and limited to configured 429/5xx/timeout cases; 3xx, other 4xx/auth, validation, content, and schema errors MUST NOT retry. | M3-AI-10 |
+| AI-EG-06 | The connect timeout MUST remain 3 seconds, the fixed connection probe read/total timeout 10 seconds, and the generation read/total timeout 60 seconds; response-size caps MUST be enforced. Retry MUST be bounded and limited to configured 429/5xx/timeout cases; 3xx, other 4xx/auth, validation, content, and schema errors MUST NOT retry. | M3-AI-10 |
 | AI-EG-07 | Daily call, monthly token, per-candidate, and cooldown limits MUST be reserved/committed atomically. Concurrency MUST NOT exceed caps. Store corruption or inability to account MUST deny egress. | M3-AI-11 |
 | AI-EG-08 | M3-AI-2 through M3-AI-14 MUST NOT construct a live client or open a real socket. Routes through M3-AI-14 MUST use an injected fake or return `not_wired`. | M3-AI-2 through M3-AI-14 |
 | AI-EG-09 | M3-AI-15 is the sole task permitted to wire the validated transport, and ONLY when AI is enabled and all configuration validates. Its automated tests MUST use fake transport with real sockets denied. | M3-AI-15 |

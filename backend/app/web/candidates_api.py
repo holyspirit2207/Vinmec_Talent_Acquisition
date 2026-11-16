@@ -10,7 +10,7 @@ from datetime import date
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.contracts import (CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
+from app.contracts import (CandidateAIFit, CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
     CandidateListResponse, CandidateRequirements, FrozenModel)
 from app.upload.candidates import attachment_owner
@@ -122,7 +122,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             raise ValueError
     except ValueError:
         return _error(422, "invalid_page_size")
-    if sort not in (None, "fit_desc", "fit_asc"):
+    if sort not in (None, "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc"):
         return _error(422, "invalid_sort")
     try:
         min_fit_value = None if min_fit in (None, "") else int(min_fit)
@@ -159,7 +159,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             khoi=record["block"], position=record["position"], department=record["department"],
             years_experience=record["experience_years"], file_count=len(files), doc_status=status,
             cv_evaluation=record.get("cv_evaluation", ""), doc_done=doc_done,
-            doc_total=doc_total, needs=needs, fit=_fit_summary(fit))
+            doc_total=doc_total, needs=needs, fit=_fit_summary(fit),
+            ai_fit=CandidateAIFit(percent=meta.get("ai_fits", {}).get(
+                record["candidate_code"], {}).get("percent")))
         items.append(item)
 
     counts = {"all": len(items),
@@ -177,9 +179,10 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         items = [item for item in items
             if item.fit.percent is not None and item.fit.percent >= min_fit_value]
     if sort:
-        direction = -1 if sort == "fit_desc" else 1
-        items.sort(key=lambda item: (item.fit.percent is None,
-            direction * item.fit.percent if item.fit.percent is not None else 0))
+        ai_sort = sort.startswith("ai_")
+        direction = -1 if sort.endswith("desc") else 1
+        items.sort(key=lambda item: ((item.ai_fit.percent if ai_sort else item.fit.percent) is None,
+            direction * ((item.ai_fit.percent if ai_sort else item.fit.percent) or 0)))
     start = (page - 1) * page_size_value
     return CandidateListResponse(items=items[start:start + page_size_value], total=len(items),
         page=page, page_size=page_size_value, facets=facets, counts=counts)
@@ -247,4 +250,4 @@ def candidate_detail(request: Request, code: str, session_id: str):
         doc_status=status, cv_evaluation=evaluation("cv_evaluation"),
         interview_result=evaluation("interview_result"), files=_detail_files(session, attachments),
         experience=experience, checklist=checklist, requirements=requirements,
-        fit=_fit_detail(fit))
+        fit=_fit_detail(fit), ai_fit=meta.get("ai_fits", {}).get(code))

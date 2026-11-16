@@ -83,6 +83,8 @@
             <option value="">Mặc định</option>
             <option value="fit_desc">% cao → thấp</option>
             <option value="fit_asc">% thấp → cao</option>
+            <option value="ai_fit_desc">AI ước tính cao → thấp</option>
+            <option value="ai_fit_asc">AI ước tính thấp → cao</option>
           </select>
         </label>
         <label for="min-fit">
@@ -104,6 +106,7 @@
         <p class="fit-advisory">
           Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng
         </p>
+        <p class="fit-advisory">AI ước tính tham khảo, không phải quyết định tuyển dụng</p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="table-scroll" role="region" aria-label="Bảng ứng viên" tabindex="0">
           <table>
@@ -114,6 +117,7 @@
                 <th scope="col">Vị trí</th>
                 <th scope="col">Kinh nghiệm</th>
                 <th scope="col">% đáp ứng</th>
+                <th scope="col">AI ước tính</th>
                 <th scope="col">Hồ sơ</th>
                 <th scope="col">Cần làm</th>
                 <th scope="col">Đánh giá</th>
@@ -239,6 +243,13 @@
               <section id="ai-result" class="ai-result" aria-labelledby="ai-result-heading" hidden>
                 <h3 id="ai-result-heading">Tóm tắt tư vấn của AI</h3>
                 <p id="ai-summary"></p>
+                <div id="ai-fit-card" class="ai-fit-card" hidden>
+                  <p id="ai-fit-percent" class="ai-fit-percent"></p>
+                  <p id="ai-fit-coverage"></p>
+                  <ul id="ai-fit-criteria" class="ai-fit-criteria"></ul>
+                  <p class="fit-disclaimer">Ước tính tham khảo, không phải quyết định tuyển dụng</p>
+                </div>
+                <div id="ai-notes" class="ai-notes"></div>
                 <p><strong>Quyết định cuối cùng thuộc về người phụ trách tuyển dụng.</strong></p>
               </section>
             </section>

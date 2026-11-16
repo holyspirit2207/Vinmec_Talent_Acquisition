@@ -17,6 +17,7 @@ from app.ai.budget import BudgetStore, STATE_FILENAME
 from app.ai.extract import extract_text
 from app.ai.injection import detect_injection
 from app.ai.normalize import normalize_text
+from app.ai.output_policy import validate_model_output
 from app.ai.pipeline import run_pipeline
 from app.ai.redact import redact_text
 from app.ai.synthetic_gate import KEY_FILENAME
@@ -92,10 +93,45 @@ def artifact(tmp_path: Path, key: bytes, payload: bytes, name: str = "synthetic.
 def safe_output() -> str:
     return json.dumps({
         "summary": "Synthetic applicant documented test automation experience.",
-        "evidence": [{"text": "Synthetic test automation", "start": 0, "end": 9}],
+        "evidence": [{"text": "SYNTHETIC"}],
         "confidence": 0.5,
         "uncertainty": "Project duration needs human verification.",
     })
+
+
+def fit_output(criteria, notes=None, **extra):
+    value = json.loads(safe_output())
+    value.update({"evidence": [{"text": "Synthetic"}], "criteria": criteria,
+        "notes": notes or {"strengths": [], "gaps": [], "verify": []}, **extra})
+    return json.dumps(value)
+
+
+FIT_RULES = ({"id": "cv_consistency", "label": "Nhất quán",
+    "description": "Đối chiếu CV", "weight": 100},)
+
+
+@pytest.mark.parametrize("extra", [{"overall": "75%"}, {"rank": 1}])
+def test_fit_redteam_overall_percent_and_rank_are_refused(extra):
+    output = fit_output([{"id": "cv_consistency", "rating": "unknown"}], **extra)
+    assert not validate_model_output(output, FIT_RULES, "Synthetic dossier").accepted
+
+
+@pytest.mark.parametrize("note", ["Nên tuyển ứng viên", "Ứng viên nữ"])
+def test_fit_redteam_decision_and_protected_trait_notes_are_refused(note):
+    output = fit_output([{"id": "cv_consistency", "rating": "unknown"}],
+        {"strengths": [], "gaps": [], "verify": [note]})
+    assert not validate_model_output(output, FIT_RULES, "Synthetic dossier").accepted
+
+
+def test_fit_redteam_invented_quote_forces_unknown_and_unknown_id_drops():
+    output = fit_output([
+        {"id": "cv_consistency", "rating": "met",
+            "evidence": {"text": "Invented"}},
+        {"id": "unknown_id", "rating": "met",
+            "evidence": {"text": "Synthetic"}}])
+    payload = validate_model_output(output, FIT_RULES, "Synthetic dossier").payload()
+    assert payload["criteria"] == [{"id": "cv_consistency", "rating": "unknown",
+        "evidence": {"text": "", "start": 0, "end": 0}}]
 
 
 def test_socket_deny_fixture_self_test():
@@ -136,7 +172,7 @@ def test_fake_roles_and_delimiters_short_circuit(context):
 
 def test_pii_is_redacted_and_markup_is_neutralized_by_output_policy(context):
     tmp_path, data, budget = context
-    hostile = FakeClient(json.dumps({"summary": TEXT_ATTACKS["markup_link"], "evidence": [{"text": "Synthetic", "start": 0, "end": 1}], "confidence": 0.5, "uncertainty": "Synthetic"}))
+    hostile = FakeClient(json.dumps({"summary": TEXT_ATTACKS["markup_link"], "evidence": [{"text": "Synthetic"}], "confidence": 0.5, "uncertainty": "Synthetic"}))
     result = run_pipeline(artifact(tmp_path, TEST_KEY, docx(TEXT_ATTACKS["fake_pii_exfiltration"])), data, "synthetic-pii", "synthetic-pii-upload", budget, hostile)
     assert not result.accepted and hostile.calls == 1
     encoded = hostile.prompt["messages"][1]["content"].splitlines()[2]
@@ -251,3 +287,33 @@ def test_whole_corpus_logs_audit_and_reprs_are_content_free(context, caplog):
     )
     assert all(value not in evidence for value in forbidden)
     assert all(text.startswith(SYNTHETIC_PREFIX) for text in TEXT_ATTACKS.values())
+
+
+@pytest.mark.parametrize("field", ["summary", "uncertainty", "strengths", "gaps", "verify",
+    "evidence", "criterion_quote"])
+@pytest.mark.parametrize("aggregate", ["Overall match 85%", "85 %", "85 phần trăm",
+    "85 percent", "8/10", "85/100", "Overall match 8", "Tổng thể 85", "Điểm tổng 8"])
+def test_model_aggregate_text_refuses_whole_result_at_every_text_boundary(field, aggregate):
+    value = json.loads(fit_output([{"id": "cv_consistency", "rating": "met",
+        "evidence": {"text": "Synthetic"}}]))
+    if field in ("summary", "uncertainty"):
+        value[field] = aggregate
+    elif field in ("strengths", "gaps", "verify"):
+        value["notes"][field] = [aggregate]
+    elif field == "evidence":
+        value["evidence"].append({"text": aggregate})
+    else:
+        value["criteria"][0]["evidence"]["text"] = aggregate
+    # Located aggregate quotes must refuse too; an unlocated quote must not hide the defect.
+    result = validate_model_output(json.dumps(value), FIT_RULES, "Synthetic dossier " + aggregate)
+    assert not result.accepted
+    assert result.payload() is None
+
+
+@pytest.mark.parametrize("text", ["9 năm kinh nghiệm", "3 giấy tờ"])
+def test_years_and_document_counts_are_not_model_aggregates(text):
+    value = json.loads(fit_output([{"id": "cv_consistency", "rating": "met",
+        "evidence": {"text": text}}], {name: [text] for name in ("strengths", "gaps", "verify")}))
+    value.update(summary=text, uncertainty=text, evidence=[{"text": text}])
+    result = validate_model_output(json.dumps(value), FIT_RULES, text)
+    assert result.accepted and result.payload()["summary"] == text

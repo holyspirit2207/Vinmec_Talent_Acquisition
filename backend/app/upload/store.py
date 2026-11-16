@@ -490,6 +490,17 @@ class UploadStore:
             self._regular(cv_path)
         return sheet_path, cv_path, record
 
+    def save_ai_fit(self, session_id: str, candidate_id: str, fit: dict) -> None:
+        """Keep the latest accepted estimate only inside its upload session."""
+        with _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            if not any(item.get("candidate_code") == candidate_id
+                    for item in meta.get("candidate_records", [])):
+                raise UploadError(404, "candidate_not_found", "Không tìm thấy ứng viên")
+            meta.setdefault("ai_fits", {})[candidate_id] = fit
+            self._touch(session, meta)
+
     def delete_session(self, session_id: str) -> None:
         with self.root_lock, _lock(f"{self.root}/{session_id}"):
             session = self._session(session_id)

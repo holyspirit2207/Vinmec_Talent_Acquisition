@@ -13,7 +13,7 @@ from app.ai.extract import extract_text
 from app.ai.injection import detect_injection
 from app.ai.normalize import normalize_text
 from app.ai.output_policy import validate_model_output
-from app.ai.prompt import PromptRequest, build_prompt_request
+from app.ai.prompt import MAX_TOKENS, PromptRequest, build_prompt_request
 from app.ai.redact import RedactedText, redact_text
 from app.ai.synthetic_gate import MARKER_LENGTH, SyntheticGateResult, verify_synthetic_file
 from app.filesource.xlsx import read_xlsx
@@ -97,20 +97,20 @@ def prepare_dossier(sheet: Path | None, cv: Path | None, data_dir: Path,
 
 
 def run_prepared(prepared: PreparedDossier, candidate_id: str, upload_id: str,
-        budget: BudgetStore, client: FakeClient) -> PipelineResult:
+        budget: BudgetStore, client: FakeClient, criteria: tuple[object, ...] = ()) -> PipelineResult:
     if prepared.redacted is None or prepared.gate is None:
         return PipelineResult(category=prepared.reason)
     reservation = ""
     try:
         injection = detect_injection(prepared.redacted.text)
         prompt = build_prompt_request(prepared.redacted, injection, prepared.gate,
-            "SYNTHETIC_PIPELINE_NONCE_0000000")
+            "SYNTHETIC_PIPELINE_NONCE_0000000", criteria)
         reserved = budget.reserve(candidate_id, upload_id,
-            max(1, len(prepared.redacted.text) // 4 + 1))
+            max(1, len(prepared.redacted.text) // 4 + 1 + MAX_TOKENS))
         if not reserved.ok:
             return PipelineResult(category="budget_exhausted")
         reservation = reserved.reservation
-        output = validate_model_output(client(prompt))
+        output = validate_model_output(client(prompt), criteria, prepared.redacted.text)
         finished = budget.finish(reservation, upload_id, output.accepted, "fast")
         reservation = ""
         if not output.accepted or not finished.ok:
@@ -167,11 +167,12 @@ def run_pipeline(
         if injection.blocked:
             return PipelineResult()
         prompt = build_prompt_request(redacted, injection, gate, "SYNTHETIC_PIPELINE_NONCE_0000000")
-        reserved = budget.reserve(candidate_id, upload_id, max(1, len(redacted.text) // 4 + 1))
+        reserved = budget.reserve(candidate_id, upload_id,
+            max(1, len(redacted.text) // 4 + 1 + MAX_TOKENS))
         if not reserved.ok:
             return PipelineResult()
         reservation = reserved.reservation
-        output = validate_model_output(client(prompt))
+        output = validate_model_output(client(prompt), dossier_text=redacted.text)
         finished = budget.finish(reservation, upload_id, output.accepted, "fast")
         reservation = ""
         if not output.accepted or not finished.ok:
