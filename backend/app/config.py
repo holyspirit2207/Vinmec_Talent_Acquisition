@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from typing import Literal, Mapping
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator, model_validator
 
 
 def _dotenv(path: Path) -> dict[str, str]:
@@ -90,29 +90,43 @@ class Settings(BaseModel):
                 ai_monthly_token_cap = None
         except ValueError:
             ai_monthly_token_cap = None
-        return cls(
-            app_host=source.get("APP_HOST", "127.0.0.1"),
-            app_port=source.get("APP_PORT", "8000"),
-            smartsheet_region=source.get("SMARTSHEET_REGION", "us").lower(),
-            smartsheet_api_token=token,
-            data_dir=(Path(tempfile.mkdtemp(prefix="vinmec-demo-"))
-                if demo_mode else source.get("DATA_DIR", "data")),
-            candidate_code_column_title=source.get(
-                "CANDIDATE_CODE_COLUMN_TITLE", "Primary Column"
-            ),
-            ui_real_data_enabled=source.get("UI_REAL_DATA_ENABLED", "0") == "1",
-            source_xlsx_path=source.get("SOURCE_XLSX_PATH") or None,
-            attachments_dir=source.get("ATTACHMENTS_DIR") or None,
-            ai_enabled=ai_enabled,
-            ai_base_url=source.get("AI_BASE_URL", ""),
-            ai_model=source.get("AI_MODEL", ""),
-            ai_api_key=source.get("AI_API_KEY") or None,
-            ai_allowed_hosts=source.get("AI_ALLOWED_HOSTS", ""),
-            ai_monthly_token_cap=ai_monthly_token_cap,
-            demo_mode=demo_mode,
-            demo_password=source.get("DEMO_PASSWORD") or None,
-            demo_secret=source.get("DEMO_SECRET") or None,
-        )
+        try:
+            return cls(
+                app_host=source.get("APP_HOST", "127.0.0.1"),
+                app_port=source.get("APP_PORT", "8000"),
+                smartsheet_region=source.get("SMARTSHEET_REGION", "us").lower(),
+                smartsheet_api_token=token,
+                data_dir=(Path(tempfile.mkdtemp(prefix="vinmec-demo-"))
+                    if demo_mode else source.get("DATA_DIR", "data")),
+                candidate_code_column_title=source.get(
+                    "CANDIDATE_CODE_COLUMN_TITLE", "Primary Column"
+                ),
+                ui_real_data_enabled=source.get("UI_REAL_DATA_ENABLED", "0") == "1",
+                source_xlsx_path=source.get("SOURCE_XLSX_PATH") or None,
+                attachments_dir=source.get("ATTACHMENTS_DIR") or None,
+                ai_enabled=ai_enabled,
+                ai_base_url=source.get("AI_BASE_URL", ""),
+                ai_model=source.get("AI_MODEL", ""),
+                ai_api_key=source.get("AI_API_KEY") or None,
+                ai_allowed_hosts=source.get("AI_ALLOWED_HOSTS", ""),
+                ai_monthly_token_cap=ai_monthly_token_cap,
+                demo_mode=demo_mode,
+                demo_password=source.get("DEMO_PASSWORD") or None,
+                demo_secret=source.get("DEMO_SECRET") or None,
+            )
+        except ValidationError as exc:
+            codes = []
+            for error in exc.errors(include_input=False, include_context=False):
+                if error["loc"]:
+                    codes.append(str(error["loc"][0]))
+                elif error["msg"] in {
+                    "Value error, demo_password_invalid", "Value error, demo_secret_invalid"
+                }:
+                    codes.append(error["msg"].removeprefix("Value error, "))
+                else:
+                    codes.append("settings_invalid")
+            raise ValueError("configuration_invalid: " + ", ".join(codes)) from None
+
 
 
 def get_settings() -> Settings:

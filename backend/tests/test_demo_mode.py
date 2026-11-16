@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import time
+import traceback
 from urllib.request import urlopen
 import zipfile
 
@@ -55,16 +56,21 @@ def test_demo_settings_refuse_missing_or_short_values(tmp_path):
 @pytest.mark.parametrize("password,secret,extra,code", [
     ("tiny", "fictional-secret-" * 3, {}, "demo_password_invalid"),
     ("fictional-password", "tiny-secret", {}, "demo_secret_invalid"),
-    ("fictional-password", "fictional-secret-" * 3, {"APP_PORT": "invalid"}, "app_port"),
+    ("fictional-password", "fictional-secret-" * 3, {"APP_PORT": "fictional-bad-port"}, "app_port"),
 ])
 def test_demo_env_validation_diagnostics_hide_supplied_secrets(tmp_path, password, secret, extra, code):
-    with pytest.raises(ValidationError) as caught:
+    with pytest.raises(ValueError) as caught:
         Settings.from_env({"DEMO_MODE": "1", "DEMO_PASSWORD": password,
             "DEMO_SECRET": secret, **extra}, tmp_path / "none")
-    rendered = str(caught.value)
-    assert code in rendered
-    assert password not in rendered and secret not in rendered
-    assert "input_value" not in rendered
+    exc = caught.value
+    assert type(exc) is ValueError
+    assert str(exc) == "configuration_invalid: " + code
+    representations = [str(exc), repr(exc), "".join(traceback.format_exception(exc)),
+        repr(exc.__dict__), repr(exc.args)]
+    for rendered in representations:
+        assert all(value not in rendered for value in (password, secret, *extra.values()))
+    assert exc.__cause__ is None
+    assert exc.__suppress_context__ is True
 
 
 def test_demo_env_forces_safe_defaults(monkeypatch, tmp_path):
