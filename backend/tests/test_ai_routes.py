@@ -1,6 +1,5 @@
 """Synthetic-only route tests; all network connection entry points are denied."""
 
-import base64
 import json
 import socket
 import sqlite3
@@ -42,8 +41,7 @@ class FakeClient:
             return self.output
         if isinstance(value, str):
             return "OK"
-        encoded = value["messages"][1]["content"].splitlines()[2]
-        dossier = base64.b64decode(encoded).decode()
+        dossier = json.loads(value["messages"][1]["content"].splitlines()[2])
         evidence = dossier.splitlines()[0]
         return json.dumps({
             "summary": "Synthetic skill",
@@ -130,8 +128,7 @@ def analyze_body(tmp_path, **changes):
 class FitClient(FakeClient):
     def __call__(self, value):
         self.calls.append(value)
-        encoded = value["messages"][1]["content"].splitlines()[2]
-        dossier = base64.b64decode(encoded).decode()
+        dossier = json.loads(value["messages"][1]["content"].splitlines()[2])
         quote = "BIỂU MẪU"
         return json.dumps({"summary": "Hồ sơ tổng hợp giả lập.",
             "evidence": [{"text": quote}],
@@ -287,8 +284,7 @@ def test_success_and_connection_outputs_are_allow_listed_and_consume_budget(tmp_
         tmp_path, summary="Ｓynthetic skill person.synthetic@example.test")).json()
     assert analyzed["status"] == "ok" and set(analyzed) == {"status", "result"}
     assert isinstance(fake.calls[0], PromptRequest)
-    encoded = fake.calls[0]["messages"][1]["content"].splitlines()[2]
-    sent = base64.b64decode(encoded).decode()
+    sent = json.loads(fake.calls[0]["messages"][1]["content"].splitlines()[2])
     assert sent.startswith("BIỂU MẪU\n") and "Synthetic skill" in sent and "person.synthetic" not in sent
     assert "[[EMAIL_" in sent and "BEGIN_CANDIDATE" not in sent
     response = client.post("/api/ui/ai/test-connection", json={})

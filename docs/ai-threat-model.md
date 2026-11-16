@@ -118,6 +118,15 @@ the fixed prompt; reserve budget; validate destination; use the pinned transport
 validate output; commit content-free audit state; render advisory text safely.
 Every blocking stage short-circuits later stages.
 
+The prompt places redacted candidate text exactly once as a JSON string produced
+with `json.dumps(text, ensure_ascii=False)` inside nonce-delimited lines labelled
+as untrusted candidate data. JSON escaping keeps quotes, backslashes, newlines,
+and marker-like text within that single value. Base64 prompt encoding was removed
+after the live synthetic evidence in #133 showed model decoding errors and 0/7
+locatable quotes. This changes representation only: injection detection still
+blocks before client invocation, and the unchanged output policy still requires
+verbatim locatable evidence and rejects unsafe or malformed output.
+
 The normative requirements and task ownership are in
 `ai-security-contract.md`. Integration tests in M3-AI-12 must prove composition
 with real sockets denied. M3-AI-13 and M3-AI-14 may expose only fake-backed
