@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 router = APIRouter()
@@ -17,6 +17,17 @@ def asset(name: str, media_type: str) -> FileResponse:
 @router.get("/ui", include_in_schema=False)
 def page():
     return asset("index.html", "text/html; charset=utf-8")
+
+
+@router.get("/demo/login", include_in_schema=False)
+def login_page():
+    return asset("login.html", "text/html; charset=utf-8")
+
+
+@router.get("/api/demo", include_in_schema=False)
+def demo_config(request: Request):
+    settings = request.app.state.settings
+    return {"enabled": settings.demo_mode, "session_id": settings.demo_session_id}
 
 
 @router.get("/ui/app.css", include_in_schema=False)

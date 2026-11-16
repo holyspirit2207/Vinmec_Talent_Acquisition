@@ -217,7 +217,8 @@ class UploadStore:
         meta["accessed_at"] = datetime.now(timezone.utc).timestamp()
         self._write_meta(session, meta)
 
-    def create_session(self) -> dict[str, str]:
+    def create_session(self, *, session_id: str | None = None,
+            persistent: bool = False) -> dict[str, str]:
         self.ensure_available()
         with self.root_lock:
             self.sweep_expired()
@@ -227,7 +228,9 @@ class UploadStore:
                 and not path.is_symlink() and path.is_dir()]
             if len(live) >= MAX_LIVE_SESSIONS:
                 raise UploadError(409, "too_many_sessions", "Đã đạt giới hạn phiên tải lên")
-            session_id = uuid4().hex
+            session_id = session_id or uuid4().hex
+            if not valid_id(session_id):
+                raise UploadError(400, "invalid_session_id", "Mã phiên không hợp lệ")
             session = self._session(session_id, existing=False)
             try:
                 session.mkdir(mode=0o700)
@@ -235,7 +238,7 @@ class UploadStore:
                     (session / name).mkdir(mode=0o700)
                 now = datetime.now(timezone.utc).timestamp()
                 self._write_meta(session, {"session_id": session_id, "created_at": now,
-                    "accessed_at": now, "files": {}})
+                    "accessed_at": now, "files": {}, "persistent": persistent})
             except BaseException:
                 if session.exists() and not session.is_symlink():
                     try:
@@ -537,7 +540,7 @@ class UploadStore:
                         meta = self._read_meta(session)
                     except (KeyError, TypeError, ValueError, UploadError):
                         continue
-                    if current - float(meta["accessed_at"]) > SESSION_IDLE_TTL_SECONDS:
+                    if not meta.get("persistent") and current - float(meta["accessed_at"]) > SESSION_IDLE_TTL_SECONDS:
                         try:
                             self._delete(session)
                         except UploadError:
@@ -559,7 +562,12 @@ class UploadStore:
                         if path.is_symlink():
                             self._unlink_root_name(path.name)
                         else:
-                            self._delete(path)
+                            try:
+                                meta = self._read_meta(self._session(path.name))
+                            except UploadError:
+                                meta = {}
+                            if not isinstance(meta, dict) or not meta.get("persistent"):
+                                self._delete(path)
                     except UploadError:
                         failed = True
         if failed:

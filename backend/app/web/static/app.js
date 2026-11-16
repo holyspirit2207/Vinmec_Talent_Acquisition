@@ -68,6 +68,30 @@ let smartsheetHandle = null;
 let selectedFolderFiles = new Map();
 let selectedFolders = new Map();
 let attachmentAssignments = new Map();
+let demoMode = false;
+
+async function initializeDemo() {
+  const config = await json("/api/demo");
+  if (!config.enabled) return;
+  demoMode = true;
+  uploadSessionId = config.session_id;
+  byId("demo-banner").hidden = false;
+  document.querySelector(".no-auth").hidden = true;
+  byId("real-data-banner").hidden = true;
+  for (const id of ["open-import", "reload-data", "delete-upload", "show-export",
+    "save-rules", "smartsheet-connect", "smartsheet-disconnect"]) {
+    const control = byId(id);
+    if (control) {
+      control.disabled = true;
+      control.hidden = true;
+      control.title = "Không khả dụng trong bản demo";
+    }
+  }
+  history.replaceState({}, "", location.hash || "#main");
+  renderUploadResult(await json(`/api/uploads/${uploadSessionId}`), false);
+  await loadCandidates();
+  routeDetail();
+}
 
 const smartsheetMessages = {
   real_data_disabled: "Kết nối dữ liệu thật chưa được bật. Cách 1 (tải tệp lên) vẫn hoạt động.",
@@ -1434,3 +1458,4 @@ if (uploadSessionId) {
   setSource();
   routeDetail();
 }
+initializeDemo().catch(() => {});

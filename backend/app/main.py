@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from .config import Settings, get_settings
 from .web.guard import LoopbackGuardMiddleware
+from .web.demo_mode import DemoAuthMiddleware, DemoReadOnlyMiddleware, preload_demo
 from .web.jobs import JobManager
 from .web.page import router as page_router
 from .web.routes import router
@@ -33,6 +34,8 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
     app.state.ai_budget = ai_budget
     app.state.smartsheet_transport = smartsheet_transport
     app.state.smartsheet_connections = ConnectionStore()
+    if app.state.settings.demo_mode:
+        preload_demo(app.state.settings)
     if (
         app.state.settings.ai_enabled
         and app.state.ai_budget is None
@@ -44,6 +47,8 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
             time.time,
         )
     app.add_middleware(LoopbackGuardMiddleware)
+    app.add_middleware(DemoReadOnlyMiddleware)
+    app.add_middleware(DemoAuthMiddleware)
     app.include_router(page_router)
     app.include_router(router)
     app.include_router(upload_router)
@@ -53,7 +58,8 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
     app.include_router(smartsheet_preview_router)
 
     try:
-        UploadStore(app.state.settings.data_dir).purge_all()
+        if not app.state.settings.demo_mode:
+            UploadStore(app.state.settings.data_dir).purge_all()
     except UploadError as exc:
         log.warning("Upload startup cleanup skipped error_code=%s", exc.code)
 

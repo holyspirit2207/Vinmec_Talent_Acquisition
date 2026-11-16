@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import tempfile
 from typing import Literal, Mapping
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator, model_validator
 
 
 def _dotenv(path: Path) -> dict[str, str]:
@@ -33,7 +34,7 @@ def env_source(
 class Settings(BaseModel):
     """Runtime settings; secrets stay wrapped and are never serialized."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     app_host: str = "127.0.0.1"
     app_port: int = Field(default=8000, ge=1, le=65535)
@@ -50,6 +51,23 @@ class Settings(BaseModel):
     ai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     ai_allowed_hosts: str = Field(default="", exclude=True, repr=False)
     ai_monthly_token_cap: int | None = Field(default=200_000, exclude=True, repr=False)
+    demo_mode: bool = False
+    demo_password: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    demo_secret: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    demo_session_id: str | None = Field(default=None, exclude=True, repr=False)
+
+    @model_validator(mode="after")
+    def validate_demo(self) -> "Settings":
+        if not self.demo_mode:
+            return self
+        password = self.demo_password.get_secret_value() if self.demo_password else ""
+        secret = self.demo_secret.get_secret_value() if self.demo_secret else ""
+        if len(password) < 8:
+            raise ValueError("demo_password_invalid")
+        if len(secret) < 32:
+            raise ValueError("demo_secret_invalid")
+        self.ui_real_data_enabled = False
+        return self
 
     @field_validator("candidate_code_column_title", mode="before")
     @classmethod
@@ -62,33 +80,53 @@ class Settings(BaseModel):
         cls, environ: Mapping[str, str] | None = None, env_file: Path | str | None = None
     ) -> "Settings":
         source = env_source(environ=environ, env_file=env_file)
+        demo_mode = source.get("DEMO_MODE", "").lower() in {"1", "true"}
         token = source.get("SMARTSHEET_API_TOKEN") or None
         ai_enabled = source.get("AI_ENABLED", "") in {"1", "true"}
         try:
-            ai_monthly_token_cap = int(source.get("AI_MONTHLY_TOKEN_CAP", "200000"))
+            default_cap = "50000" if demo_mode else "200000"
+            ai_monthly_token_cap = int(source.get("AI_MONTHLY_TOKEN_CAP", default_cap))
             if ai_monthly_token_cap <= 0:
                 ai_monthly_token_cap = None
         except ValueError:
             ai_monthly_token_cap = None
-        return cls(
-            app_host=source.get("APP_HOST", "127.0.0.1"),
-            app_port=source.get("APP_PORT", "8000"),
-            smartsheet_region=source.get("SMARTSHEET_REGION", "us").lower(),
-            smartsheet_api_token=token,
-            data_dir=source.get("DATA_DIR", "data"),
-            candidate_code_column_title=source.get(
-                "CANDIDATE_CODE_COLUMN_TITLE", "Primary Column"
-            ),
-            ui_real_data_enabled=source.get("UI_REAL_DATA_ENABLED", "0") == "1",
-            source_xlsx_path=source.get("SOURCE_XLSX_PATH") or None,
-            attachments_dir=source.get("ATTACHMENTS_DIR") or None,
-            ai_enabled=ai_enabled,
-            ai_base_url=source.get("AI_BASE_URL", ""),
-            ai_model=source.get("AI_MODEL", ""),
-            ai_api_key=source.get("AI_API_KEY") or None,
-            ai_allowed_hosts=source.get("AI_ALLOWED_HOSTS", ""),
-            ai_monthly_token_cap=ai_monthly_token_cap,
-        )
+        try:
+            return cls(
+                app_host=source.get("APP_HOST", "127.0.0.1"),
+                app_port=source.get("APP_PORT", "8000"),
+                smartsheet_region=source.get("SMARTSHEET_REGION", "us").lower(),
+                smartsheet_api_token=token,
+                data_dir=(Path(tempfile.mkdtemp(prefix="vinmec-demo-"))
+                    if demo_mode else source.get("DATA_DIR", "data")),
+                candidate_code_column_title=source.get(
+                    "CANDIDATE_CODE_COLUMN_TITLE", "Primary Column"
+                ),
+                ui_real_data_enabled=source.get("UI_REAL_DATA_ENABLED", "0") == "1",
+                source_xlsx_path=source.get("SOURCE_XLSX_PATH") or None,
+                attachments_dir=source.get("ATTACHMENTS_DIR") or None,
+                ai_enabled=ai_enabled,
+                ai_base_url=source.get("AI_BASE_URL", ""),
+                ai_model=source.get("AI_MODEL", ""),
+                ai_api_key=source.get("AI_API_KEY") or None,
+                ai_allowed_hosts=source.get("AI_ALLOWED_HOSTS", ""),
+                ai_monthly_token_cap=ai_monthly_token_cap,
+                demo_mode=demo_mode,
+                demo_password=source.get("DEMO_PASSWORD") or None,
+                demo_secret=source.get("DEMO_SECRET") or None,
+            )
+        except ValidationError as exc:
+            codes = []
+            for error in exc.errors(include_input=False, include_context=False):
+                if error["loc"]:
+                    codes.append(str(error["loc"][0]))
+                elif error["msg"] in {
+                    "Value error, demo_password_invalid", "Value error, demo_secret_invalid"
+                }:
+                    codes.append(error["msg"].removeprefix("Value error, "))
+                else:
+                    codes.append("settings_invalid")
+            raise ValueError("configuration_invalid: " + ", ".join(codes)) from None
+
 
 
 def get_settings() -> Settings:
