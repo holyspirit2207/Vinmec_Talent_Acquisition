@@ -156,6 +156,13 @@ words (`ung tuyen`, `tuyen dung`, `vi tri tuyen`, `khoa tuyen`,
 
 Only quotes located by the server in the redacted dossier skip the
 label-colon structural check (for example, `Đào tạo: Đại học Y Minh Họa`).
+Before location and content checks, summary and criterion quotes trim surrounding
+whitespace and remove at most one matching surrounding pair: `" "`, `“ ”`,
+`' '`, `‘ ’`, or `« »`, trimming whitespace inside that pair too. A second pair
+is never removed; unbalanced and internal marks are unchanged. Only the inner
+text is located, by exact match first then the existing whitespace-normalized
+match, and original dossier slices and offsets are published. Absent inner text
+remains unlocated; normalization never invents evidence or bypasses content checks.
 Schema/type/length violations still refuse the entire result.
 All other content checks remain active, including URL schemes, protected traits,
 decisions, aggregates, and injection markers. Unsafe located summary
