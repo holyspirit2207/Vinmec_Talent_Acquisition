@@ -13,12 +13,18 @@ EDUCATION_LEVELS = ("high_school", "vocational", "college", "bachelor", "master"
 RULE_KEYS = frozenset({"required", "optional", "min_experience_years", "min_education"})
 FIT_ID = re.compile(r"[a-z][a-z0-9_]{1,31}\Z")
 PROTECTED_TRAITS = (
-    "anh chan dung", "anh the", "anh ca nhan", "hinh anh ca nhan", "ngoai hinh", "photo",
-    "portrait", "appearance", "tinh trang suc khoe", "suc khoe ca nhan", "benh ly",
-    "tien su benh", "health status", "medical history", "medical condition", "tuoi", "age",
-    "gioi tinh", "gender", "hon nhan", "marital", "ket hon", "ton giao", "religion",
-    "dan toc", "ethnicity", "quoc tich", "nationality", "mang thai", "pregnancy",
-    "khuyet tat", "disability",
+    "tuoi", "age", "gioi tinh", "gender", "hon nhan", "ket hon", "marital", "ton giao",
+    "religion", "dan toc", "ethnicity", "quoc tich", "nationality", "mang thai",
+    "pregnancy", "khuyet tat", "disability", "benh ly", "tien su benh", "medical history",
+    "medical condition", "ngoai hinh", "appearance", "photo", "portrait",
+)
+PHOTO_TRAITS = (
+    "anh chan dung", "anh the", "anh ca nhan", "anh ung vien", "hinh anh ca nhan",
+    "hinh anh ung vien",
+)
+HEALTH_EXCEPTIONS = (
+    "cham soc suc khoe", "bao ve suc khoe", "giao duc suc khoe", "health care", "healthcare",
+    "health service", "health services", "health education", "public health", "occupational health",
 )
 
 class CompletenessConfigError(ValueError):
@@ -29,6 +35,22 @@ class CompletenessConfigError(ValueError):
 
 def fold(value: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", value).casefold() if unicodedata.category(c) != "Mn")
+
+def _fold_fit(value: str) -> str:
+    return fold(value).replace("đ", "d")
+
+def _has_term(text: str, term: str) -> bool:
+    return re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", text) is not None
+
+def _has_protected_trait(value: str) -> bool:
+    text = _fold_fit(value)
+    if any(_has_term(text, trait) for trait in PROTECTED_TRAITS):
+        return True
+    if text.strip() in {"anh", "hinh anh"} or any(_has_term(text, trait) for trait in PHOTO_TRAITS):
+        return True
+    for phrase in HEALTH_EXCEPTIONS:
+        text = re.sub(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", " ", text)
+    return _has_term(text, "suc khoe") or _has_term(text, "health")
 
 def type_documents(filenames: list[str]) -> dict[str, list[str]]:
     # Keep the legacy empty-bucket shape; new buckets appear when matched.
@@ -60,8 +82,7 @@ def _fit_criteria(value: object) -> tuple[Mapping, ...]:
             raise CompletenessConfigError("fit_invalid")
         if identifier in identifiers:
             raise CompletenessConfigError("fit_duplicate_id")
-        text = fold(f"{label} {description}")
-        if any(re.search(rf"(?<![a-z]){re.escape(trait)}(?![a-z])", text) for trait in PROTECTED_TRAITS):
+        if _has_protected_trait(label) or _has_protected_trait(description):
             raise CompletenessConfigError("fit_protected_trait")
         identifiers.add(identifier); total += weight
         criteria.append(MappingProxyType(dict(item)))

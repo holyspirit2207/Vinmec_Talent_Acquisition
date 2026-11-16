@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.upload.completeness import (
-    CompletenessConfigError, PROTECTED_TRAITS, load_rules, serializable_rules, validate_rules,
+    CompletenessConfigError, HEALTH_EXCEPTIONS, PHOTO_TRAITS, PROTECTED_TRAITS, _fold_fit, load_rules,
+    serializable_rules, validate_rules,
 )
 from app.upload.rules_store import RulesStore, RulesStoreError
 
@@ -56,8 +57,10 @@ def test_invalid_shape_has_coded_reason(criteria, code):
 
 
 @pytest.mark.parametrize("label", [
+    "Ảnh ứng viên", "Ảnh", "Sức khỏe", "Sức khỏe tốt", "Health", "Good health",
     "Ảnh chân dung đẹp", "Tình trạng sức khỏe tốt", "Độ tuổi 25-30", "Giới tính nữ",
-    "Đã kết hôn", "Medical history",
+    "Đã kết hôn", "Medical history", "Ảnh thẻ", "Ảnh cá nhân", "Hình ảnh cá nhân",
+    "Hình ảnh ứng viên", "Hình ảnh",
 ])
 def test_protected_traits_are_rejected_accent_insensitively(label):
     with pytest.raises(CompletenessConfigError, match="fit_protected_trait"):
@@ -66,7 +69,10 @@ def test_protected_traits_are_rejected_accent_insensitively(label):
 
 @pytest.mark.parametrize("label", [
     "Trình độ tiếng Anh", "Kinh nghiệm chăm sóc sức khỏe cộng đồng", "Healthcare experience",
-    "Anh văn giao tiếp",
+    "Public health background", "Anh văn giao tiếp", "KTV chẩn đoán hình ảnh",
+    "Bảo vệ sức khỏe nhân viên", "Giáo dục sức khỏe", "Health care experience",
+    "Health service management", "Health services management", "Health education",
+    "Occupational health", "Healthy teamwork", "Phototherapy experience",
 ])
 def test_job_relevant_terms_are_not_false_positives(label):
     rules = validate_rules(config([criterion(label=label)]))
@@ -75,9 +81,21 @@ def test_job_relevant_terms_are_not_false_positives(label):
 
 def test_client_protected_terms_equal_server_terms():
     source = (Path(__file__).parents[1] / "app/web/static/app.js").read_text(encoding="utf-8")
-    match = re.search(r"const protectedTerms = (\[.*?\]);", source, re.DOTALL)
-    assert match is not None
-    assert tuple(json.loads(match.group(1))) == PROTECTED_TRAITS
+    for name, expected in (
+        ("protectedTerms", PROTECTED_TRAITS),
+        ("photoTerms", PHOTO_TRAITS),
+        ("healthExceptions", HEALTH_EXCEPTIONS),
+    ):
+        match = re.search(rf"const {name} = (\[.*?\]);", source, re.DOTALL)
+        assert match is not None
+        assert tuple(json.loads(match.group(1))) == expected
+    assert _fold_fit("Đ") == "d"
+    assert '.replaceAll("đ", "d")' in source
+
+
+def test_protected_trait_in_description_is_rejected():
+    with pytest.raises(CompletenessConfigError, match="fit_protected_trait"):
+        validate_rules(config([criterion(label="Kinh nghiệm", description="Sức khỏe tốt")]))
 
 
 def test_legacy_file_without_fit_criteria_loads_unchanged(tmp_path):
