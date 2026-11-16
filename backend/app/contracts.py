@@ -57,6 +57,24 @@ DocumentType = Literal["cv", "degree", "practising_certificate", "health_certifi
     "recommendation_letter"]
 
 
+class CandidateFitSummary(FrozenModel):
+    percent: int | None = Field(default=None, ge=0, le=100)
+    met: int = Field(ge=0)
+    known: int = Field(ge=0)
+    unknown: int = Field(ge=0)
+
+
+class CandidateFitCriterion(FrozenModel):
+    id: str
+    label: str
+    status: Literal["met", "not_met", "unknown"]
+    reason: str
+
+
+class CandidateFitDetail(CandidateFitSummary):
+    criteria: tuple[CandidateFitCriterion, ...]
+
+
 class CandidateListItem(FrozenModel):
     code: str
     name: str
@@ -70,6 +88,7 @@ class CandidateListItem(FrozenModel):
     doc_done: int = Field(ge=0)
     doc_total: int = Field(ge=0)
     needs: tuple[DocumentType, ...]
+    fit: CandidateFitSummary = CandidateFitSummary(percent=None, met=0, known=0, unknown=0)
 
 
 class CandidateFacets(FrozenModel):
@@ -142,6 +161,8 @@ class CandidateDetail(FrozenModel):
     files: list[CandidateDetailFile]
     checklist: tuple[CandidateChecklistItem, ...]
     requirements: CandidateRequirements
+    fit: CandidateFitDetail = CandidateFitDetail(
+        percent=None, met=0, known=0, unknown=0, criteria=())
 
 
 class ResultStatus(str, Enum):

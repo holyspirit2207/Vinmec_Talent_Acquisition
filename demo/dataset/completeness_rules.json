@@ -1,0 +1,36 @@
+{
+  "blocks": {},
+  "aliases": {},
+  "positions": {
+    "Bác sĩ": {
+      "required": [
+        "cv",
+        "degree",
+        "practising_certificate"
+      ],
+      "optional": [],
+      "min_experience_years": 3,
+      "min_education": "bachelor"
+    },
+    "Điều dưỡng/KTV/Hộ sinh": {
+      "required": [
+        "cv",
+        "degree",
+        "practising_certificate"
+      ],
+      "optional": [],
+      "min_experience_years": 1,
+      "min_education": "college"
+    },
+    "Dược sĩ": {
+      "required": [
+        "cv",
+        "degree",
+        "practising_certificate"
+      ],
+      "optional": [],
+      "min_experience_years": 2,
+      "min_education": "bachelor"
+    }
+  }
+}

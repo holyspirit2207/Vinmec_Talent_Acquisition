@@ -11,10 +11,12 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from app.contracts import (CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
-    CandidateDetailFile, CandidateListItem, CandidateListResponse, CandidateRequirements, FrozenModel)
+    CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
+    CandidateListResponse, CandidateRequirements, FrozenModel)
 from app.upload.candidates import attachment_owner
 from app.upload.completeness import CompletenessConfigError, completeness, fold, load_rules, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience
+from app.upload.fit_basic import FitResult, calculate_fit
 from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, UploadStore, valid_id
 
 
@@ -31,6 +33,17 @@ class CandidateExperience(FrozenModel):
 
 class CandidateDetailWithExperience(CandidateDetail):
     experience: CandidateExperience
+
+
+def _fit_summary(result: FitResult) -> CandidateFitSummary:
+    return CandidateFitSummary(percent=result.percent, met=result.met, known=result.known,
+        unknown=result.unknown)
+
+
+def _fit_detail(result: FitResult) -> CandidateFitDetail:
+    return CandidateFitDetail(percent=result.percent, met=result.met, known=result.known,
+        unknown=result.unknown, criteria=tuple({"id": item.id, "label": item.label,
+            "status": item.status, "reason": item.reason} for item in result.criteria))
 
 
 def _fold(value: str) -> str:
@@ -101,13 +114,22 @@ def _document_state(rule, attachments: list[dict]):
 def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         page_size: str = "25", q: str = "", position: str | None = None,
         doc_status: str | None = Query(None, pattern="^(du_ho_so|can_bo_sung)$"),
-        cv_evaluation: str | None = None):
+        cv_evaluation: str | None = None, sort: str | None = None,
+        min_fit: str | None = None):
     try:
         page_size_value = int(page_size)
         if not 1 <= page_size_value <= 100:
             raise ValueError
     except ValueError:
         return _error(422, "invalid_page_size")
+    if sort not in (None, "fit_desc", "fit_asc"):
+        return _error(422, "invalid_sort")
+    try:
+        min_fit_value = None if min_fit in (None, "") else int(min_fit)
+        if min_fit_value is not None and not 0 <= min_fit_value <= 100:
+            raise ValueError
+    except (TypeError, ValueError):
+        return _error(422, "invalid_min_fit")
     try:
         if not valid_id(session_id):
             raise UploadError(404, "upload_not_found", "")
@@ -131,11 +153,13 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             [item["display_name"] for item in files], rules)["doc_status"]
         _checklist, doc_done, doc_total, needs = _document_state(
             _rule(rules, record["block"], record["position"]), files)
+        fit = calculate_fit(record, _rule(rules, record["block"], record["position"]),
+            [file["display_name"] for file in files])
         item = CandidateListItem(code=record["candidate_code"], name=record["full_name"],
             khoi=record["block"], position=record["position"], department=record["department"],
             years_experience=record["experience_years"], file_count=len(files), doc_status=status,
             cv_evaluation=record.get("cv_evaluation", ""), doc_done=doc_done,
-            doc_total=doc_total, needs=needs)
+            doc_total=doc_total, needs=needs, fit=_fit_summary(fit))
         items.append(item)
 
     counts = {"all": len(items),
@@ -149,6 +173,13 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         or needle in _fold(item.code)) and (position is None or item.position == position)
         and (doc_status is None or item.doc_status == doc_status)
         and (cv_evaluation is None or (item.cv_evaluation or "chua_danh_gia") == cv_evaluation)]
+    if min_fit_value is not None:
+        items = [item for item in items
+            if item.fit.percent is not None and item.fit.percent >= min_fit_value]
+    if sort:
+        direction = -1 if sort == "fit_desc" else 1
+        items.sort(key=lambda item: (item.fit.percent is None,
+            direction * item.fit.percent if item.fit.percent is not None else 0))
     start = (page - 1) * page_size_value
     return CandidateListResponse(items=items[start:start + page_size_value], total=len(items),
         page=page, page_size=page_size_value, facets=facets, counts=counts)
@@ -200,6 +231,7 @@ def candidate_detail(request: Request, code: str, session_id: str):
         stated_years=comparison.stated_years,
         status=tuple((*result.flags, *comparison.statuses)))
     checklist, _doc_done, _doc_total, _needs = _document_state(rule, attachments)
+    fit = calculate_fit(record, rule, [item["display_name"] for item in attachments])
     requirements = CandidateRequirements(
         min_experience_years=rule["min_experience_years"] if rule else None,
         min_education=rule["min_education"] if rule else None)
@@ -214,4 +246,5 @@ def candidate_detail(request: Request, code: str, session_id: str):
         previously_applied=text("previously_applied"), channel=text("channel"),
         doc_status=status, cv_evaluation=evaluation("cv_evaluation"),
         interview_result=evaluation("interview_result"), files=_detail_files(session, attachments),
-        experience=experience, checklist=checklist, requirements=requirements)
+        experience=experience, checklist=checklist, requirements=requirements,
+        fit=_fit_detail(fit))

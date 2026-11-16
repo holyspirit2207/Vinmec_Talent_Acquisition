@@ -587,7 +587,7 @@ button:disabled {
 
 .tools {
   display: grid;
-  grid-template-columns: minmax(210px, 1.6fr) repeat(3, minmax(135px, 1fr));
+  grid-template-columns: minmax(210px, 1.6fr) repeat(5, minmax(135px, 1fr));
   gap: 10px;
   padding: 14px;
 }
@@ -646,6 +646,21 @@ input[type="file"] {
 .list-card h2 {
   padding: 15px 16px 0;
   font-size: 18px;
+}
+
+.fit-advisory {
+  margin: 6px 16px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.detail-card .fit-advisory {
+  margin: 6px 0 0;
+}
+
+.fit-value {
+  white-space: nowrap;
+  font-weight: 800;
 }
 
 .quick-filters {
@@ -1068,3 +1083,10 @@ tbody tr[tabindex] {
     min-height: 420px; width: 100%;
   }
 }
+/* Hosted demo state */
+.demo-banner { padding: .75rem 1rem; background: #fff3cd; color: #533f03; text-align: center; }
+.demo-banner a { margin-left: 1rem; color: inherit; font-weight: 700; }
+.login-page { display: grid; min-height: 100vh; place-items: center; padding: 1rem; }
+.login { width: min(100%, 24rem); padding: 2rem; background: #fff; border-radius: 1rem; box-shadow: 0 1rem 3rem #0002; }
+.login form { display: grid; gap: .75rem; }
+.login input, .login button { box-sizing: border-box; width: 100%; min-height: 2.75rem; }

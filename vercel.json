@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": ["demo/dataset/**", "backend/app/web/static/**"]
+    }
+  },
+  "rewrites": [{"source": "/(.*)", "destination": "/api/index.py"}]
+}

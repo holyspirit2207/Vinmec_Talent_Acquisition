@@ -1,7 +1,6 @@
 import json
 
 import pytest
-from pydantic import ValidationError
 
 from app.config import Settings, env_source
 
@@ -12,7 +11,7 @@ def test_supported_regions(region):
 
 
 def test_rejects_unsupported_region():
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValueError, match="configuration_invalid: smartsheet_region"):
         Settings.from_env({"SMARTSHEET_REGION": "au"})
 
 

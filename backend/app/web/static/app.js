@@ -73,6 +73,30 @@ let smartsheetHandle = null;
 let selectedFolderFiles = new Map();
 let selectedFolders = new Map();
 let attachmentAssignments = new Map();
+let demoMode = false;
+
+async function initializeDemo() {
+  const config = await json("/api/demo");
+  if (!config.enabled) return;
+  demoMode = true;
+  uploadSessionId = config.session_id;
+  byId("demo-banner").hidden = false;
+  document.querySelector(".no-auth").hidden = true;
+  byId("real-data-banner").hidden = true;
+  for (const id of ["open-import", "reload-data", "delete-upload", "show-export",
+    "save-rules", "smartsheet-connect", "smartsheet-disconnect"]) {
+    const control = byId(id);
+    if (control) {
+      control.disabled = true;
+      control.hidden = true;
+      control.title = "Không khả dụng trong bản demo";
+    }
+  }
+  history.replaceState({}, "", location.hash || "#main");
+  renderUploadResult(await json(`/api/uploads/${uploadSessionId}`), false);
+  await loadCandidates();
+  routeDetail();
+}
 
 const smartsheetMessages = {
   real_data_disabled: "Kết nối dữ liệu thật chưa được bật. Cách 1 (tải tệp lên) vẫn hoạt động.",
@@ -407,6 +431,36 @@ function selectRow(row) {
   }
 }
 
+function fitQuery() {
+  const params = new URLSearchParams();
+  if (byId("fit-sort").value) params.set("sort", byId("fit-sort").value);
+  if (byId("min-fit").value) params.set("min_fit", byId("min-fit").value);
+  return params.toString();
+}
+
+function listHash() {
+  const query = fitQuery();
+  return `main${query ? `?${query}` : ""}`;
+}
+
+function candidateHash(code) {
+  const query = fitQuery();
+  return `candidate/${encodeURIComponent(code)}${query ? `?${query}` : ""}`;
+}
+
+function storeFitState() {
+  history.replaceState({}, "", `${location.pathname}${location.search}#${listHash()}`);
+}
+
+function restoreFitState() {
+  const query = location.hash.split("?", 2)[1] || "";
+  const params = new URLSearchParams(query);
+  const sort = params.get("sort");
+  const minimum = params.get("min_fit");
+  if (["fit_desc", "fit_asc"].includes(sort)) byId("fit-sort").value = sort;
+  if (["50", "80", "100"].includes(minimum)) byId("min-fit").value = minimum;
+}
+
 function renderList(data) {
   currentCandidateItems = data.items;
   const quickFilters = byId("quick-filters");
@@ -426,9 +480,9 @@ function renderList(data) {
     row.tabIndex = 0;
     row.setAttribute("aria-label", `${item.name}, ${item.code}`);
     row.addEventListener("focus", () => selectRow(row));
-    row.addEventListener("click", () => { location.hash = `candidate/${encodeURIComponent(item.code)}`; });
+    row.addEventListener("click", () => { location.hash = candidateHash(item.code); });
     row.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") location.hash = `candidate/${encodeURIComponent(item.code)}`;
+      if (event.key === "Enter") location.hash = candidateHash(item.code);
     });
     if (index === 0) row.className = "selected";
 
@@ -450,6 +504,13 @@ function renderList(data) {
           ? item.years_experience
           : `${item.years_experience} năm`
     );
+    const fit = item.fit || { percent: null, met: 0, known: 0, unknown: 0 };
+    const fitReason = fit.known === 0 && fit.unknown === 0
+      ? "Chưa có tiêu chí cho vị trí này" : "Chưa đủ dữ liệu";
+    const fitValue = make("span", fit.percent === null ? "—" : `${fit.percent}% · ${fit.met}/${fit.known}`,
+      "fit-value");
+    if (fit.percent === null) fitValue.title = fitReason;
+    cell(row, "% đáp ứng", fitValue);
     const documents = make("div", undefined, "document-summary");
     const done = item.doc_done ?? 0;
     const total = item.doc_total ?? 0;
@@ -645,6 +706,26 @@ function renderChecklist(items, position) {
   }
 }
 
+function renderFit(fit) {
+  const value = fit || { percent: null, met: 0, known: 0, unknown: 0, criteria: [] };
+  const reason = value.known === 0 && value.unknown === 0
+    ? "Chưa có tiêu chí cho vị trí này" : "Chưa đủ dữ liệu";
+  byId("detail-fit-summary").textContent = value.percent === null ? reason
+    : `${value.percent}% · ${value.met}/${value.known} tiêu chí đã biết`
+      + (value.unknown ? ` · ${value.unknown} chưa rõ` : "");
+  const list = byId("detail-fit");
+  list.replaceChildren();
+  for (const item of value.criteria || []) {
+    const type = item.status === "met" ? "ok" : item.status === "not_met" ? "warn" : "neutral";
+    const symbol = item.status === "met" ? "✓" : item.status === "not_met" ? "✕" : "?";
+    const row = make("li");
+    const text = make("span", undefined, "checklist-text");
+    text.append(make("strong", item.label), make("small", item.reason));
+    row.append(make("span", symbol, `checklist-icon ${type}`), text);
+    list.append(row);
+  }
+}
+
 function renderFacts(item) {
   byId("detail-facts").replaceChildren();
   const experience = item.experience || { total_months: null, stated_years: null, status: [] };
@@ -682,14 +763,15 @@ function updateCandidateNavigation(code) {
   previous.disabled = index <= 0;
   next.disabled = index < 0 || index >= currentCandidateItems.length - 1;
   previous.onclick = () => {
-    location.hash = `candidate/${encodeURIComponent(currentCandidateItems[index - 1].code)}`;
+    location.hash = candidateHash(currentCandidateItems[index - 1].code);
   };
   next.onclick = () => {
-    location.hash = `candidate/${encodeURIComponent(currentCandidateItems[index + 1].code)}`;
+    location.hash = candidateHash(currentCandidateItems[index + 1].code);
   };
 }
 
 function renderDetail(item) {
+  byId("detail-crumb").href = `#${listHash()}`;
   byId("detail-crumb-name").textContent = item.name;
   byId("detail-name").textContent = item.name;
   byId("detail-status").replaceChildren(chip(item.doc_status === "du_ho_so" ? "Hồ sơ · Đủ hồ sơ"
@@ -697,6 +779,7 @@ function renderDetail(item) {
   byId("detail-meta").textContent = `${item.code} · ${detailValue(item.position)}`
     + ` · ${detailValue(item.department)} · Nộp ngày ${detailValue(item.submitted_date)}`;
   renderChecklist(item.checklist || [], item.position);
+  renderFit(item.fit);
   renderFacts(item);
   const evaluation = byId("detail-evaluation");
   evaluation.replaceChildren();
@@ -713,7 +796,7 @@ function renderDetail(item) {
 
 async function routeDetail() {
   const navigationGeneration = ++detailNavigationGeneration;
-  const match = location.hash.match(/^#candidate\/(.+)$/);
+  const match = location.hash.match(/^#candidate\/([^?]+)(?:\?.*)?$/);
   const rulesRoute = location.hash === "#positions";
   if (typeof aiRequestGeneration !== "undefined") aiRequestGeneration += 1;
   if (typeof aiCandidate !== "undefined") aiCandidate = null;
@@ -745,7 +828,7 @@ async function routeDetail() {
     if (navigationGeneration === detailNavigationGeneration) location.hash = "";
     return;
   }
-  const currentMatch = location.hash.match(/^#candidate\/(.+)$/);
+  const currentMatch = location.hash.match(/^#candidate\/([^?]+)(?:\?.*)?$/);
   if (navigationGeneration !== detailNavigationGeneration || !currentMatch) return;
   try {
     if (decodeURIComponent(currentMatch[1]) !== requestedCode) return;
@@ -1030,6 +1113,8 @@ async function loadCandidates() {
   for (const [id, key] of filters) {
     if (byId(id).value) params.set(key, byId(id).value);
   }
+  if (byId("fit-sort").value) params.set("sort", byId("fit-sort").value);
+  if (byId("min-fit").value) params.set("min_fit", byId("min-fit").value);
 
   try {
     renderList(await json(`/api/candidates?${params}`));
@@ -1388,6 +1473,14 @@ for (const id of ["position", "doc-status", "evaluation"]) {
   });
 }
 
+for (const id of ["fit-sort", "min-fit"]) {
+  byId(id).addEventListener("change", () => {
+    page = 1;
+    storeFitState();
+    loadCandidates();
+  });
+}
+
 for (const [status, label, countKey] of [
   ["", "Tất cả", "all"],
   ["du_ho_so", "Đủ hồ sơ", "du_ho_so"],
@@ -1535,6 +1628,8 @@ json("/api/ui/sources")
   })
   .catch(showError);
 
+restoreFitState();
+
 if (uploadSessionId) {
   json(`/api/uploads/${uploadSessionId}`)
     .then((data) => renderUploadResult(data, false))
@@ -1550,3 +1645,4 @@ if (uploadSessionId) {
   setSource();
   routeDetail();
 }
+initializeDemo().catch(() => {});

@@ -24,6 +24,23 @@ def test_list_has_document_and_action_columns():
     assert '<th scope="col">Tài liệu</th>' not in HTML
 
 
+def test_basic_fit_column_controls_advisory_and_hash_state_are_present():
+    for marker in ('<th scope="col">% đáp ứng</th>', 'id="fit-sort"', 'id="min-fit"',
+            "Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng",
+            'params.set("sort"', 'params.set("min_fit"', "history.replaceState",
+            "restoreFitState()"):
+        assert marker in HTML + JS
+    assert 'fit.percent === null ? "—" : `${fit.percent}% · ${fit.met}/${fit.known}`' in JS
+
+
+def test_fit_controls_are_labelled_native_keyboard_controls():
+    parser = Tags()
+    parser.feed(HTML)
+    selects = {attrs.get("id") for tag, attrs in parser.tags if tag == "select"}
+    assert {"fit-sort", "min-fit"} <= selects
+    assert 'label for="fit-sort"' in HTML and 'label for="min-fit"' in HTML
+
+
 def test_document_summary_uses_merged_fields_exactly():
     for field in ("item.doc_done", "item.doc_total", "item.needs"):
         assert field in JS
