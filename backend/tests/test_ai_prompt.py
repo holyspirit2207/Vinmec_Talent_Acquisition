@@ -10,6 +10,7 @@ import pytest
 
 import app.ai.prompt as prompt_module
 from app.ai.injection import InjectionDecision, InjectionResult
+from app.ai.output_policy import _DECISION_VI, _checking_text
 from app.ai.prompt import (
     INPUT_TOKEN_ESTIMATE_CAP,
     MAX_TOKENS,
@@ -229,3 +230,28 @@ def test_plain_and_criteria_requests_document_exact_quote_only_json(criteria):
             assert term in content
     else:
         assert '"criteria"' not in content and '"notes"' not in content
+
+
+def test_prompt_forbids_all_vietnamese_decision_policy_alternatives():
+    content = _request()["messages"][1]["content"]
+    folded, _lines = _checking_text(content.replace("\n", " "))
+    policy_alternatives = (
+        "quyết định", "đề xuất", "khuyến nghị", "từ chối", "tuyển", "chấm điểm",
+        "xếp hạng", "chọn", "phê duyệt", "không phù hợp", "phù hợp",
+        "không đủ điều kiện", "đủ điều kiện",
+    )
+    for phrase in policy_alternatives:
+        folded_phrase, _lines = _checking_text(phrase)
+        assert _DECISION_VI.search(folded_phrase)
+        assert folded_phrase in folded and f'"{phrase}"' in content
+    for phrase in ("tuyển chọn", "trúng tuyển", "nên tuyển", "không tuyển", "loại ứng viên"):
+        assert f'"{phrase}"' in content
+
+
+def test_prompt_requires_factual_prose_without_label_colon_forms():
+    content = _request()["messages"][1]["content"]
+    assert "For summary, uncertainty, and every notes string" in content
+    assert "word is immediately followed by a colon" in content
+    assert "Colons may appear only inside quoted evidence text" in content
+    assert all(f'"{phrase}"' in content for phrase in (
+        "khớp với", "trùng với", "khác với", "chưa thấy thông tin"))

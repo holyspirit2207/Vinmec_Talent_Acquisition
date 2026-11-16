@@ -152,6 +152,15 @@ def build_prompt_request(
             'confidence: integer or decimal from 0 to 1. '
             f'uncertainty: 1-{MAX_UNCERTAINTY_CHARS} characters. '
             'All text must be plain, safe, factual text without protected attributes or hiring decisions. '
+            'For summary, uncertainty, and every notes string, never use decision phrases: '
+            '"quyết định", "phù hợp", "không phù hợp", "đủ điều kiện", '
+            '"không đủ điều kiện", "đề xuất", "khuyến nghị", "tuyển", "tuyển chọn", '
+            '"trúng tuyển", "nên tuyển", "không tuyển", "từ chối", "chấm điểm", '
+            '"xếp hạng", "chọn", "phê duyệt", or "loại ứng viên". '
+            'Describe documented facts instead, using wording such as "khớp với", "trùng với", '
+            '"khác với", or "chưa thấy thông tin". In summary, uncertainty, and every notes '
+            'string, never write label/value prose where a word is immediately followed by a colon. '
+            'Colons may appear only inside quoted evidence text. '
             'No additional keys at any level.\n'
         )
         user_content = (
