@@ -27,7 +27,7 @@ Never output totals, percentages, scores, ranks, overall assessments, or hiring 
 Model obedience to these instructions is not guaranteed; downstream validation and human review are required."""
 
 TEMPERATURE: Final = 0.1
-MAX_TOKENS: Final = 900
+MAX_TOKENS: Final = 2_500
 INPUT_TOKEN_ESTIMATE_CAP: Final = 8_000
 NONCE_LENGTH: Final = 32
 

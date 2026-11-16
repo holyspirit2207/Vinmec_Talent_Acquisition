@@ -13,6 +13,7 @@ from app.ai.injection import InjectionDecision, InjectionResult
 from app.ai.output_policy import _DECISION_VI, _checking_text
 from app.ai.prompt import (
     INPUT_TOKEN_ESTIMATE_CAP,
+    MAX_OUTPUT_CHARS,
     MAX_TOKENS,
     NONCE_LENGTH,
     SYSTEM_PROMPT,
@@ -52,7 +53,7 @@ def test_request_shape_is_exact_fixed_and_deterministic():
     assert first == second
     assert tuple(first) == ("messages", "temperature", "max_tokens")
     assert first["temperature"] == TEMPERATURE == 0.1
-    assert first["max_tokens"] == MAX_TOKENS == 900
+    assert first["max_tokens"] == MAX_TOKENS == 2_500
     assert first["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
     assert first["messages"][1]["role"] == "user"
     assert len(first["messages"]) == 2
@@ -174,7 +175,12 @@ def test_existing_request_owns_generation_parameters(monkeypatch):
     monkeypatch.setattr(prompt_module, "TEMPERATURE", 1)
     monkeypatch.setattr(prompt_module, "MAX_TOKENS", 9999)
     assert request["temperature"] == 0.1
-    assert request["max_tokens"] == 900
+    assert request["max_tokens"] == 2_500
+
+
+def test_generation_budget_can_complete_maximum_output():
+    assert MAX_OUTPUT_CHARS == 4_000
+    assert MAX_TOKENS >= MAX_OUTPUT_CHARS // 2
 
 
 def test_request_stores_only_deeply_immutable_scalars_and_tuples():
@@ -209,7 +215,7 @@ def test_fit_criteria_are_trusted_outside_candidate_block_without_weights():
     content = request["messages"][1]["content"]
     assert content.index(f"END_CANDIDATE_{NONCE}") < content.index("experience")
     assert '"weight"' not in content and "met, partly, not_met, or unknown" in content
-    assert request["max_tokens"] <= 900
+    assert request["max_tokens"] == MAX_TOKENS
 
 
 @pytest.mark.parametrize("criteria", [(), ({"id": "experience", "label": "Kinh nghiệm",
