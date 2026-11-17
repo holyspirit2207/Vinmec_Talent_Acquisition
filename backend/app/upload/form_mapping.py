@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta
 import re
 import unicodedata
 
+from app.upload.address_area import distance_to_hospital
+
 
 FORM_HEADERS = (
     "Primary Column", "Ngày nộp CV", "Đánh giá CV", "Kết quả phỏng vấn",
@@ -52,6 +54,7 @@ CHANNEL = "Anh/Chị biết đến tin tuyển dụng qua kênh nào?"
 WORK_TYPE = "Hình thức làm việc Anh/Chị mong muốn:"
 AVAILABLE_FROM = "Thời gian có thể nhận việc:"
 GENDER = "Giới tính:"
+ADDRESS = "Địa chỉ hiện tại:"
 
 # These source columns are intentionally never represented by CandidateRecord.
 SENSITIVE_HEADERS = frozenset({
@@ -106,6 +109,8 @@ class CandidateRecord:
     work_type: str = ""
     available_from: str = ""
     gender: str = "Không rõ"
+    area: str = "Không xác định"
+    distance_km: int | None = None
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -226,6 +231,9 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
         professional = folded_block == "chuyen mon" or folded_block.startswith("khoi y te")
         position_header = PROFESSIONAL_POSITION if professional else SUPPORT_POSITION
         department_header = PROFESSIONAL_DEPARTMENT if professional else SUPPORT_DEPARTMENT
+        # The personal address exists only for this expression. The parser returns
+        # an administrative label/centre; the raw value is never assigned or retained.
+        area_distance = distance_to_hospital(value(row, ADDRESS), value(row, HOSPITAL))
         records.append(CandidateRecord(
             candidate_code=f"UV-{number:05d}", full_name=value(row, NAME),
             hospital=value(row, HOSPITAL), block=block, position=value(row, position_header),
@@ -242,6 +250,8 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
             channel=value(row, CHANNEL), work_type=value(row, WORK_TYPE),
             available_from=value(row, AVAILABLE_FROM),
             gender=value(row, GENDER) or "Không rõ",
+            area=area_distance[0] if area_distance else "Không xác định",
+            distance_km=area_distance[1] if area_distance else None,
         ))
     return records
 

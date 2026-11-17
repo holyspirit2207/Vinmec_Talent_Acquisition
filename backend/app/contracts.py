@@ -94,6 +94,8 @@ class CandidateListItem(FrozenModel):
     needs: tuple[DocumentType, ...]
     fit: CandidateFitSummary = CandidateFitSummary(percent=None, met=0, known=0, unknown=0)
     ai_fit: CandidateAIFit = CandidateAIFit(percent=None)
+    area: str = "Không xác định"
+    distance_km: int | None = Field(default=None, ge=0)
 
 
 class CandidateFacetValue(FrozenModel):

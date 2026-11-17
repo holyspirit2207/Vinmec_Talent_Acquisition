@@ -85,6 +85,8 @@
             <option value="fit_asc">% thấp → cao</option>
             <option value="ai_fit_desc">AI ước tính cao → thấp</option>
             <option value="ai_fit_asc">AI ước tính thấp → cao</option>
+            <option value="distance_asc">Khoảng cách gần → xa</option>
+            <option value="distance_desc">Khoảng cách xa → gần</option>
           </select>
         </label>
         <label for="min-fit">
@@ -129,6 +131,9 @@
           <label for="available-by">Có thể nhận việc trước ngày
             <input id="available-by" type="date">
           </label>
+          <label for="max-km">Trong vòng … km
+            <input id="max-km" type="number" min="0" max="10000" inputmode="numeric">
+          </label>
         </div>
       </section>
 
@@ -150,6 +155,7 @@
                 <th scope="col">Ứng viên</th>
                 <th scope="col">Vị trí</th>
                 <th scope="col">Kinh nghiệm</th>
+                <th scope="col">Khoảng cách</th>
                 <th scope="col">% đáp ứng</th>
                 <th scope="col">AI ước tính</th>
                 <th scope="col">Hồ sơ</th>

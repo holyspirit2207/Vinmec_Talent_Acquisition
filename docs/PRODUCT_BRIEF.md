@@ -113,6 +113,15 @@ gender discrimination in recruitment, the filter must carry a visible warning an
 Vinmec legal/HR must confirm lawful use. Gender must not be used for sorting, ranking,
 statistics, or autonomous hiring decisions.
 
+### Approximate distance privacy boundary (2026-11-17)
+
+The form importer may parse `Địa chỉ hiện tại:` once to identify a province and an old
+district or new commune/ward. It immediately discards the raw address and retains only
+the administrative-area label plus a whole-kilometre great-circle distance to the
+selected hospital. No street, house number, raw address, external geocoder, map API, or
+network fallback is permitted. Unknown or ambiguous areas and missing centres remain
+`Không xác định`; the application must never guess.
+
 Use stable identifiers, not names, filenames or displayed row numbers:
 
 `sheetId → rowId → attachmentId`
