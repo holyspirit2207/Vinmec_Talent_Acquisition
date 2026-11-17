@@ -24,6 +24,13 @@ def _bare(value: str) -> str:
     return re.sub(r"^(?:tp|thanh pho|tinh|quan|q|huyen|h|thi xa|tx|phuong|p|xa|x)\s+", "", _fold(value))
 
 
+def _province_names(province: dict) -> set[str]:
+    names = {_bare(province["name"])}
+    if province["name"] == "Hồ Chí Minh":
+        names.update({"tp hcm", "tphcm", "hcm"})
+    return names
+
+
 @lru_cache(maxsize=1)
 def _data() -> dict:
     return json.loads(DATA.read_text(encoding="utf-8"))
@@ -34,18 +41,26 @@ def parse_address_area(address: str) -> tuple[str, float | None, float | None] |
     folded = _fold(address)
     if not folded:
         return None
+    segments = [_fold(part) for part in address.split(",")]
     province_matches = [province for province in _data()["provinces"]
-        if re.search(rf"(?:^| )(?:(?:tp|thanh pho|tinh) )?{re.escape(_bare(province['name']))}(?: |$)", folded)]
+        if any(segment in _province_names(province) or
+            re.fullmatch(rf"(?:tp|thanh pho|tinh) {re.escape(_bare(province['name']))}", segment)
+            for segment in segments)]
     if len(province_matches) != 1:
         return None
     province = province_matches[0]
-    matches = []
-    for area in province["areas"]:
-        bare = _bare(area["name"])
-        prefixes = "(?:quan|q|huyen|h|thi xa|tx|phuong|p|xa|x)"
-        if re.search(rf"(?:^| ){prefixes}\.? {re.escape(bare)}(?: |$)", folded):
-            matches.append(area)
-    unique = {area["name"]: area for area in matches}
+    prefixes = "(?:tp|thanh pho|quan|q|huyen|h|thi xa|tx|phuong|p|xa|x)"
+    matched_segments = []
+    for segment in segments:
+        matches = [area for area in province["areas"] if
+            segment == _bare(area["name"]) or
+            re.fullmatch(rf"{prefixes} {re.escape(_bare(area['name']))}", segment)]
+        unique = {area["name"]: area for area in matches}
+        if len(unique) == 1:
+            matched_segments.append(next(iter(unique.values())))
+        if len(unique) > 1:
+            return None
+    unique = {area["name"]: area for area in matched_segments}
     if len(unique) != 1:
         return None
     area = next(iter(unique.values()))
@@ -64,7 +79,7 @@ def distance_to_hospital(address: str, hospital: str) -> tuple[str, int | None] 
     area = parse_address_area(address)
     hospital_key = _fold(hospital)
     hospitals = _data()["hospitals"]
-    destination = next((value for key, value in hospitals.items() if _fold(key) in hospital_key), None)
+    destination = next((value for key, value in hospitals.items() if _fold(key) == hospital_key), None)
     if area is None:
         return None
     label, lat, lon = area

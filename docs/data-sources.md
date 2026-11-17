@@ -25,8 +25,10 @@ geocoding/network lookup.
 - Licence: MIT.
 - Retained/derived fields: Vietnamese province and district names only. A legacy name
   receives coordinates only when the CC BY current-area table contains the same unique
-  area within the same province; otherwise its centre is omitted and distance remains
-  `Không xác định`.
+  area within the same province. The legacy Hồ Chí Minh Quận 1 centre is the rounded
+  centroid of its three exact same-name successor wards with CC BY coordinates (Tân
+  Định, Bến Thành and Cầu Ông Lãnh). Otherwise its centre is omitted and distance
+  remains `Không xác định`.
 - MIT notice:
 
   > MIT License
