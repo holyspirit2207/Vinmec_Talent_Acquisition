@@ -100,7 +100,7 @@ def test_api_defaults_and_exact_item_keys(tmp_path):
     assert (body["total"], body["page"], body["page_size"]) == (1, 1, 25)
     assert set(body["items"][0]) == {"code", "name", "khoi", "position", "department",
         "years_experience", "file_count", "doc_status", "cv_evaluation", "doc_done",
-        "doc_total", "needs", "fit", "ai_fit"}
+        "doc_total", "needs", "fit", "ai_fit", "area", "distance_km"}
     assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown"}
 
 

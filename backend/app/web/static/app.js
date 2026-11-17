@@ -315,7 +315,7 @@ function resetCandidateFilters() {
   for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]) {
     for (const option of byId(id).options) option.selected = false;
   }
-  for (const id of ["certificate", "years-min", "years-max", "available-by"]) byId(id).value = "";
+  for (const id of ["certificate", "years-min", "years-max", "available-by", "max-km"]) byId(id).value = "";
   updateAdvancedFilterCount();
 }
 
@@ -326,7 +326,7 @@ function selectedValues(id) {
 function activeAdvancedFilterCount() {
   const multiple = ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]
     .reduce((count, id) => count + selectedValues(id).length, 0);
-  return multiple + ["certificate", "years-min", "years-max", "available-by"]
+  return multiple + ["certificate", "years-min", "years-max", "available-by", "max-km"]
     .filter((id) => byId(id).value).length;
 }
 
@@ -477,7 +477,8 @@ function restoreFitState() {
   const params = new URLSearchParams(query);
   const sort = params.get("sort");
   const minimum = params.get("min_fit");
-  if (["fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc"].includes(sort)) byId("fit-sort").value = sort;
+  if (["fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc", "distance_asc",
+    "distance_desc"].includes(sort)) byId("fit-sort").value = sort;
   if (["50", "80", "100"].includes(minimum)) byId("min-fit").value = minimum;
 }
 
@@ -524,6 +525,7 @@ function renderList(data) {
           ? item.years_experience
           : `${item.years_experience} năm`
     );
+    cell(row, "Khoảng cách", item.distance_km === null ? "Không xác định" : `~${item.distance_km} km`);
     const fit = item.fit || { percent: null, met: 0, known: 0, unknown: 0 };
     const fitReason = fit.known === 0 && fit.unknown === 0
       ? "Chưa có tiêu chí cho vị trí này" : "Chưa đủ dữ liệu";
@@ -1170,7 +1172,7 @@ async function loadCandidates() {
     for (const value of selectedValues(id)) params.append(key, value);
   }
   for (const [id, key] of [["certificate", "certificate"], ["years-min", "years_min"],
-    ["years-max", "years_max"], ["available-by", "available_by"]]) {
+    ["years-max", "years_max"], ["available-by", "available_by"], ["max-km", "max_km"]]) {
     if (byId(id).value) params.set(key, byId(id).value);
   }
   if (byId("fit-sort").value) params.set("sort", byId("fit-sort").value);
@@ -1565,7 +1567,7 @@ for (const id of ["position", "doc-status", "evaluation"]) {
 }
 
 for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender",
-  "certificate", "years-min", "years-max", "available-by"]) {
+  "certificate", "years-min", "years-max", "available-by", "max-km"]) {
   byId(id).addEventListener("change", () => {
     page = 1;
     updateAdvancedFilterCount();

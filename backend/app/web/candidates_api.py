@@ -56,10 +56,10 @@ def _error(status: int, code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
 
-def _integer_filter(value: str | None, code: str) -> int | JSONResponse | None:
+def _integer_filter(value: str | None, code: str, maximum: int = 100) -> int | JSONResponse | None:
     try:
         parsed = None if value in (None, "") else int(value)
-        if parsed is not None and not 0 <= parsed <= 100:
+        if parsed is not None and not 0 <= parsed <= maximum:
             raise ValueError
         return parsed
     except (TypeError, ValueError):
@@ -152,15 +152,19 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         work_type: list[str] = Query(default=[]), gender: list[str] = Query(default=[]),
         certificate: str | None = None,
         years_min: str | None = None, years_max: str | None = None,
-        available_by: str | None = None):
+        available_by: str | None = None, max_km: str | None = None):
     try:
         page_size_value = int(page_size)
         if not 1 <= page_size_value <= 100:
             raise ValueError
     except ValueError:
         return _error(422, "invalid_page_size")
-    if sort not in (None, "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc"):
+    if sort not in (None, "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc",
+            "distance_asc", "distance_desc"):
         return _error(422, "invalid_sort")
+    max_km_value = _integer_filter(max_km, "invalid_max_km", 10000)
+    if isinstance(max_km_value, JSONResponse):
+        return max_km_value
     min_fit_value = _integer_filter(min_fit, "invalid_min_fit")
     if isinstance(min_fit_value, JSONResponse):
         return min_fit_value
@@ -214,7 +218,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             cv_evaluation=record.get("cv_evaluation", ""), doc_done=doc_done,
             doc_total=doc_total, needs=needs, fit=_fit_summary(fit),
             ai_fit=CandidateAIFit(percent=meta.get("ai_fits", {}).get(
-                record["candidate_code"], {}).get("percent")))
+                record["candidate_code"], {}).get("percent")),
+            area=record.get("area", "Không xác định"), distance_km=record.get("distance_km"))
         entries.append((record, item))
 
     counts = {"all": len(entries),
@@ -245,11 +250,18 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         and (available_by_value is None or
             (_available_date(record.get("available_from")) is not None
                 and _available_date(record.get("available_from")) <= available_by_value))]
+    if max_km_value is not None:
+        entries = [(record, item) for record, item in entries
+            if item.distance_km is not None and item.distance_km <= max_km_value]
     items = [item for _, item in entries]
     if min_fit_value is not None:
         items = [item for item in items
             if item.fit.percent is not None and item.fit.percent >= min_fit_value]
-    if sort:
+    if sort and sort.startswith("distance_"):
+        direction = -1 if sort.endswith("desc") else 1
+        items.sort(key=lambda item: (item.distance_km is None,
+            direction * (item.distance_km or 0)))
+    elif sort:
         ai_sort = sort.startswith("ai_")
         direction = -1 if sort.endswith("desc") else 1
         items.sort(key=lambda item: ((item.ai_fit.percent if ai_sort else item.fit.percent) is None,
