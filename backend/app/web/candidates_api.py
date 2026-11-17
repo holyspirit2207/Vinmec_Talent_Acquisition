@@ -149,7 +149,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         min_fit: str | None = None, school: list[str] = Query(default=[]),
         major: list[str] = Query(default=[]), degree: list[str] = Query(default=[]),
         hospital: list[str] = Query(default=[]), channel: list[str] = Query(default=[]),
-        work_type: list[str] = Query(default=[]), certificate: str | None = None,
+        work_type: list[str] = Query(default=[]), gender: list[str] = Query(default=[]),
+        certificate: str | None = None,
         years_min: str | None = None, years_max: str | None = None,
         available_by: str | None = None):
     try:
@@ -224,10 +225,11 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         "cv_evaluation": sorted({item.cv_evaluation or "chua_danh_gia" for _, item in entries}),
         **{field: _facet(records, source) for field, source in {
             "school": "school", "major": "major", "degree": "highest_degree",
-            "hospital": "hospital", "channel": "channel", "work_type": "work_type"}.items()}}
+            "hospital": "hospital", "channel": "channel", "work_type": "work_type",
+            "gender": "gender"}.items()}}
     needle = _fold(q.strip())
     selections = {"school": school, "major": major, "highest_degree": degree,
-        "hospital": hospital, "channel": channel, "work_type": work_type}
+        "hospital": hospital, "channel": channel, "work_type": work_type, "gender": gender}
     entries = [(record, item) for record, item in entries if (not needle or needle in _fold(item.name)
         or needle in _fold(item.code)) and (position is None or item.position == position)
         and (doc_status is None or item.doc_status == doc_status)

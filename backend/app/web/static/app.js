@@ -312,7 +312,7 @@ function resetCandidateFilters() {
   const position = byId("position");
   position.value = "";
   position.length = 1;
-  for (const id of ["school", "major", "degree", "hospital", "channel", "work-type"]) {
+  for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]) {
     for (const option of byId(id).options) option.selected = false;
   }
   for (const id of ["certificate", "years-min", "years-max", "available-by"]) byId(id).value = "";
@@ -324,7 +324,7 @@ function selectedValues(id) {
 }
 
 function activeAdvancedFilterCount() {
-  const multiple = ["school", "major", "degree", "hospital", "channel", "work-type"]
+  const multiple = ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]
     .reduce((count, id) => count + selectedValues(id).length, 0);
   return multiple + ["certificate", "years-min", "years-max", "available-by"]
     .filter((id) => byId(id).value).length;
@@ -590,7 +590,8 @@ function renderList(data) {
   }
   if (data.facets) {
     for (const [id, key] of [["school", "school"], ["major", "major"], ["degree", "degree"],
-      ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"]]) {
+      ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"],
+      ["gender", "gender"]]) {
       if (!Array.isArray(data.facets[key])) continue;
       const selected = new Set(selectedValues(id));
       byId(id).replaceChildren(...(data.facets[key] || []).map((facet) => {
@@ -1164,7 +1165,8 @@ async function loadCandidates() {
     if (byId(id).value) params.set(key, byId(id).value);
   }
   for (const [id, key] of [["school", "school"], ["major", "major"], ["degree", "degree"],
-    ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"]]) {
+    ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"],
+    ["gender", "gender"]]) {
     for (const value of selectedValues(id)) params.append(key, value);
   }
   for (const [id, key] of [["certificate", "certificate"], ["years-min", "years_min"],
@@ -1562,7 +1564,7 @@ for (const id of ["position", "doc-status", "evaluation"]) {
   });
 }
 
-for (const id of ["school", "major", "degree", "hospital", "channel", "work-type",
+for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender",
   "certificate", "years-min", "years-max", "available-by"]) {
   byId(id).addEventListener("change", () => {
     page = 1;

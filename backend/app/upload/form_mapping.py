@@ -51,6 +51,7 @@ MAJOR = "Chuyên ngành đào tạo:"
 CHANNEL = "Anh/Chị biết đến tin tuyển dụng qua kênh nào?"
 WORK_TYPE = "Hình thức làm việc Anh/Chị mong muốn:"
 AVAILABLE_FROM = "Thời gian có thể nhận việc:"
+GENDER = "Giới tính:"
 
 # These source columns are intentionally never represented by CandidateRecord.
 SENSITIVE_HEADERS = frozenset({
@@ -104,6 +105,7 @@ class CandidateRecord:
     channel: str = ""
     work_type: str = ""
     available_from: str = ""
+    gender: str = "Không rõ"
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -239,6 +241,7 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
             school=value(row, SCHOOL), major=value(row, MAJOR),
             channel=value(row, CHANNEL), work_type=value(row, WORK_TYPE),
             available_from=value(row, AVAILABLE_FROM),
+            gender=value(row, GENDER) or "Không rõ",
         ))
     return records
 
