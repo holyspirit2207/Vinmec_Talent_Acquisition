@@ -161,6 +161,7 @@ def analyze(body: AIAnalyzeRequest, request: Request):
         fit = calculate_fit_estimate(criteria, payload["criteria"])
         payload = {**payload, "fit": fit}
         store.save_ai_fit(body.upload_id, body.candidate_id, fit)
+    payload = store.save_ai_result(body.upload_id, body.candidate_id, payload)
     return _analyze_response("ok", payload)
 
 

@@ -831,6 +831,10 @@ function renderDetail(item) {
   }
   renderDocumentTabs(item.files);
   initializeAiConsent(item);
+  if (item.ai_result) {
+    byId("ai-result").hidden = false;
+    renderAiResult(item.ai_result);
+  }
   updateCandidateNavigation(item.code);
 }
 
@@ -1339,6 +1343,9 @@ function initializeAiConsent(item) {
 }
 
 function renderAiResult(result) {
+  const created = new Date(result.created_at);
+  byId("ai-result-time").textContent = Number.isNaN(created.getTime()) ? ""
+    : `Kết quả AI lúc ${created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
   byId("ai-summary").textContent = String(result.summary || "");
   const fit = result.fit;
   byId("ai-fit-card").hidden = !fit;

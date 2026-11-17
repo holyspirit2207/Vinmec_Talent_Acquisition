@@ -183,6 +183,7 @@ class CandidateDetail(FrozenModel):
     fit: CandidateFitDetail = CandidateFitDetail(
         percent=None, met=0, known=0, unknown=0, criteria=())
     ai_fit: dict[str, Any] | None = None
+    ai_result: dict[str, Any] | None = None
 
 
 class ResultStatus(str, Enum):
