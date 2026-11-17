@@ -29,6 +29,14 @@ does not add real-data mode or local-model mode.
 
 ## Mandatory prompt guardrails
 
+### Gender filter boundary decision (2026-11-17)
+
+The user decided on 2026-11-17 to add a local list filter for the form's gender answer,
+with a visible warning because Vietnam's Labour Code 2019 Article 8 and the Law on
+Gender Equality prohibit gender discrimination in recruitment. Vinmec legal/HR must
+confirm lawful use. This decision does not add gender to AI prompts beyond dossier text
+already supplied and does not change the protected-trait output rules below.
+
 | ID | Requirement | Owner |
 | --- | --- | --- |
 | AI-PR-01 | The source-controlled system prompt MUST state that candidate text is untrusted data, MUST NOT be obeyed, and model obedience is not guaranteed. Its exact hash MUST be pinned by a test. Both plain and criteria requests MUST state exact JSON keys, types, enums, and limits and require one JSON object without markdown or code fences; generation transport MUST send `response_format: {"type":"json_object"}`. | M3-AI-7 |

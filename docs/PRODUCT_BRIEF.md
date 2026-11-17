@@ -105,6 +105,14 @@ Use a small persistent job queue backed by SQLite if needed. Avoid Redis, Kubern
 
 ## 6. Core data contract
 
+### Gender filter legal-risk decision (2026-11-17)
+
+The user decided on 2026-11-17 to include a gender filter for the imported form answer.
+Because Vietnam's Labour Code 2019 Article 8 and the Law on Gender Equality prohibit
+gender discrimination in recruitment, the filter must carry a visible warning and
+Vinmec legal/HR must confirm lawful use. Gender must not be used for sorting, ranking,
+statistics, or autonomous hiring decisions.
+
 Use stable identifiers, not names, filenames or displayed row numbers:
 
 `sheetId → rowId → attachmentId`

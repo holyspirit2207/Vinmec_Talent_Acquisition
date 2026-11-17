@@ -111,6 +111,7 @@ class CandidateFacets(FrozenModel):
     hospital: list[CandidateFacetValue]
     channel: list[CandidateFacetValue]
     work_type: list[CandidateFacetValue]
+    gender: list[CandidateFacetValue] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class CandidateCounts(FrozenModel):
