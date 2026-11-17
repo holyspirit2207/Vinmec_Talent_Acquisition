@@ -146,7 +146,9 @@ def generate_vinmec_form(out: Path | str, row_count: int = 30, seed: int = 2207)
             "Không cung cấp", "Chuyên ngành minh họa", "Chưa", f"{1 + index % 28:02}/01/{1970 + index % 30}",
             f"000{number:009}", "Trường minh họa", "Không áp dụng" if index % 2 else "12/2027",
             f"{1 + index % 28:02}/02/2020" if index % 2 else "", "SYN-CME minh họa",
-            "Trong 30 ngày", str(10 + index % 20), str(15 + index % 20), "Kênh minh họa",
+            "Bất cứ khi nào có thể nhận việc" if index % 2 else "12/15/26",
+            str(10 + index % 20), str(15 + index % 20),
+            ("Website", "Giới thiệu", "Mạng xã hội")[index % 3],
             "Không áp dụng", "CBNV minh họa", "Có" if index % 2 else "Không", "Toàn thời gian",
         ])
     _xlsx(path, rows, sheet_name="Hệ thống ứng tuyển online Vinme", empty_sheets=("Comments",))

@@ -312,6 +312,26 @@ function resetCandidateFilters() {
   const position = byId("position");
   position.value = "";
   position.length = 1;
+  for (const id of ["school", "major", "degree", "hospital", "channel", "work-type"]) {
+    for (const option of byId(id).options) option.selected = false;
+  }
+  for (const id of ["certificate", "years-min", "years-max", "available-by"]) byId(id).value = "";
+  updateAdvancedFilterCount();
+}
+
+function selectedValues(id) {
+  return [...byId(id).selectedOptions].map((option) => option.value);
+}
+
+function activeAdvancedFilterCount() {
+  const multiple = ["school", "major", "degree", "hospital", "channel", "work-type"]
+    .reduce((count, id) => count + selectedValues(id).length, 0);
+  return multiple + ["certificate", "years-min", "years-max", "available-by"]
+    .filter((id) => byId(id).value).length;
+}
+
+function updateAdvancedFilterCount() {
+  byId("advanced-filter-toggle").value = `Bộ lọc nâng cao (${activeAdvancedFilterCount()})`;
 }
 
 function clearSessionUi(statusMessage) {
@@ -566,6 +586,19 @@ function renderList(data) {
       const option = make("option", value);
       option.value = value;
       byId("position").append(option);
+    }
+  }
+  if (data.facets) {
+    for (const [id, key] of [["school", "school"], ["major", "major"], ["degree", "degree"],
+      ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"]]) {
+      if (!Array.isArray(data.facets[key])) continue;
+      const selected = new Set(selectedValues(id));
+      byId(id).replaceChildren(...(data.facets[key] || []).map((facet) => {
+        const option = make("option", `${facet.value} (${facet.count})`);
+        option.value = facet.value;
+        option.selected = selected.has(facet.value);
+        return option;
+      }));
     }
   }
 }
@@ -1130,6 +1163,14 @@ async function loadCandidates() {
   for (const [id, key] of filters) {
     if (byId(id).value) params.set(key, byId(id).value);
   }
+  for (const [id, key] of [["school", "school"], ["major", "major"], ["degree", "degree"],
+    ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"]]) {
+    for (const value of selectedValues(id)) params.append(key, value);
+  }
+  for (const [id, key] of [["certificate", "certificate"], ["years-min", "years_min"],
+    ["years-max", "years_max"], ["available-by", "available_by"]]) {
+    if (byId(id).value) params.set(key, byId(id).value);
+  }
   if (byId("fit-sort").value) params.set("sort", byId("fit-sort").value);
   if (byId("min-fit").value) params.set("min_fit", byId("min-fit").value);
 
@@ -1520,6 +1561,29 @@ for (const id of ["position", "doc-status", "evaluation"]) {
     loadCandidates();
   });
 }
+
+for (const id of ["school", "major", "degree", "hospital", "channel", "work-type",
+  "certificate", "years-min", "years-max", "available-by"]) {
+  byId(id).addEventListener("change", () => {
+    page = 1;
+    updateAdvancedFilterCount();
+    loadCandidates();
+  });
+}
+
+byId("advanced-filter-toggle").addEventListener("click", () => {
+  const panel = byId("advanced-filter-panel");
+  panel.hidden = !panel.hidden;
+  byId("advanced-filter-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+});
+
+byId("reset-filters").addEventListener("click", () => {
+  resetCandidateFilters();
+  byId("fit-sort").value = "";
+  byId("min-fit").value = "";
+  storeFitState();
+  loadCandidates();
+});
 
 for (const id of ["fit-sort", "min-fit"]) {
   byId(id).addEventListener("change", () => {

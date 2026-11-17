@@ -96,10 +96,21 @@ class CandidateListItem(FrozenModel):
     ai_fit: CandidateAIFit = CandidateAIFit(percent=None)
 
 
+class CandidateFacetValue(FrozenModel):
+    value: str
+    count: int = Field(ge=1)
+
+
 class CandidateFacets(FrozenModel):
     position: list[str]
     doc_status: list[str]
     cv_evaluation: list[str]
+    school: list[CandidateFacetValue]
+    major: list[CandidateFacetValue]
+    degree: list[CandidateFacetValue]
+    hospital: list[CandidateFacetValue]
+    channel: list[CandidateFacetValue]
+    work_type: list[CandidateFacetValue]
 
 
 class CandidateCounts(FrozenModel):

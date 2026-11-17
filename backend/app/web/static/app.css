@@ -623,12 +623,69 @@ button:disabled {
 }
 
 .tools label,
+.advanced-filter-panel label,
 .way label {
   display: grid;
   gap: 4px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.advanced-filters {
+  margin-bottom: 14px;
+}
+
+.advanced-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.advanced-filter-actions input[type="button"] {
+  width: auto;
+  min-height: 44px;
+  padding: 0 15px;
+  font-weight: 700;
+  cursor: pointer;
+  border-color: var(--line);
+  border-radius: 10px;
+}
+
+.advanced-filter-panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+  padding: 14px;
+}
+
+.advanced-filter-panel select[multiple] {
+  min-height: 88px;
+  padding: 6px 11px;
+}
+
+.years-filter {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.years-filter legend {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 1270px) {
+  .advanced-filter-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .way input + label {

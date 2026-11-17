@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from datetime import date
+from collections import Counter
+from datetime import date, datetime
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
@@ -53,6 +54,36 @@ def _fold(value: str) -> str:
 
 def _error(status: int, code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
+
+
+def _integer_filter(value: str | None, code: str) -> int | JSONResponse | None:
+    try:
+        parsed = None if value in (None, "") else int(value)
+        if parsed is not None and not 0 <= parsed <= 100:
+            raise ValueError
+        return parsed
+    except (TypeError, ValueError):
+        return _error(422, code)
+
+
+def _available_date(value: object) -> date | None:
+    if not isinstance(value, str):
+        return None
+    folded = _fold(value)
+    if "bat cu khi nao" in folded and "nhan viec" in folded:
+        return date.today()
+    for pattern in ("%m/%d/%y", "%m/%d/%Y", "%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(value.strip(), pattern).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _facet(records: list[dict], field: str) -> list[dict]:
+    counts = Counter(value.strip() for record in records
+        if isinstance((value := record.get(field)), str) and value.strip())
+    return [{"value": value, "count": counts[value]} for value in sorted(counts)]
 
 
 def pdf_page_count(data: bytes) -> int | None:
@@ -115,7 +146,12 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         page_size: str = "25", q: str = "", position: str | None = None,
         doc_status: str | None = Query(None, pattern="^(du_ho_so|can_bo_sung)$"),
         cv_evaluation: str | None = None, sort: str | None = None,
-        min_fit: str | None = None):
+        min_fit: str | None = None, school: list[str] = Query(default=[]),
+        major: list[str] = Query(default=[]), degree: list[str] = Query(default=[]),
+        hospital: list[str] = Query(default=[]), channel: list[str] = Query(default=[]),
+        work_type: list[str] = Query(default=[]), certificate: str | None = None,
+        years_min: str | None = None, years_max: str | None = None,
+        available_by: str | None = None):
     try:
         page_size_value = int(page_size)
         if not 1 <= page_size_value <= 100:
@@ -124,12 +160,27 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         return _error(422, "invalid_page_size")
     if sort not in (None, "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc"):
         return _error(422, "invalid_sort")
+    min_fit_value = _integer_filter(min_fit, "invalid_min_fit")
+    if isinstance(min_fit_value, JSONResponse):
+        return min_fit_value
+    years_min_value = _integer_filter(years_min, "invalid_years_min")
+    if isinstance(years_min_value, JSONResponse):
+        return years_min_value
+    years_max_value = _integer_filter(years_max, "invalid_years_max")
+    if isinstance(years_max_value, JSONResponse):
+        return years_max_value
+    if years_min_value is not None and years_max_value is not None \
+            and years_min_value > years_max_value:
+        return _error(422, "invalid_years_range")
+    if certificate not in (None, "", "co", "chua", "khong_ro"):
+        return _error(422, "invalid_certificate")
     try:
-        min_fit_value = None if min_fit in (None, "") else int(min_fit)
-        if min_fit_value is not None and not 0 <= min_fit_value <= 100:
+        if available_by not in (None, "") and not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}", available_by):
             raise ValueError
+        available_by_value = None if available_by in (None, "") else date.fromisoformat(available_by)
     except (TypeError, ValueError):
-        return _error(422, "invalid_min_fit")
+        return _error(422, "invalid_available_by")
     try:
         if not valid_id(session_id):
             raise UploadError(404, "upload_not_found", "")
@@ -142,11 +193,12 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     except CompletenessConfigError as exc:
         return _error(500, exc.code)
 
+    records = meta.get("candidate_records", [])
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
-    codes = [record["candidate_code"] for record in meta.get("candidate_records", [])]
-    items = []
-    for record in meta.get("candidate_records", []):
+    codes = [record["candidate_code"] for record in records]
+    entries = []
+    for record in records:
         files = [item for item in attachments
             if attachment_owner(item, codes) == record["candidate_code"]]
         status = completeness(record["block"], record["position"],
@@ -162,19 +214,36 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             doc_total=doc_total, needs=needs, fit=_fit_summary(fit),
             ai_fit=CandidateAIFit(percent=meta.get("ai_fits", {}).get(
                 record["candidate_code"], {}).get("percent")))
-        items.append(item)
+        entries.append((record, item))
 
-    counts = {"all": len(items),
-        "du_ho_so": sum(item.doc_status == "du_ho_so" for item in items),
-        "can_bo_sung": sum(item.doc_status == "can_bo_sung" for item in items)}
-    facets = {"position": sorted({item.position for item in items if item.position}),
-        "doc_status": sorted({item.doc_status for item in items}),
-        "cv_evaluation": sorted({item.cv_evaluation or "chua_danh_gia" for item in items})}
+    counts = {"all": len(entries),
+        "du_ho_so": sum(item.doc_status == "du_ho_so" for _, item in entries),
+        "can_bo_sung": sum(item.doc_status == "can_bo_sung" for _, item in entries)}
+    facets = {"position": sorted({item.position for _, item in entries if item.position}),
+        "doc_status": sorted({item.doc_status for _, item in entries}),
+        "cv_evaluation": sorted({item.cv_evaluation or "chua_danh_gia" for _, item in entries}),
+        **{field: _facet(records, source) for field, source in {
+            "school": "school", "major": "major", "degree": "highest_degree",
+            "hospital": "hospital", "channel": "channel", "work_type": "work_type"}.items()}}
     needle = _fold(q.strip())
-    items = [item for item in items if (not needle or needle in _fold(item.name)
+    selections = {"school": school, "major": major, "highest_degree": degree,
+        "hospital": hospital, "channel": channel, "work_type": work_type}
+    entries = [(record, item) for record, item in entries if (not needle or needle in _fold(item.name)
         or needle in _fold(item.code)) and (position is None or item.position == position)
         and (doc_status is None or item.doc_status == doc_status)
-        and (cv_evaluation is None or (item.cv_evaluation or "chua_danh_gia") == cv_evaluation)]
+        and (cv_evaluation is None or (item.cv_evaluation or "chua_danh_gia") == cv_evaluation)
+        and all(not values or record.get(field, "") in values
+            for field, values in selections.items())
+        and (certificate in (None, "") or record.get("practising_certificate") == {
+            "co": True, "chua": False, "khong_ro": None}[certificate])
+        and (years_min_value is None and years_max_value is None or
+            isinstance(record.get("experience_years"), int)
+            and (years_min_value is None or record["experience_years"] >= years_min_value)
+            and (years_max_value is None or record["experience_years"] <= years_max_value))
+        and (available_by_value is None or
+            (_available_date(record.get("available_from")) is not None
+                and _available_date(record.get("available_from")) <= available_by_value))]
+    items = [item for _, item in entries]
     if min_fit_value is not None:
         items = [item for item in items
             if item.fit.percent is not None and item.fit.percent >= min_fit_value]
