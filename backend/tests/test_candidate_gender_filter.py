@@ -79,7 +79,8 @@ def test_gender_is_not_a_sort_option(tmp_path):
 def test_advanced_filter_shows_exact_legal_note():
     page = (Path(__file__).parents[1] / "app/web/static/index.html").read_text(encoding="utf-8")
     assert '<select id="gender" multiple>' in page
-    assert LEGAL_NOTE in re.sub(r"\s+", " ", page)
+    assert LEGAL_NOTE not in re.sub(r"\s+", " ", page)
+    assert "gender-legal-note" not in page
 
 
 def test_gender_is_only_present_when_already_in_dossier_prompt_text():

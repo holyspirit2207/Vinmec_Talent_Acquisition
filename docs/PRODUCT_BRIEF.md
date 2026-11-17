@@ -113,6 +113,8 @@ gender discrimination in recruitment, the filter must carry a visible warning an
 Vinmec legal/HR must confirm lawful use. Gender must not be used for sorting, ranking,
 statistics, or autonomous hiring decisions.
 
+Vinmec legal/HR confirmed the gender filter on 2026-11-17; on-screen note removed at the user's request.
+
 ### Approximate distance privacy boundary (2026-11-17)
 
 The form importer may parse `Địa chỉ hiện tại:` once to identify a province and an old
