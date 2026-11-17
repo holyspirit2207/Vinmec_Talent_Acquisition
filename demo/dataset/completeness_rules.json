@@ -10,7 +10,27 @@
       ],
       "optional": [],
       "min_experience_years": 3,
-      "min_education": "bachelor"
+      "min_education": "bachelor",
+      "fit_criteria": [
+        {
+          "id": "clinical_experience",
+          "label": "Kinh nghiệm lâm sàng phù hợp",
+          "description": "Kinh nghiệm làm việc liên quan trực tiếp đến vị trí ứng tuyển",
+          "weight": 40
+        },
+        {
+          "id": "specialty_match",
+          "label": "Chuyên khoa phù hợp khoa tuyển",
+          "description": "Chuyên khoa hoặc lĩnh vực trong CV khớp với khoa/phòng tuyển",
+          "weight": 30
+        },
+        {
+          "id": "cv_form_consistency",
+          "label": "CV khớp biểu mẫu",
+          "description": "Số năm kinh nghiệm, bằng cấp và nơi làm việc trong CV khớp với câu trả lời biểu mẫu",
+          "weight": 30
+        }
+      ]
     },
     "Điều dưỡng/KTV/Hộ sinh": {
       "required": [
@@ -20,7 +40,27 @@
       ],
       "optional": [],
       "min_experience_years": 1,
-      "min_education": "college"
+      "min_education": "college",
+      "fit_criteria": [
+        {
+          "id": "clinical_experience",
+          "label": "Kinh nghiệm lâm sàng phù hợp",
+          "description": "Kinh nghiệm làm việc liên quan trực tiếp đến vị trí ứng tuyển",
+          "weight": 40
+        },
+        {
+          "id": "specialty_match",
+          "label": "Chuyên khoa phù hợp khoa tuyển",
+          "description": "Chuyên khoa hoặc lĩnh vực trong CV khớp với khoa/phòng tuyển",
+          "weight": 30
+        },
+        {
+          "id": "cv_form_consistency",
+          "label": "CV khớp biểu mẫu",
+          "description": "Số năm kinh nghiệm, bằng cấp và nơi làm việc trong CV khớp với câu trả lời biểu mẫu",
+          "weight": 30
+        }
+      ]
     },
     "Dược sĩ": {
       "required": [
@@ -30,7 +70,27 @@
       ],
       "optional": [],
       "min_experience_years": 2,
-      "min_education": "bachelor"
+      "min_education": "bachelor",
+      "fit_criteria": [
+        {
+          "id": "clinical_experience",
+          "label": "Kinh nghiệm lâm sàng phù hợp",
+          "description": "Kinh nghiệm làm việc liên quan trực tiếp đến vị trí ứng tuyển",
+          "weight": 40
+        },
+        {
+          "id": "specialty_match",
+          "label": "Chuyên khoa phù hợp khoa tuyển",
+          "description": "Chuyên khoa hoặc lĩnh vực trong CV khớp với khoa/phòng tuyển",
+          "weight": 30
+        },
+        {
+          "id": "cv_form_consistency",
+          "label": "CV khớp biểu mẫu",
+          "description": "Số năm kinh nghiệm, bằng cấp và nơi làm việc trong CV khớp với câu trả lời biểu mẫu",
+          "weight": 30
+        }
+      ]
     }
   }
 }
