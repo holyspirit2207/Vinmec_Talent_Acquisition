@@ -98,6 +98,36 @@
         </label>
       </section>
 
+      <section class="advanced-filters list-view" aria-labelledby="advanced-filter-toggle">
+        <div class="advanced-filter-actions">
+          <input id="advanced-filter-toggle" type="button" aria-expanded="false"
+            aria-controls="advanced-filter-panel" value="Bộ lọc nâng cao (0)">
+          <input id="reset-filters" type="button" value="Xoá bộ lọc">
+        </div>
+        <div id="advanced-filter-panel" class="card advanced-filter-panel" hidden>
+          <label for="school">Trường học<select id="school" multiple></select></label>
+          <label for="major">Chuyên ngành<select id="major" multiple></select></label>
+          <label for="degree">Bằng cấp<select id="degree" multiple></select></label>
+          <label for="hospital">Bệnh viện<select id="hospital" multiple></select></label>
+          <label for="channel">Kênh tuyển dụng<select id="channel" multiple></select></label>
+          <label for="work-type">Hình thức làm việc<select id="work-type" multiple></select></label>
+          <label for="certificate">Chứng chỉ hành nghề
+            <select id="certificate">
+              <option value="">Tất cả</option><option value="co">Đã có</option>
+              <option value="chua">Chưa có</option><option value="khong_ro">Không rõ</option>
+            </select>
+          </label>
+          <fieldset class="years-filter">
+            <legend>Số năm kinh nghiệm</legend>
+            <label for="years-min">Từ<input id="years-min" type="number" min="0" max="100"></label>
+            <label for="years-max">Đến<input id="years-max" type="number" min="0" max="100"></label>
+          </fieldset>
+          <label for="available-by">Có thể nhận việc trước ngày
+            <input id="available-by" type="date">
+          </label>
+        </div>
+      </section>
+
       <section id="quick-filters" class="quick-filters list-view"
         aria-label="Lọc nhanh tình trạng hồ sơ"></section>
 

@@ -132,7 +132,9 @@ def test_filters_combine_with_and_and_facets_are_distinct(tmp_path):
         cv_evaluation="chua_danh_gia").json()
     assert [item["code"] for item in body["items"]] == ["UV-00002"]
     assert body["facets"] == {"position": ["A", "B"], "doc_status": ["can_bo_sung"],
-        "cv_evaluation": ["chua_danh_gia", "Đạt"]}
+        "cv_evaluation": ["chua_danh_gia", "Đạt"], "school": [], "major": [],
+        "degree": [], "hospital": [{"value": "Synthetic", "count": 3}],
+        "channel": [], "work_type": []}
 
 
 def test_fit_sort_filter_are_before_pagination_stable_and_null_last(tmp_path):

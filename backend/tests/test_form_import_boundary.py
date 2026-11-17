@@ -118,11 +118,12 @@ def test_candidate_record_has_no_sensitive_source_fields():
     assert not {"licence_number", "email", "phone", "address", "birth_date",
         "identity_number", "current_income", "desired_income", "employee_info"} & names
     assert len(SENSITIVE_HEADERS) == 10
-    assert len(names) == 15
+    assert len(names) == 20
     assert names - {"candidate_code", "full_name", "hospital", "block", "position",
         "department", "licence_present", "experience_years", "highest_degree",
         "practising_certificate", "consent"} == {"cv_evaluation", "interview_result",
-        "submitted_date", "experience_summary"}
+        "submitted_date", "experience_summary", "school", "major", "channel",
+        "work_type", "available_from"}
 
 
 @pytest.mark.parametrize(("header", "attribute"), [

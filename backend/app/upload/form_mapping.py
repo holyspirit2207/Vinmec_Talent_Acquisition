@@ -46,6 +46,11 @@ CV_EVALUATION = "Đánh giá CV"
 INTERVIEW_RESULT = "Kết quả phỏng vấn"
 SUBMITTED_DATE = "Ngày nộp CV"
 EXPERIENCE_SUMMARY = "Tóm tắt về kinh nghiệm của Anh/Chị:"
+SCHOOL = "Tên trường học:"
+MAJOR = "Chuyên ngành đào tạo:"
+CHANNEL = "Anh/Chị biết đến tin tuyển dụng qua kênh nào?"
+WORK_TYPE = "Hình thức làm việc Anh/Chị mong muốn:"
+AVAILABLE_FROM = "Thời gian có thể nhận việc:"
 
 # These source columns are intentionally never represented by CandidateRecord.
 SENSITIVE_HEADERS = frozenset({
@@ -94,6 +99,11 @@ class CandidateRecord:
     interview_result: str
     submitted_date: str
     experience_summary: str
+    school: str = ""
+    major: str = ""
+    channel: str = ""
+    work_type: str = ""
+    available_from: str = ""
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -226,6 +236,9 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
             interview_result=_approved_evaluation(value(row, INTERVIEW_RESULT)),
             submitted_date=_date(value(row, SUBMITTED_DATE)),
             experience_summary=unchanged(row, EXPERIENCE_SUMMARY),
+            school=value(row, SCHOOL), major=value(row, MAJOR),
+            channel=value(row, CHANNEL), work_type=value(row, WORK_TYPE),
+            available_from=value(row, AVAILABLE_FROM),
         ))
     return records
 

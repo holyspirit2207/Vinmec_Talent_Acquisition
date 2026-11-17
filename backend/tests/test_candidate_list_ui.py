@@ -68,6 +68,30 @@ def test_filters_paging_and_empty_action():
     assert "aria-live" in HTML
 
 
+def test_advanced_filters_are_accessible_collapsed_and_vietnamese():
+    assert 'id="advanced-filter-panel" class="card advanced-filter-panel" hidden' in HTML
+    assert 'aria-controls="advanced-filter-panel"' in HTML
+    for marker in ("Bộ lọc nâng cao (0)", "Xoá bộ lọc", "Trường học", "Chuyên ngành",
+            "Bằng cấp", "Bệnh viện", "Kênh tuyển dụng", "Hình thức làm việc",
+            "Chứng chỉ hành nghề", "Số năm kinh nghiệm", "Có thể nhận việc trước ngày"):
+        assert marker in HTML
+    assert 'setAttribute("aria-expanded"' in JS
+
+
+def test_advanced_filters_use_repeatable_server_queries_and_reset():
+    assert "params.append(key, value)" in JS
+    for key in ("school", "major", "degree", "hospital", "channel", "work_type",
+            "certificate", "years_min", "years_max", "available_by"):
+        assert f'"{key}"' in JS
+    assert "activeAdvancedFilterCount" in JS and "resetCandidateFilters()" in JS
+
+
+def test_advanced_panel_has_narrow_width_overflow_protection():
+    assert "@media (max-width: 1270px)" in CSS
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in CSS
+    assert "overflow-x: clip" in CSS
+
+
 def test_empty_action_is_idempotent_and_removed_for_populated_results():
     harness = r'''
 class Node {
