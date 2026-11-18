@@ -792,6 +792,7 @@ button:disabled {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+  align-items: start;
   margin-top: 10px;
   padding: 14px;
 }
@@ -799,9 +800,14 @@ button:disabled {
 .facet-filter {
   display: grid;
   gap: 4px;
+  align-self: start;
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.facet-filter > span {
+  display: none;
 }
 
 .facet-filter summary {
@@ -827,7 +833,8 @@ button:disabled {
 .facet-options label {
   grid-template-columns: auto 1fr;
   align-items: center;
-  padding: 6px;
+  min-height: 24px;
+  padding: 4px 6px;
   color: var(--ink);
   font-size: 14px;
   cursor: pointer;
@@ -835,6 +842,7 @@ button:disabled {
 
 .facet-options input {
   width: auto;
+  min-height: auto;
 }
 
 .years-filter {
@@ -1047,17 +1055,52 @@ input[type="file"] {
 }
 
 .quick-view-button {
+  width: 44px;
+  height: 44px;
   min-width: 44px;
   min-height: 44px;
   margin-left: auto;
-  padding: 0 10px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   white-space: nowrap;
+  flex: none;
+}
+
+.quick-view-button svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 
 @media (min-width: 1181px) {
-  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) {
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])),
+  .candidate-list-layout.panel-open {
     grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 420px);
     align-items: start;
+  }
+
+  .candidate-list-layout.panel-open th:nth-child(3),
+  .candidate-list-layout.panel-open td:nth-child(3),
+  .candidate-list-layout.panel-open th:nth-child(6),
+  .candidate-list-layout.panel-open td:nth-child(6),
+  .candidate-list-layout.panel-open th:nth-child(9),
+  .candidate-list-layout.panel-open td:nth-child(9),
+  .candidate-list-layout.panel-open td[data-label="Kinh nghiệm"],
+  .candidate-list-layout.panel-open td[data-label="AI ước tính"],
+  .candidate-list-layout.panel-open td[data-label="Đánh giá"],
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(3),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(3),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(6),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(6),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(9),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(9),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="Kinh nghiệm"],
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="AI ước tính"],
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="Đánh giá"] {
+    display: none;
   }
 }
 
@@ -1109,6 +1152,12 @@ th {
   display: flex;
   gap: 8px;
   align-items: center;
+  min-width: 0;
+}
+
+.person > span {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .avatar {
