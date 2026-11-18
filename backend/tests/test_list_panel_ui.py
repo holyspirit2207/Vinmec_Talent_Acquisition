@@ -55,7 +55,7 @@ def test_panel_and_row_selection_are_accessible_without_eye_button():
     assert 'row.setAttribute("aria-selected", "false")' in render
     assert 'event.target.closest("a, button")' in render
     assert 'openQuickView(item, row, row)' in render
-    assert 'if (typeof openQuickView !== "function")' in render
+    assert "quick-view-button" not in render
 
 
 def test_panel_uses_encoded_detail_get_and_ignores_stale_responses():
@@ -69,7 +69,7 @@ def test_panel_uses_encoded_detail_get_and_ignores_stale_responses():
 
 def test_row_selection_focuses_panel_and_list_changes_reselect_first_row():
     render = _function("renderList")
-    assert 'byId("quick-view-heading").focus()' in JS
+    assert ".focus()" not in _function("openQuickView")
     assert 'openQuickView(data.items[0], body.children[0], body.children[0])' in render
 
 

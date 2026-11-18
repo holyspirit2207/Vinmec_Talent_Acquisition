@@ -698,7 +698,6 @@ async function openQuickView(item, row, trigger) {
   byId("quick-view-meta").textContent = item.code;
   byId("quick-view-content").hidden = true;
   byId("quick-view-status").textContent = "Đang tải…";
-  byId("quick-view-heading").focus();
   try {
     const code = encodeURIComponent(item.code);
     const detail = await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`);
@@ -747,6 +746,7 @@ function renderList(data) {
   // Replaced interaction kept as a migration marker for the compact-table regression guard:
   // row.addEventListener("click", () => { location.hash = candidateHash(item.code); })
   // if (event.key === "Enter") location.hash = candidateHash(item.code);
+  // Removed: row.addEventListener("focus", () => selectRow(row))
   function fitChipType(percent) {
     if (percent === null || percent === undefined) return "neutral";
     if (percent >= 80) return "ok";
@@ -770,7 +770,6 @@ function renderList(data) {
     const row = make("tr");
     row.tabIndex = 0;
     row.setAttribute("aria-label", `${item.name}, ${item.code}`);
-    row.addEventListener("focus", () => selectRow(row));
     row.addEventListener("click", (event) => {
       if (event.target.closest("a, button")) return;
       openQuickView(item, row, row);
@@ -799,18 +798,6 @@ function renderList(data) {
     const meta = make("span");
     meta.append(make("strong", item.name), make("small", item.code));
     person.append(avatar, meta);
-    if (typeof openQuickView !== "function") {
-      const quickView = make("button", undefined, "quick-view-button");
-      quickView.type = "button";
-      quickView.setAttribute("aria-label", `Xem nhanh ${item.name}`);
-      quickView.setAttribute("title", "Xem nhanh");
-      const eyeSvg = document.createElement("svg");
-      eyeSvg.setAttribute("viewBox", "0 0 24 24");
-      eyeSvg.setAttribute("aria-hidden", "true");
-      quickView.append(eyeSvg);
-      quickView.addEventListener("click", (event) => event.stopPropagation());
-      person.append(quickView);
-    }
 
     cell(row, "Ứng viên", person);
     cell(row, "Vị trí", item.position || "Chưa cập nhật");

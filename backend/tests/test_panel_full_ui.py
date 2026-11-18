@@ -23,15 +23,29 @@ def _function(name: str) -> str:
 
 def test_row_click_keyboard_arrows_and_default_selection_open_panel():
     render = _function("renderList")
+    open_panel = _function("openQuickView")
     assert "row.tabIndex = 0" in render
     assert 'row.setAttribute("aria-selected", "false")' in render
     assert 'event.target.closest("a, button")' in render
     assert 'event.key === "Enter" || event.key === " "' in render
     assert 'event.key === "ArrowUp" || event.key === "ArrowDown"' in render
-    assert "next.focus()" in render
+    arrow_start = render.index('if (event.key === "ArrowUp" || event.key === "ArrowDown")')
+    arrow_code = render[arrow_start:render.index("    });", arrow_start)]
+    assert arrow_code.index("next.focus()") < arrow_code.index("openQuickView(nextItem, next, next)")
+    assert ".focus()" not in open_panel
+    assert not re.search(r'^\s*row\.addEventListener\("focus"', render, re.M)
     assert 'openQuickView(data.items[0], body.children[0], body.children[0])' in render
-    assert 'if (typeof openQuickView !== "function")' in render
+    assert "quick-view-button" not in render and "quick-view-button" not in CSS
     assert 'tbody tr[aria-selected="true"] td' in CSS
+
+
+def test_enter_and_space_each_load_the_focused_row_without_moving_focus():
+    render = _function("renderList")
+    key_start = render.index('if (event.key === "Enter" || event.key === " ")')
+    key_code = render[key_start:render.index("      }", key_start)]
+    assert "event.preventDefault()" in key_code
+    assert "openQuickView(item, row, row)" in key_code
+    assert ".focus()" not in key_code
 
 
 def test_panel_is_sticky_only_above_1180_and_list_columns_shrink():

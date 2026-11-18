@@ -1092,15 +1092,6 @@ input[type="file"] {
 .quick-view-actions { display: flex; gap: 8px; border-bottom: 0; }
 .quick-view-actions .primary-link { flex: 1; }
 
-/* Legacy test-harness fallback is never rendered when the panel loader exists. */
-.quick-view-button {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-}
-
 .primary-link {
   display: flex;
   align-items: center;
@@ -1584,7 +1575,6 @@ tbody tr[tabindex] {
     overflow: visible;
   }
 
-  .quick-view-button,
   .candidate-quick-view {
     display: none;
   }
