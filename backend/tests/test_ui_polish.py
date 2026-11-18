@@ -8,7 +8,9 @@ Verifies:
 3. Advanced filters: duplicate visible span label hidden, summary preserved,
    dropdowns top-aligned (align-items/align-self: start), compact option rows
    (~4px padding, >=24px tall).
-4. Unchanged mobile layout at <=860px and clean JS parsing via node --check.
+4. Applicant column keeps enough width for two-line names with the panel closed
+   and open, while the mobile layout at <=860px remains unchanged.
+5. Clean JS parsing via node --check.
 """
 
 from html.parser import HTMLParser
@@ -135,6 +137,24 @@ def test_mobile_and_baseline_layouts_preserved():
     mobile_css = CSS[mobile_start:]
     assert ".quick-view-button" in mobile_css and ".candidate-quick-view" in mobile_css
     assert "display: none" in mobile_css
+
+
+def test_applicant_column_width_applies_with_panel_closed_and_open():
+    """Desktop applicant cells retain 190px in both panel states without changing mobile."""
+    desktop_start = CSS.index("@media (min-width: 861px) {")
+    desktop_end = CSS.find("@media", desktop_start + 1)
+    desktop_css = CSS[desktop_start:desktop_end]
+    width_rule = re.search(
+        r"\.table-scroll\s+th:first-child\s*,\s*"
+        r"\.table-scroll\s+td:first-child\s*\{([^}]+)\}",
+        desktop_css,
+    )
+
+    assert width_rule is not None
+    assert "min-width: 190px" in width_rule.group(1)
+    assert ".panel-open" not in width_rule.group(0), (
+        "Applicant width must apply whether the quick-view panel is closed or open"
+    )
 
 
 def test_render_list_with_icon_button_executes_in_node():

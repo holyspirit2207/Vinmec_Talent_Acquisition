@@ -1207,6 +1207,11 @@ tbody tr[tabindex] {
 }
 
 @media (min-width: 861px) {
+  .table-scroll th:first-child,
+  .table-scroll td:first-child {
+    min-width: 190px;
+  }
+
   .table-scroll td:nth-child(8) {
     max-width: 180px;
     font-size: 13px;
