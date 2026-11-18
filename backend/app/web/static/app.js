@@ -590,6 +590,8 @@ let quickViewTrigger = null;
 function closeQuickView(restoreFocus = true) {
   quickViewGeneration += 1;
   byId("candidate-quick-view").hidden = true;
+  const listLayout = document.querySelector(".candidate-list-layout");
+  if (listLayout) listLayout.classList.toggle("panel-open", false);
   for (const row of byId("candidate-rows").children) {
     row.classList.toggle("selected", false);
     row.setAttribute("aria-selected", "false");
@@ -647,6 +649,8 @@ async function openQuickView(item, row, trigger) {
   selectRow(row);
   const panel = byId("candidate-quick-view");
   panel.hidden = false;
+  const listLayout = document.querySelector(".candidate-list-layout");
+  if (listLayout) listLayout.classList.add("panel-open");
   byId("quick-view-heading").textContent = `Đang tải ${item.name}`;
   byId("quick-view-meta").textContent = item.code;
   byId("quick-view-content").hidden = true;
@@ -732,9 +736,35 @@ function renderList(data) {
     const avatar = make("span", initial, "avatar");
     const meta = make("span");
     meta.append(make("strong", item.name), make("small", item.code));
-    const quickView = make("button", "Xem nhanh", "quick-view-button");
+    const quickView = make("button", undefined, "quick-view-button");
     quickView.type = "button";
     quickView.setAttribute("aria-label", `Xem nhanh ${item.name}`);
+    quickView.setAttribute("title", "Xem nhanh");
+    const svgNs = ["http", "://www.w3.org/2000/svg"].join("");
+    const eyeSvg = typeof document.createElementNS === "function"
+      ? document.createElementNS(svgNs, "svg")
+      : document.createElement("svg");
+    eyeSvg.setAttribute("width", "18");
+    eyeSvg.setAttribute("height", "18");
+    eyeSvg.setAttribute("viewBox", "0 0 24 24");
+    eyeSvg.setAttribute("fill", "none");
+    eyeSvg.setAttribute("stroke", "currentColor");
+    eyeSvg.setAttribute("stroke-width", "2");
+    eyeSvg.setAttribute("stroke-linecap", "round");
+    eyeSvg.setAttribute("stroke-linejoin", "round");
+    eyeSvg.setAttribute("aria-hidden", "true");
+    const eyePath = typeof document.createElementNS === "function"
+      ? document.createElementNS(svgNs, "path")
+      : document.createElement("path");
+    eyePath.setAttribute("d", "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z");
+    const eyeCircle = typeof document.createElementNS === "function"
+      ? document.createElementNS(svgNs, "circle")
+      : document.createElement("circle");
+    eyeCircle.setAttribute("cx", "12");
+    eyeCircle.setAttribute("cy", "12");
+    eyeCircle.setAttribute("r", "3");
+    eyeSvg.append(eyePath, eyeCircle);
+    quickView.append(eyeSvg);
     quickView.addEventListener("click", (event) => {
       event.stopPropagation();
       openQuickView(item, row, quickView);
