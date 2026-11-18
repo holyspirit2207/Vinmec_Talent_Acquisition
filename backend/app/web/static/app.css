@@ -1811,3 +1811,27 @@ tbody tr[tabindex] {
 }
 .login form { display: grid; gap: .75rem; }
 .login input, .login button { box-sizing: border-box; width: 100%; min-height: 2.75rem; }
+
+#quick-view-evaluation-editor,
+#detail-evaluation-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.hr-evaluation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#quick-view-evaluation-editor input,
+#detail-evaluation-editor input {
+  min-width: 0;
+  width: 100%;
+}
+
+.hr-evaluation-actions + small:empty,
+#quick-view-evaluation-editor [role="status"]:empty,
+#detail-evaluation-editor [role="status"]:empty {
+  margin: 0;
+}

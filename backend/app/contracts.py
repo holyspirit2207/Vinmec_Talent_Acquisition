@@ -176,6 +176,7 @@ class CandidateDetail(FrozenModel):
     channel: str
     doc_status: str
     cv_evaluation: str | None
+    evaluation_source: Literal["saved", "sheet"] = "sheet"
     interview_result: str | None
     files: list[CandidateDetailFile]
     checklist: tuple[CandidateChecklistItem, ...]

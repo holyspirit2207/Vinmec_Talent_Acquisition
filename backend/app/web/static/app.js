@@ -610,6 +610,74 @@ function closeQuickView(restoreFocus = true) {
   quickViewTrigger = null;
 }
 
+function renderEvaluationEditor(id, item, quickViewValue) {
+  const editor = byId(id);
+  editor.replaceChildren();
+  if (demoMode) {
+    if (!quickViewValue) editor.append(make("p", item.cv_evaluation || "Chưa đánh giá"));
+    editor.append(make("small", "Bản demo chỉ đọc."));
+    return;
+  }
+
+  const label = make("label", "Đánh giá CV");
+  const input = make("input");
+  input.type = "text";
+  input.id = `${id}-input`;
+  input.setAttribute("list", "hr-evaluation-suggestions");
+  label.htmlFor = input.id;
+  const save = make("button", "Lưu", "primary");
+  const reset = make("button", "Dùng giá trị trong bảng tính", "ghost");
+  save.type = reset.type = "button";
+  const note = make("small");
+  const status = make("p");
+  status.setAttribute("role", "status");
+  const actions = make("div", undefined, "hr-evaluation-actions");
+  actions.append(save, reset);
+  editor.append(label, input, actions, note, status);
+
+  function show(value, source) {
+    input.value = value || "";
+    reset.hidden = source !== "saved";
+    note.textContent = reset.hidden ? "" : "Đã lưu trên máy này";
+    if (quickViewValue) quickViewValue.textContent = value || "Chưa đánh giá";
+  }
+  show(item.cv_evaluation, item.evaluation_source);
+
+  const sessionId = uploadSessionId;
+  async function update(method) {
+    if (save.disabled || uploadSessionId !== sessionId || editor.closest("[hidden]")) return;
+    save.disabled = reset.disabled = input.disabled = true;
+    status.textContent = "";
+    try {
+      const path = `/api/candidates/${encodeURIComponent(item.code)}/evaluation?`
+        + new URLSearchParams({ session_id: sessionId });
+      const result = await json(path, method === "PUT" ? {
+        method, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ evaluation: input.value })
+      } : { method });
+      if (editor.contains(input)) show(result.evaluation, result.source);
+      if (uploadSessionId === sessionId) await loadCandidates(true);
+    } catch (error) {
+      status.textContent = error.message === "invalid_evaluation"
+        ? "Đánh giá không hợp lệ. Để bỏ giá trị đã lưu, chọn Dùng giá trị trong bảng tính."
+        : error.message;
+    } finally {
+      save.disabled = reset.disabled = input.disabled = false;
+      if (editor.contains(input) && !editor.closest("[hidden]") && document.activeElement === document.body) {
+        input.focus();
+      }
+    }
+  }
+  save.addEventListener("click", () => update("PUT"));
+  reset.addEventListener("click", () => update("DELETE"));
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      update("PUT");
+    }
+  });
+}
+
 function renderQuickView(item) {
   byId("quick-view-heading").textContent = item.name;
   byId("quick-view-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
@@ -685,7 +753,9 @@ function renderQuickView(item) {
     row.append(cell);
     return [row];
   })()));
-  byId("quick-view-evaluation").textContent = item.cv_evaluation || "Chưa đánh giá";
+  const evaluation = byId("quick-view-evaluation");
+  evaluation.textContent = item.cv_evaluation || "Chưa đánh giá";
+  renderEvaluationEditor("quick-view-evaluation-editor", item, evaluation);
   byId("quick-view-profile").href = `#${candidateHash(item.code)}`;
   const cv = Array.isArray(item.files) ? item.files.find((file) => file.bucket === "cv") : null;
   const cvLink = byId("quick-view-cv");
@@ -752,6 +822,7 @@ function restoreFitState() {
 }
 
 function renderList(data) {
+  const preserveQuickView = data.preserveQuickView;
   // Replaced interaction kept as a migration marker for the compact-table regression guard:
   // row.addEventListener("click", () => { location.hash = candidateHash(item.code); })
   // if (event.key === "Enter") location.hash = candidateHash(item.code);
@@ -878,7 +949,11 @@ function renderList(data) {
     body.append(row);
   }
 
-  if (data.items.length && typeof openQuickView === "function") {
+  if (preserveQuickView && quickViewCandidateCode) {
+    const index = data.items.findIndex((item) => item.code === quickViewCandidateCode);
+    quickViewTrigger = body.children[index] || null;
+    selectRow(quickViewTrigger);
+  } else if (!preserveQuickView && data.items.length && typeof openQuickView === "function") {
     openQuickView(data.items[0], body.children[0], body.children[0]);
   }
 
@@ -1151,12 +1226,11 @@ function renderDetail(item) {
   renderFacts(item);
   const evaluation = byId("detail-evaluation");
   evaluation.replaceChildren();
-  for (const [label, value] of [["Đánh giá CV", item.cv_evaluation], ["Kết quả phỏng vấn", item.interview_result]]) {
-    const line = make("p");
-    line.append(make("strong", `${label}: `), value
-      ? document.createTextNode(value) : chip("Chưa đánh giá", "neutral"));
-    evaluation.append(line);
-  }
+  renderEvaluationEditor("detail-evaluation-editor", item);
+  const line = make("p");
+  line.append(make("strong", "Kết quả phỏng vấn: "), item.interview_result
+    ? document.createTextNode(item.interview_result) : chip("Chưa đánh giá", "neutral"));
+  evaluation.append(line);
   renderDocumentTabs(item.files);
   initializeAiConsent(item);
   if (item.ai_result) {
@@ -1478,15 +1552,16 @@ async function saveRules() {
   }
 }
 
-async function loadCandidates() {
-  closeQuickView(false);
+async function loadCandidates(preserveQuickView = false) {
+  if (!preserveQuickView) closeQuickView(false);
   if (!uploadSessionId) {
     renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
     return;
   }
 
+  const sessionId = uploadSessionId;
   const params = new URLSearchParams({
-    session_id: uploadSessionId,
+    session_id: sessionId,
     page: String(page),
     page_size: String(pageSize)
   });
@@ -1522,14 +1597,20 @@ async function loadCandidates() {
       json(`/api/candidates?${evaluationParams}&cv_evaluation=chua_danh_gia`)
     ]);
     data.evaluationCounts = { da_danh_gia: evaluated.total, chua_danh_gia: unevaluated.total };
-    renderList(data);
+    if (sessionId !== uploadSessionId) return;
+    const suggestions = new Set(["Phù hợp, mời phỏng vấn", "Chưa có nhu cầu vị trí này", "Không phù hợp",
+      ...data.facets.cv_evaluation.filter((value) => value !== "chua_danh_gia")]);
+    byId("hr-evaluation-suggestions").replaceChildren(...[...suggestions].map((value) => make("option", value)));
+    renderList({ ...data, preserveQuickView });
   } catch (error) {
+    if (sessionId !== uploadSessionId) return;
     if (error.message === "upload_not_found") {
       uploadSessionId = null;
       history.replaceState({}, "", location.pathname);
       clearSessionUi("Phiên tải lên không còn tồn tại.");
       return;
     }
+    if (preserveQuickView) throw error;
     renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
   }
 }
@@ -2298,7 +2379,7 @@ restoreFitState();
 if (uploadSessionId) {
   json(`/api/uploads/${uploadSessionId}`)
     .then((data) => renderUploadResult(data, false))
-    .then(loadCandidates)
+    .then(() => loadCandidates())
     .then(routeDetail)
     .catch(() => {
       uploadSessionId = null;
