@@ -570,6 +570,13 @@ function chip(value, type) {
   return make("span", value, `chip ${type}`);
 }
 
+function fitChipType(percent) {
+  if (percent === null || percent === undefined) return "neutral";
+  if (percent >= 80) return "ok";
+  if (percent >= 60) return "warn";
+  return "coral";
+}
+
 function selectRow(row) {
   for (const item of byId("candidate-rows").children) {
     item.classList.toggle("selected", item === row);
@@ -608,6 +615,12 @@ function restoreFitState() {
 }
 
 function renderList(data) {
+  function fitChipType(percent) {
+    if (percent === null || percent === undefined) return "neutral";
+    if (percent >= 80) return "ok";
+    if (percent >= 60) return "warn";
+    return "coral";
+  }
   currentCandidateItems = data.items;
   const quickFilters = byId("quick-filters");
   if (quickFilters) {
@@ -654,12 +667,13 @@ function renderList(data) {
     const fit = item.fit || { percent: null, met: 0, known: 0, unknown: 0 };
     const fitReason = fit.known === 0 && fit.unknown === 0
       ? "Chưa có tiêu chí cho vị trí này" : "Chưa đủ dữ liệu";
-    const fitValue = make("span", fit.percent === null ? "—" : `${fit.percent}% · ${fit.met}/${fit.known}`,
-      "fit-value");
+    const fitText = fit.percent === null ? "—" : `${fit.percent}% · ${fit.met}/${fit.known}`;
+    const fitValue = chip(fitText, fitChipType(fit.percent));
     if (fit.percent === null) fitValue.title = fitReason;
     cell(row, "% đáp ứng", fitValue);
     const aiFit = item.ai_fit || { percent: null };
-    const aiValue = make("span", aiFit.percent === null ? "—" : `${aiFit.percent}%`, "fit-value");
+    const aiText = aiFit.percent === null ? "—" : `${aiFit.percent}%`;
+    const aiValue = chip(aiText, fitChipType(aiFit.percent));
     aiValue.title = "Ước tính tham khảo, không phải quyết định tuyển dụng";
     cell(row, "AI ước tính", aiValue);
     const documents = make("div", undefined, "document-summary");
