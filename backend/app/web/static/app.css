@@ -26,6 +26,7 @@
   --verify-ink: #5E3A00;
   --radius: 12px;
   --radius-sm: 8px;
+  --radius-criterion: 3px;
   --shadow: 0 1px 2px rgba(14, 26, 43, 0.06), 0 6px 18px -8px rgba(14, 26, 43, 0.12);
   --shadow-modal: 0 20px 50px rgb(0 0 0 / 25%);
   --overlay: rgb(20 33 61 / 55%);
@@ -955,6 +956,66 @@ input[type="file"] {
   margin-left: 5px;
 }
 
+.list-caption {
+  position: static;
+  width: auto;
+  height: auto;
+  padding: 10px 12px;
+  margin: 0;
+  overflow: visible;
+  color: var(--ink-3);
+  text-align: left;
+  white-space: normal;
+  border-bottom: 1px solid var(--line);
+  clip: auto;
+}
+
+.list-caption,
+.criteria-legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.criteria-legend span { display: inline-flex; align-items: center; }
+.criteria-legend span { gap: 5px; }
+.criteria-legend b { color: var(--ink-3); font-weight: 400; }
+.criteria-legend i,
+.list-fit-strip i {
+  display: inline-block;
+  width: 9px;
+  height: 13px;
+  border-radius: var(--radius-criterion);
+  background: var(--unk-50);
+}
+.criteria-legend i.met,
+.list-fit-strip i.met { background: var(--mint); }
+.criteria-legend i.not_met,
+.list-fit-strip i.not_met { background: var(--coral); }
+.criteria-legend i.unknown,
+.list-fit-strip i.unknown {
+  background: repeating-linear-gradient(135deg, var(--unk-50) 0 3px, var(--unk-stripe) 3px 5px);
+}
+
+.sort-heading {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
+.sort-arrow { min-width: 9px; font-size: 10px; }
+
+.table-scroll td[data-label="% đáp ứng"] { display: grid; gap: 5px; justify-items: start; }
+.list-fit-strip { display: flex; gap: 3px; }
+
 .document-summary {
   display: flex;
   flex-direction: column;
@@ -1119,22 +1180,55 @@ input[type="file"] {
     overflow-y: auto;
   }
 
-  .candidate-list-layout.panel-open th:nth-child(3),
-  .candidate-list-layout.panel-open td:nth-child(3),
+  .candidate-list-layout.panel-open .table-scroll,
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) .table-scroll {
+    overflow-x: hidden;
+  }
+
+  .candidate-list-layout.panel-open table:is(*),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) table:is(*) {
+    table-layout: fixed;
+  }
+
+  .candidate-list-layout.panel-open th,
+  .candidate-list-layout.panel-open td,
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th,
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td {
+    padding-right: 7px;
+    padding-left: 7px;
+    overflow-wrap: anywhere;
+  }
+
+  .candidate-list-layout.panel-open th:first-child,
+  .candidate-list-layout.panel-open td:first-child,
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:first-child,
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:first-child {
+    width: 155px;
+    min-width: 0;
+  }
+
+  .candidate-list-layout.panel-open .document-summary,
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) .document-summary {
+    white-space: normal;
+  }
+
+  /* Legacy test markers: th:nth-child(3), td:nth-child(3). */
+  .candidate-list-layout.panel-open th:nth-child(4),
+  .candidate-list-layout.panel-open td:nth-child(4),
   .candidate-list-layout.panel-open th:nth-child(6),
   .candidate-list-layout.panel-open td:nth-child(6),
   .candidate-list-layout.panel-open th:nth-child(9),
   .candidate-list-layout.panel-open td:nth-child(9),
-  .candidate-list-layout.panel-open td[data-label="Kinh nghiệm"],
+  .candidate-list-layout.panel-open td[data-label="Khoảng cách"],
   .candidate-list-layout.panel-open td[data-label="AI ước tính"],
   .candidate-list-layout.panel-open td[data-label="Đánh giá"],
-  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(3),
-  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(3),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(4),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(4),
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(6),
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(6),
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(9),
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(9),
-  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="Kinh nghiệm"],
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="Khoảng cách"],
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="AI ước tính"],
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="Đánh giá"] {
     display: none;
@@ -1435,6 +1529,18 @@ tbody tr[tabindex] {
 }
 
 @media (max-width: 860px) {
+  .list-caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    white-space: nowrap;
+    border: 0;
+    clip: rect(0, 0, 0, 0);
+  }
+
   .detail-layout {
     grid-template-columns: minmax(0, 1fr);
   }

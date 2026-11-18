@@ -56,6 +56,13 @@ def _error(status: int, code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
 
+def _evaluation_matches(value: str, selected: str | None) -> bool:
+    normalized = value or "chua_danh_gia"
+    if selected == "da_danh_gia":
+        return normalized != "chua_danh_gia"
+    return selected is None or normalized == selected
+
+
 def _integer_filter(value: str | None, code: str, maximum: int = 100) -> int | JSONResponse | None:
     try:
         parsed = None if value in (None, "") else int(value)
@@ -159,7 +166,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             raise ValueError
     except ValueError:
         return _error(422, "invalid_page_size")
-    if sort not in (None, "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc",
+    if sort not in (None, "years_desc", "years_asc", "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc",
             "distance_asc", "distance_desc"):
         return _error(422, "invalid_sort")
     max_km_value = _integer_filter(max_km, "invalid_max_km", 10000)
@@ -234,7 +241,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         "hospital": hospital, "channel": channel, "work_type": work_type, "gender": gender}
     entries = [(record, item) for record, item in entries if (not needle or needle in _fold(item.name)
         or needle in _fold(item.code)) and (position is None or item.position == position)
-        and (cv_evaluation is None or (item.cv_evaluation or "chua_danh_gia") == cv_evaluation)
+        and _evaluation_matches(item.cv_evaluation, cv_evaluation)
         and all(not values or record.get(field, "") in values
             for field, values in selections.items())
         and (certificate in (None, "") or record.get("practising_certificate") == {
@@ -256,7 +263,12 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         "du_ho_so": sum(item.doc_status == "du_ho_so" for _, item in entries),
         "can_bo_sung": sum(item.doc_status == "can_bo_sung" for _, item in entries)}
     items = [item for _, item in entries if doc_status is None or item.doc_status == doc_status]
-    if sort and sort.startswith("distance_"):
+    if sort and sort.startswith("years_"):
+        direction = -1 if sort.endswith("desc") else 1
+        items.sort(key=lambda item: (not isinstance(item.years_experience, (int, float)),
+            direction * item.years_experience
+            if isinstance(item.years_experience, (int, float)) else 0))
+    elif sort and sort.startswith("distance_"):
         direction = -1 if sort.endswith("desc") else 1
         items.sort(key=lambda item: (item.distance_km is None,
             direction * (item.distance_km or 0)))
