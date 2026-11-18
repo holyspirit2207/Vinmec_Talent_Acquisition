@@ -98,6 +98,19 @@ already supplied and does not change the protected-trait output rules below.
 | AI-UI-07 | Model summaries MUST be rendered with `textContent` only, never `innerHTML`. UI assets MUST use no external resources and MUST render neither prompts nor keys. | M3-AI-14 |
 | AI-UI-08 | Browser evidence at 375, 768, 1024, and 1440 pixels MUST cover consent preview, disabled/budget state, and advisory result with warnings, using synthetic data only. | M3-AI-14 |
 
+## Accepted result retention
+
+After the output policy accepts a response, the server keeps only its publication fields:
+summary, located evidence (`text`, `start`, `end`), confidence, uncertainty, criteria,
+notes, the calculated fit when available, and an ISO 8601 `created_at` timestamp. Prompts,
+raw model output, redacted dossier text, and refused or failed responses are never kept.
+
+The latest result replaces the prior value at
+`meta.json -> ai_results -> <candidate_id>` inside that candidate's upload session. It is
+available only through that session's candidate-detail API. It has the same lifetime as the
+upload session: at most 60 minutes after its last access, and it is removed by idle expiry,
+startup purge, or **Xoá phiên**. It is not copied to another session or retained separately.
+
 ## Composition and release gates
 
 | ID | Requirement | Owner |

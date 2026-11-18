@@ -240,6 +240,20 @@ def test_detail_adds_row_local_experience_without_changing_existing_fields(tmp_p
     assert second["experience_summary"] not in json.dumps(body)
 
 
+def test_detail_returns_session_ai_result_or_null_without_changing_list(tmp_path):
+    api, session, data = _client(tmp_path, [_record()])
+    before = _get(api, session).content
+    assert api.get("/api/candidates/UV-00001", params={"session_id": session}).json()[
+        "ai_result"] is None
+    stored = UploadStore(data).save_ai_result(session, "UV-00001", {
+        "summary": "Synthetic accepted result", "evidence": [], "confidence": 0.5,
+        "uncertainty": "Synthetic uncertainty", "criteria": [], "notes": {},
+    })
+    detail = api.get("/api/candidates/UV-00001", params={"session_id": session}).json()
+    assert detail["ai_result"] == stored
+    assert _get(api, session).content == before
+
+
 def test_list_response_is_byte_identical_for_experience_enrichment(tmp_path):
     record = _record(experience_summary="PRIVATE-RANGE Jan 2020 - now")
     api, session, _ = _client(tmp_path, [record])

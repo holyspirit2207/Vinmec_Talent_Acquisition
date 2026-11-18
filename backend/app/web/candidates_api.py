@@ -333,4 +333,5 @@ def candidate_detail(request: Request, code: str, session_id: str):
         doc_status=status, cv_evaluation=evaluation("cv_evaluation"),
         interview_result=evaluation("interview_result"), files=_detail_files(session, attachments),
         experience=experience, checklist=checklist, requirements=requirements,
-        fit=_fit_detail(fit), ai_fit=meta.get("ai_fits", {}).get(code))
+        fit=_fit_detail(fit), ai_fit=meta.get("ai_fits", {}).get(code),
+        ai_result=meta.get("ai_results", {}).get(code))

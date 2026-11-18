@@ -100,6 +100,12 @@ def test_evaluation_ai_and_security_banner_contracts_remain():
     assert 'class="no-auth"' in HTML
 
 
+def test_saved_ai_result_reuses_existing_view_and_shows_local_timestamp():
+    assert "renderAiResult(item.ai_result)" in SCRIPT
+    assert "Kết quả AI lúc ${hour}:${minute}" in SCRIPT
+    assert 'id="ai-result-time"' in HTML
+
+
 def test_dynamic_detail_data_uses_safe_dom_apis():
     detail = SCRIPT[SCRIPT.index("function selectDocument("):SCRIPT.index("async function routeDetail(")]
     assert ".innerHTML" not in detail

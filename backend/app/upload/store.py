@@ -34,6 +34,7 @@ _LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
 _BLOCKED_INNER_SUFFIXES = {".xls", ".xlsx", ".xlsm", ".csv", ".doc", ".docx",
     ".pdf", ".html", ".svg", ".zip", ".exe"}
+AI_RESULT_KEYS = ("summary", "evidence", "confidence", "uncertainty", "criteria", "notes", "fit")
 
 
 def valid_id(value: str) -> bool:
@@ -500,6 +501,20 @@ class UploadStore:
                 raise UploadError(404, "candidate_not_found", "Không tìm thấy ứng viên")
             meta.setdefault("ai_fits", {})[candidate_id] = fit
             self._touch(session, meta)
+
+    def save_ai_result(self, session_id: str, candidate_id: str, result: dict) -> dict:
+        """Replace one candidate's accepted publication payload inside its upload session."""
+        with _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            if not any(item.get("candidate_code") == candidate_id
+                    for item in meta.get("candidate_records", [])):
+                raise UploadError(404, "candidate_not_found", "Không tìm thấy ứng viên")
+            kept = {key: result[key] for key in AI_RESULT_KEYS if key in result}
+            kept["created_at"] = datetime.now(timezone.utc).isoformat()
+            meta.setdefault("ai_results", {})[candidate_id] = kept
+            self._touch(session, meta)
+            return kept
 
     def delete_session(self, session_id: str) -> None:
         with self.root_lock, _lock(f"{self.root}/{session_id}"):
