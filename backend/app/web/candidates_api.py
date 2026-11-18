@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from app.contracts import (CandidateAIFit, CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
     CandidateListResponse, CandidateRequirements, FrozenModel)
+from app.upload.evaluation_store import EvaluationStore
 from app.upload.candidates import attachment_owner
 from app.upload.completeness import CompletenessConfigError, completeness, fold, load_rules, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience
@@ -209,6 +210,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
     codes = [record["candidate_code"] for record in records]
+    evaluations = EvaluationStore(request.app.state.settings.data_dir).snapshot()
     entries = []
     for record in records:
         files = [item for item in attachments
@@ -222,7 +224,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         item = CandidateListItem(code=record["candidate_code"], name=record["full_name"],
             khoi=record["block"], position=record["position"], department=record["department"],
             years_experience=record["experience_years"], file_count=len(files), doc_status=status,
-            cv_evaluation=record.get("cv_evaluation", ""), doc_done=doc_done,
+            cv_evaluation=EvaluationStore.effective(record, evaluations)[0] or "", doc_done=doc_done,
             doc_total=doc_total, needs=needs, fit=_fit_summary(fit),
             ai_fit=CandidateAIFit(percent=meta.get("ai_fits", {}).get(
                 record["candidate_code"], {}).get("percent")),
@@ -333,6 +335,8 @@ def candidate_detail(request: Request, code: str, session_id: str):
         min_experience_years=rule["min_experience_years"] if rule else None,
         min_education=rule["min_education"] if rule else None)
 
+    evaluations = EvaluationStore(request.app.state.settings.data_dir).snapshot()
+    cv_evaluation, evaluation_source = EvaluationStore.effective(record, evaluations)
     return CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
         khoi=record["block"], position=record["position"], department=record["department"],
         years_experience=record.get("experience_years"), highest_degree=text("highest_degree"),
@@ -341,7 +345,7 @@ def candidate_detail(request: Request, code: str, session_id: str):
         cme_cne=text("cme_cne"), availability=text("availability"),
         submitted_date=text("submitted_date"), experience_summary=text("experience_summary"),
         previously_applied=text("previously_applied"), channel=text("channel"),
-        doc_status=status, cv_evaluation=evaluation("cv_evaluation"),
+        doc_status=status, cv_evaluation=cv_evaluation, evaluation_source=evaluation_source,
         interview_result=evaluation("interview_result"), files=_detail_files(session, attachments),
         experience=experience, checklist=checklist, requirements=requirements,
         fit=_fit_detail(fit), ai_fit=meta.get("ai_fits", {}).get(code),

@@ -16,6 +16,7 @@ from .web.page import router as page_router
 from .web.routes import router
 from .web.uploads import router as upload_router
 from .web.candidates_api import router as candidates_router
+from .web.evaluation_api import router as evaluation_router
 from .web.rules_api import router as rules_router
 from .web.ai import router as ai_router
 from .web.smartsheet_preview import ConnectionStore, router as smartsheet_preview_router
@@ -54,6 +55,7 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
     app.include_router(upload_router)
     app.include_router(candidates_router)
     app.include_router(rules_router)
+    app.include_router(evaluation_router)
     app.include_router(ai_router)
     app.include_router(smartsheet_preview_router)
 

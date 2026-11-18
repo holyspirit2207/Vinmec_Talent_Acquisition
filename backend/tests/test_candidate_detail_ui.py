@@ -15,7 +15,7 @@ DETAIL_KEYS = {"code", "name", "khoi", "position", "department", "years_experien
     "highest_degree", "specialty", "practising_certificate", "licence_present",
     "licence_issue_date", "cme_cne", "availability", "submitted_date",
     "experience_summary", "previously_applied", "channel", "doc_status",
-    "cv_evaluation", "interview_result", "files", "experience", "checklist", "requirements",
+    "cv_evaluation", "evaluation_source", "interview_result", "files", "experience", "checklist", "requirements",
     "fit", "ai_fit", "ai_result"}
 
 
@@ -68,6 +68,7 @@ def test_detail_has_exact_allowlist_and_raw_values(tmp_path):
     assert response.status_code == 200
     body = response.json()
     assert set(body) == DETAIL_KEYS
+    assert body["evaluation_source"] == "sheet"
     assert body["cv_evaluation"] == "Đạt" and body["interview_result"] == "Mời phỏng vấn"
     assert body["ai_fit"] is None and body["ai_result"] is None
     assert "email" not in response.text and "phone" not in response.text
