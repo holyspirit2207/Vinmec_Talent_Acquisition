@@ -204,10 +204,10 @@ def _valid_span(text: str, start: object, end: object) -> bool:
 
 
 def _normalize_quote(quote: str) -> str:
-    quote = quote.strip()
+    quote = quote.replace("\r\n", " ").replace("\n", " ").strip(" ")
     if len(quote) >= 2 and (quote[0], quote[-1]) in (
             ('"', '"'), ('“', '”'), ("'", "'"), ('‘', '’'), ('«', '»')):
-        quote = quote[1:-1].strip()
+        quote = quote[1:-1].strip(" ")
     return quote
 
 
@@ -222,7 +222,7 @@ def _locate_quote(dossier: str, quote: str) -> tuple[str, int, int] | None:
         start, end = match.span()
     if not _valid_span(dossier, start, end):
         return None
-    return dossier[start:end], start, end
+    return quote, start, end
 
 
 def _has_forbidden_key(value: object) -> bool:

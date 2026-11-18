@@ -465,13 +465,13 @@ def test_module_has_no_network_client_logging_or_io_imports() -> None:
 
 
 @pytest.mark.parametrize("criteria", [(), FIT_CRITERIA])
-@pytest.mark.parametrize("quote,dossier,expected", [
+@pytest.mark.parametrize("quote,dossier,matched", [
     ("Synthetic dossier", "Prefix Synthetic dossier suffix", "Synthetic dossier"),
     ("Synthetic dossier", "Prefix Synthetic  \n\tdossier suffix", "Synthetic  \n\tdossier"),
     # Exact match takes precedence over an earlier whitespace-normalized match.
     ("Synthetic dossier", "Synthetic  dossier then Synthetic dossier", "Synthetic dossier"),
 ])
-def test_quote_only_plain_and_fit_json_get_original_server_spans(criteria, quote, dossier, expected):
+def test_quote_only_plain_and_fit_json_get_original_server_spans(criteria, quote, dossier, matched):
     changes = {"evidence": [{"text": quote}]}
     if criteria:
         changes["criteria"] = [{"id": "experience", "rating": "met", "evidence": {"text": quote}}]
@@ -479,10 +479,10 @@ def test_quote_only_plain_and_fit_json_get_original_server_spans(criteria, quote
     result = policy.validate_model_output(output, criteria, dossier)
     assert result.accepted
     payload = result.payload()
-    start = dossier.index(expected)
-    evidence = {"text": expected, "start": start, "end": start + len(expected)}
+    start = dossier.index(matched)
+    evidence = {"text": quote, "start": start, "end": start + len(matched)}
     assert payload["evidence"] == [evidence]
-    assert dossier[evidence["start"]:evidence["end"]] == evidence["text"]
+    assert dossier[evidence["start"]:evidence["end"]] == matched
     if criteria:
         assert payload["criteria"][0]["evidence"] == evidence
         assert payload["criteria"][0]["rating"] == "met"
@@ -497,6 +497,57 @@ def test_invented_summary_quotes_drop_but_one_located_quote_is_required(criteria
     payload = policy.validate_model_output(output, criteria, DOSSIER).payload()
     assert payload["evidence"] == [{"text": "Synthetic", "start": 0, "end": 9}]
     assert not policy.validate_model_output(build(evidence=[invented]), criteria, DOSSIER).accepted
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"])
+def test_located_multiline_quotes_are_published_on_one_line(line_break):
+    dossier_quote = f"Built synthetic{line_break}test automation"
+    model_quote = f"Built synthetic{line_break}test automation"
+    dossier = f"Prefix {dossier_quote} suffix"
+    output = _fit_output(evidence=[{"text": model_quote}], criteria=[{
+        "id": "experience", "rating": "met", "evidence": {"text": model_quote}}])
+    payload = policy.validate_model_output(output, FIT_CRITERIA, dossier).payload()
+    start = dossier.index("Built synthetic")
+    expected = {"text": "Built synthetic test automation", "start": start,
+        "end": start + len(dossier_quote)}
+    assert payload["evidence"] == [expected]
+    assert payload["criteria"][0]["evidence"] == expected
+
+
+def test_single_line_quote_spanning_dossier_lines_is_published_on_one_line():
+    quote = "Built synthetic test automation"
+    dossier_quote = "Built synthetic\ntest automation"
+    dossier = f"Prefix {dossier_quote} suffix"
+    output = _fit_output(evidence=[{"text": quote}], criteria=[{
+        "id": "experience", "rating": "met", "evidence": {"text": quote}}])
+    payload = policy.validate_model_output(output, FIT_CRITERIA, dossier).payload()
+    start = dossier.index("Built synthetic")
+    expected = {"text": quote, "start": start, "end": start + len(dossier_quote)}
+    assert payload["evidence"] == [expected]
+    assert payload["criteria"][0]["evidence"] == expected
+
+
+def test_unlocated_normalized_multiline_quotes_are_dropped():
+    quote = "Absent\nquotation"
+    output = _fit_output(evidence=[{"text": quote}, {"text": "Synthetic"}], criteria=[{
+        "id": "experience", "rating": "met", "evidence": {"text": quote}}])
+    payload = policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).payload()
+    assert payload["evidence"] == [{"text": "Synthetic", "start": 0, "end": 9}]
+    assert payload["criteria"][0] == {"id": "experience", "rating": "unknown",
+        "evidence": {"text": "", "start": 0, "end": 0}}
+
+
+@pytest.mark.parametrize("forbidden", ["\t", "\r", "\u2028", "\u200b"])
+def test_quote_normalization_does_not_relax_other_forbidden_characters(forbidden):
+    quote = f"Built synthetic{forbidden}test automation"
+    _assert_refused(_output(evidence=[{"text": quote}]))
+
+
+@pytest.mark.parametrize("field", ["summary", "uncertainty", "notes"])
+def test_newlines_outside_quotes_still_refuse(field):
+    changes = ({field: "Synthetic\nprose"} if field != "notes" else
+        {"notes": {"strengths": ["Synthetic\nprose"], "gaps": [], "verify": []}})
+    _assert_refused(_fit_output(**changes))
 
 
 @pytest.mark.parametrize("confidence", [0, 1, 0.0, 0.75, 1.0])
@@ -628,14 +679,14 @@ def test_wrapped_quotes_locate_inner_dossier_slice_in_plain_and_fit(criteria, ma
     inner = "Bằng cấp cao nhất: Đại học"
     original = inner.replace("Đại học", "Đại  \n\thọc") if normalized_whitespace else inner
     dossier = "Prefix " + original + " suffix"
-    quote = " \t" + marks[0] + "  " + inner + "  " + marks[1] + "\n "
+    quote = "  " + marks[0] + "  " + inner + "  " + marks[1] + "\n "
     changes = {"evidence": [{"text": quote}]}
     if criteria:
         changes["criteria"] = [{"id": "experience", "rating": "met", "evidence": {"text": quote}}]
     build = _fit_output if criteria else _output
     payload = policy.validate_model_output(build(**changes), criteria, dossier).payload()
     start = dossier.index(original)
-    expected = {"text": original, "start": start, "end": start + len(original)}
+    expected = {"text": inner, "start": start, "end": start + len(original)}
     assert payload["evidence"] == [expected]
     if criteria:
         assert payload["criteria"][0]["evidence"] == expected

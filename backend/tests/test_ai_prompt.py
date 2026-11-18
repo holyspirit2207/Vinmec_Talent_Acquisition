@@ -230,6 +230,8 @@ def test_plain_and_criteria_requests_document_exact_quote_only_json(criteria):
             '1-240', '4000', 'integer or decimal from 0 to 1', 'No additional keys'):
         assert term in content
     assert 'Do not supply start/end offsets' in content
+    assert "Every evidence.text quote must come from one candidate-text line" in content
+    assert "contain no line breaks" in content
     if criteria:
         for term in ('"id":string', '"rating":string', 'met, partly, not_met, or unknown',
                 '"strengths":[string]', '"gaps":[string]', '"verify":[string]', '0-4'):
