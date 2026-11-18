@@ -220,3 +220,15 @@ retried at most twice with bounded back-off; other failures continue to the next
 applicant. Cancellation takes effect after the current applicant. Before each
 applicant and at every result write, the upload session must still exist, so
 deletion or expiry stops the batch and cannot recreate or retain results.
+
+Batch orchestration is intentionally process-local and is supported only by the
+single-process local server started by `scripts/start.sh`. It is disabled in
+`DEMO_MODE`: configuration reports `batch_unavailable_demo`, the UI hides the
+control, and preview/start refuse with that stable code. This avoids claiming
+cross-worker ownership or polling guarantees in the hosted multi-instance demo.
+
+Job metadata has the upload session's lifetime. Status, cancellation, and
+active-job lookup revalidate the session and drop the record when it has been
+deleted or expired. Finished records are purged when the next batch starts.
+The active-job lookup contains only an already-running job for that session and
+exists so a local page reload can resume status polling; it never starts AI.

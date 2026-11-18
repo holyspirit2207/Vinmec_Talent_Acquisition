@@ -1630,6 +1630,7 @@ function updateBatchButton() {
   const actions = byId("ai-batch-actions");
   actions.hidden = !aiBatchEnabled || !uploadSessionId || aiBatchTotal < 1;
   byId("ai-batch-open").textContent = `Phân tích AI cho ${aiBatchTotal} ứng viên`;
+  byId("ai-batch-open").disabled = Boolean(aiBatchJobId);
 }
 
 const aiBatchOpen = button("", "ai-batch-open", () => {});
@@ -1662,17 +1663,23 @@ async function pollAiBatch() {
     byId("ai-batch-progress").hidden = false;
     byId("ai-batch-progress-text").textContent = state.running
       ? `AI: ${state.done}/${state.total} xong · ${state.failed} lỗi`
-      : `AI đã xong: ${state.ok}/${state.total} thành công · ${state.failed} lỗi`;
+      : `AI đã xong: ${state.ok}/${state.total} thành công · ${state.failed} lỗi${
+        state.failed ? ` · Lỗi: ${Object.entries(state.statuses)
+          .filter(([, value]) => value.status === "failed").map(([code]) => code).join(", ")}` : ""}`;
     byId("ai-batch-cancel").hidden = !state.running;
     if (state.done !== aiBatchDone) {
       aiBatchDone = state.done;
       await refreshBatchResults();
     }
     if (state.running) aiBatchTimer = setTimeout(pollAiBatch, 4000);
-    else aiBatchJobId = null;
+    else {
+      aiBatchJobId = null;
+      updateBatchButton();
+    }
   } catch (_error) {
     byId("ai-batch-progress-text").textContent = "Không thể cập nhật tiến độ AI.";
     aiBatchJobId = null;
+    updateBatchButton();
   }
 }
 
@@ -1689,7 +1696,7 @@ byId("ai-batch-open").addEventListener("click", async () => {
       body: JSON.stringify({ session_id: uploadSessionId })
     });
     aiBatchTotal = preview.eligible;
-    byId("ai-batch-opt-in").parentElement.lastChild.textContent =
+    byId("ai-batch-opt-in-text").textContent =
       ` Tôi đồng ý dùng AI cho ${preview.eligible} ứng viên này.`;
     byId("ai-batch-sample").replaceChildren(...(preview.sample || []).map((value) => make("li", value)));
     const count = Object.values(preview.counts || {}).reduce((sum, value) => sum + value, 0);
@@ -1718,6 +1725,7 @@ byId("ai-batch-start").addEventListener("click", async () => {
     });
     aiBatchJobId = state.job_id;
     aiBatchDone = 0;
+    updateBatchButton();
     byId("ai-batch-modal").hidden = true;
     await pollAiBatch();
   } catch (error) {
@@ -1729,15 +1737,31 @@ byId("ai-batch-cancel").addEventListener("click", async () => {
   if (!aiBatchJobId) return;
   byId("ai-batch-cancel").disabled = true;
   try {
-    await json(`/api/ui/ai/batch/${aiBatchJobId}/cancel`, { method: "POST" });
+    await json(`/api/ui/ai/batch/${aiBatchJobId}/cancel`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+    });
     byId("ai-batch-progress-text").textContent += " · đang dừng sau ứng viên hiện tại";
   } finally {
     byId("ai-batch-cancel").disabled = false;
   }
 });
 
-json("/api/ui/ai/batch/config").then((config) => {
+async function resumeAiBatch() {
+  if (!aiBatchEnabled || !uploadSessionId || aiBatchJobId) return;
+  try {
+    const state = await json(`/api/ui/ai/batch/active?session_id=${encodeURIComponent(uploadSessionId)}`);
+    aiBatchJobId = state.job_id;
+    aiBatchDone = state.done;
+    updateBatchButton();
+    await pollAiBatch();
+  } catch (_error) {
+    updateBatchButton();
+  }
+}
+
+json("/api/ui/ai/batch/config").then(async (config) => {
   aiBatchEnabled = config.enabled === true;
+  await resumeAiBatch();
   updateBatchButton();
 }).catch(() => {});
 

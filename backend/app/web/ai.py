@@ -83,6 +83,9 @@ class _ClientProbe:
         try:
             return self.client(value)
         except AIClientError as exc:
+            if getattr(exc, "status_code", None) == 429:
+                self.rate_limited = True
+                raise
             self.failed = exc.args == ("ai_client_transport",)
             raise
         except TimeoutError:
@@ -182,6 +185,8 @@ def analyze(body: AIAnalyzeRequest, request: Request):
 
 @router.post("/batch/preview")
 def batch_preview(body: dict, request: Request):
+    if request.app.state.settings.demo_mode:
+        return _error("batch_unavailable_demo", 403)
     session_id = body.get("session_id") if type(body) is dict else None
     if type(session_id) is not str:
         return _error("invalid_request", 422)
@@ -214,11 +219,15 @@ def batch_preview(body: dict, request: Request):
 
 @router.get("/batch/config")
 def batch_config(request: Request):
-    return {"enabled": request.app.state.settings.ai_enabled}
+    demo = request.app.state.settings.demo_mode
+    return {"enabled": request.app.state.settings.ai_enabled and not demo,
+        "reason": "batch_unavailable_demo" if demo else None}
 
 
 @router.post("/batch")
 def batch_start(body: dict, request: Request):
+    if request.app.state.settings.demo_mode:
+        return _error("batch_unavailable_demo", 403)
     if body.get("confirmed") is not True:
         return _error("confirmation_required")
     session_id = body.get("session_id")
@@ -243,18 +252,31 @@ def batch_start(body: dict, request: Request):
     return _batch_manager.view(job)
 
 
-@router.get("/batch/{job_id}")
-def batch_status(job_id: str):
+@router.get("/batch/active")
+def batch_active(session_id: str, request: Request):
+    if request.app.state.settings.demo_mode:
+        return _error("batch_unavailable_demo", 403)
+    store = UploadStore(request.app.state.settings.data_dir)
     try:
-        return _batch_manager.view(_batch_manager.get(job_id))
+        return _batch_manager.view(_batch_manager.active(session_id, store))
+    except BatchError as exc:
+        return _error(exc.code, 404)
+
+
+@router.get("/batch/{job_id}")
+def batch_status(job_id: str, request: Request):
+    store = UploadStore(request.app.state.settings.data_dir)
+    try:
+        return _batch_manager.view(_batch_manager.get(job_id, store))
     except BatchError as exc:
         return _error(exc.code, 404)
 
 
 @router.post("/batch/{job_id}/cancel")
-def batch_cancel(job_id: str):
+def batch_cancel(job_id: str, request: Request):
+    store = UploadStore(request.app.state.settings.data_dir)
     try:
-        return _batch_manager.view(_batch_manager.cancel(job_id))
+        return _batch_manager.view(_batch_manager.cancel(job_id, store))
     except BatchError as exc:
         return _error(exc.code, 404)
 

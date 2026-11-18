@@ -1403,7 +1403,7 @@ tbody tr[tabindex] {
   display: flex;
   gap: 12px;
   align-items: center;
-  padding: 10px 0;
+  padding: 10px 22px;
   font-weight: 700;
 }
 

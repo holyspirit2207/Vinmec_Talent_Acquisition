@@ -33,6 +33,7 @@ class BatchManager:
 
     def start(self, session_id: str, codes: tuple[str, ...], analyze, store: UploadStore) -> BatchJob:
         with self.lock:
+            self.jobs = {key: value for key, value in self.jobs.items() if value.running}
             if any(job.running and job.session_id == session_id for job in self.jobs.values()):
                 raise BatchError("batch_running")
             job = BatchJob(uuid4().hex, session_id, codes)
@@ -40,15 +41,29 @@ class BatchManager:
         threading.Thread(target=self._run, args=(job, analyze, store), daemon=True).start()
         return job
 
-    def get(self, job_id: str) -> BatchJob:
+    def get(self, job_id: str, store: UploadStore) -> BatchJob:
         with self.lock:
             job = self.jobs.get(job_id)
         if job is None:
             raise BatchError("batch_not_found")
+        try:
+            store.get_session(job.session_id, touch=False)
+        except UploadError:
+            with self.lock:
+                self.jobs.pop(job_id, None)
+            raise BatchError("batch_not_found") from None
         return job
 
-    def cancel(self, job_id: str) -> BatchJob:
-        job = self.get(job_id)
+    def active(self, session_id: str, store: UploadStore) -> BatchJob:
+        with self.lock:
+            job = next((value for value in self.jobs.values()
+                if value.running and value.session_id == session_id), None)
+        if job is None:
+            raise BatchError("batch_not_found")
+        return self.get(job.job_id, store)
+
+    def cancel(self, job_id: str, store: UploadStore) -> BatchJob:
+        job = self.get(job_id, store)
         with self.lock:
             job.cancel_requested = True
         return job
