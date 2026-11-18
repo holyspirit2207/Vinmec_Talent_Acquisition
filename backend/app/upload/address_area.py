@@ -17,6 +17,7 @@ def _fold(value: str) -> str:
     value = "".join(char for char in unicodedata.normalize("NFD", value).casefold()
         if unicodedata.category(char) != "Mn").replace("đ", "d")
     value = re.sub(r"[^a-z0-9]+", " ", value)
+    value = re.sub(r"\b([qp])(\d+)", r"\1 \2", value)
     return " ".join(value.split())
 
 
@@ -27,7 +28,9 @@ def _bare(value: str) -> str:
 def _province_names(province: dict) -> set[str]:
     names = {_bare(province["name"])}
     if province["name"] == "Hồ Chí Minh":
-        names.update({"tp hcm", "tphcm", "hcm"})
+        names.update({"tp hcm", "tphcm", "hcm", "sg", "sai gon"})
+    elif province["name"] == "Hà Nội":
+        names.update({"hn", "ha noi"})
     return names
 
 
@@ -52,6 +55,10 @@ def parse_address_area(address: str) -> tuple[str, float | None, float | None] |
     prefixes = "(?:tp|thanh pho|quan|q|huyen|h|thi xa|tx|phuong|p|xa|x)"
     matched_segments = []
     for segment in segments:
+        if segment in _province_names(province) or re.fullmatch(
+            rf"(?:tp|thanh pho|tinh) {re.escape(_bare(province['name']))}", segment
+        ):
+            continue
         matches = [area for area in province["areas"] if
             segment == _bare(area["name"]) or
             re.fullmatch(rf"{prefixes} {re.escape(_bare(area['name']))}", segment)]
