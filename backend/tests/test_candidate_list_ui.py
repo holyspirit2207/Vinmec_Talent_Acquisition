@@ -168,11 +168,11 @@ def contrast(foreground, background):
 
 def test_required_primary_and_chip_pairs_have_computed_contrast():
     pairs = (
-        ("#ffffff", "#0e5fa8"),
-        ("#166534", "#dcfce7"),
-        ("#92400e", "#fef3c7"),
-        ("#475569", "#e8eef4"),
-        ("#0b4f8c", "#e4f0fb"),
+        ("#ffffff", "#0b5cad"),
+        ("#0b6e63", "#e3f6f3"),
+        ("#8a5200", "#fdf1dd"),
+        ("#435369", "#eef2f6"),
+        ("#094e94", "#eaf2fc"),
     )
     for foreground, background in pairs:
         assert (foreground in CSS.lower() or foreground == "#ffffff" and "#fff" in CSS.lower())
