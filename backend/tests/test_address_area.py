@@ -72,3 +72,23 @@ def test_every_live_hospital_option_has_its_own_centre(hospital, expected):
 def test_hospital_names_do_not_use_substring_fallback():
     assert distance_to_hospital("P. Cầu Giấy, Hà Nội", "Vinmec Ocean Park") == (
         "Hà Nội · Cầu Giấy", None)
+
+
+def test_short_address_forms_and_aliases():
+    full = distance_to_hospital("12 Đường Minh Họa, Quận 3, Hồ Chí Minh", "Vinmec Times City")
+    assert full == ("Hồ Chí Minh · 3", None)
+    assert distance_to_hospital("12 Đường Minh Họa, Q3, TP HCM", "Vinmec Times City") == full
+    assert distance_to_hospital("5 Đường Minh Họa, Q.3, SG", "Vinmec Times City") == full
+    assert parse_address_area("Cầu Giấy, HN") == ("Hà Nội · Cầu Giấy", 21.029, 105.803)
+    assert parse_address_area("P5") is None
+    assert parse_address_area("P.5") is None
+    for q3 in ("Q3, TP HCM", "Q.3, TP HCM", "Q 3, TP HCM", "q3, TP HCM"):
+        assert parse_address_area(q3)[0] == "Hồ Chí Minh · 3"
+    assert parse_address_area("P5, TP HCM")[0] == "Hồ Chí Minh · 5"
+    assert parse_address_area("P.5, TP HCM")[0] == "Hồ Chí Minh · 5"
+    assert parse_address_area("5 Đường Minh Họa, Q.3, Sài Gòn")[0] == "Hồ Chí Minh · 3"
+    assert parse_address_area("5 Đường Minh Họa, Q.3, Sai Gon")[0] == "Hồ Chí Minh · 3"
+    assert parse_address_area("D3, TP HCM") is None
+    assert parse_address_area("Sài Gòn") is None
+    assert parse_address_area("HN") is None
+    assert parse_address_area("SG") is None
