@@ -1399,6 +1399,19 @@ tbody tr[tabindex] {
   font-size: 13px;
 }
 
+.batch-progress {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  font-weight: 700;
+}
+
+#ai-batch-text {
+  width: 100%;
+  min-height: 120px;
+}
+
 #upload-error {
   padding: 8px;
   color: var(--coral-dark);

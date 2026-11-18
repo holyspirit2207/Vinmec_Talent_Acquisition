@@ -491,6 +491,12 @@ class UploadStore:
             self._regular(cv_path)
         return sheet_path, cv_path, record
 
+    def ai_candidate_codes(self, session_id: str) -> tuple[str, ...]:
+        """Return the upload's candidates in source order without extending its lifetime."""
+        _session, meta = self.get_session(session_id, touch=False)
+        return tuple(item["candidate_code"] for item in meta.get("candidate_records", [])
+            if item.get("candidate_code"))
+
     def save_ai_fit(self, session_id: str, candidate_id: str, fit: dict) -> None:
         """Keep the latest accepted estimate only inside its upload session."""
         with _lock(f"{self.root}/{session_id}"):

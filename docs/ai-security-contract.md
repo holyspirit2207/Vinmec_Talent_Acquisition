@@ -202,3 +202,21 @@ Summary, uncertainty, and every note retain all checks and refuse the whole
 result on violations. Unsafe unlocated quotes still refuse; safe unlocated
 quotes are dropped or become `unknown`. Strict JSON, single-call behavior,
 and the synthetic gate are unchanged.
+
+## Upload-scoped batch analysis (P-AI-BATCH)
+
+A batch begins only after a manual preview and one explicit consent covering the
+displayed applicant count. The server rejects a start unless `confirmed:true` is
+present and permits only one running batch for an upload session.
+
+Consent changes orchestration only. Every applicant still traverses the exact
+single-applicant preparation, synthetic-signature gate, redaction, injection
+decision, prompt budget, output policy, fit calculation, and session-local
+publication path. A refusal or failure is recorded by fixed reason code and does
+not weaken checks for later applicants.
+
+Provider calls remain sequential, with a pause between applicants. HTTP 429 is
+retried at most twice with bounded back-off; other failures continue to the next
+applicant. Cancellation takes effect after the current applicant. Before each
+applicant and at every result write, the upload session must still exist, so
+deletion or expiry stops the batch and cannot recreate or retain results.
