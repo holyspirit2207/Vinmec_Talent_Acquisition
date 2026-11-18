@@ -962,6 +962,109 @@ input[type="file"] {
   max-height: 600px;
 }
 
+.candidate-list-layout {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.candidate-list-layout > * { min-width: 0; }
+
+.candidate-quick-view { padding: 16px; }
+
+.quick-view-head,
+.quick-view-chips {
+  display: flex;
+  gap: 8px;
+}
+
+.quick-view-head {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.quick-view-head h2,
+.candidate-quick-view h3,
+.candidate-quick-view p { margin: 0; }
+
+.quick-view-head h2 {
+  padding: 0;
+  font-size: 18px;
+}
+
+.quick-view-head p,
+.quick-view-status,
+.candidate-quick-view small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#quick-view-close {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 22px;
+}
+
+#quick-view-content {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+#quick-view-content[hidden] { display: none; }
+
+.quick-view-chips { flex-wrap: wrap; }
+
+.candidate-quick-view h3 {
+  margin-bottom: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+#quick-view-fit {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#quick-view-fit li { font-size: 13.5px; }
+
+.primary-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--primary);
+  border-radius: var(--radius-sm);
+}
+
+.quick-view-button {
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+@media (min-width: 1181px) {
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 420px);
+    align-items: start;
+  }
+}
+
+@media (min-width: 861px) and (max-width: 1180px) {
+  .candidate-list-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
 table {
   width: 100%;
   border-collapse: separate;
@@ -1047,6 +1150,8 @@ th {
 tbody tr.selected td {
   background: var(--soft);
 }
+
+tbody tr[aria-selected="true"] td { background: var(--soft); }
 
 tbody tr[tabindex] {
   cursor: pointer;
@@ -1376,6 +1481,11 @@ tbody tr[tabindex] {
   .table-scroll {
     max-height: none;
     overflow: visible;
+  }
+
+  .quick-view-button,
+  .candidate-quick-view {
+    display: none;
   }
 
   thead {
