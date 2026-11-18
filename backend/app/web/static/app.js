@@ -1335,8 +1335,12 @@ function initializeAiConsent(item) {
   byId("ai-redaction-counts").textContent = "";
   byId("ai-redaction-text").value = "";
   byId("ai-result").hidden = true;
+  byId("ai-result-time").textContent = "";
   byId("ai-summary").textContent = "";
   byId("ai-fit-card").hidden = true;
+  byId("ai-fit-percent").textContent = "";
+  byId("ai-fit-coverage").textContent = "";
+  byId("ai-fit-criteria").replaceChildren();
   byId("ai-notes").replaceChildren();
   byId("ai-state-message").textContent = "Hãy tạo bản xem trước đã che trước khi xác nhận.";
   updateAiControls();
@@ -1344,8 +1348,10 @@ function initializeAiConsent(item) {
 
 function renderAiResult(result) {
   const created = new Date(result.created_at);
+  const hour = String(created.getHours()).padStart(2, "0");
+  const minute = String(created.getMinutes()).padStart(2, "0");
   byId("ai-result-time").textContent = Number.isNaN(created.getTime()) ? ""
-    : `Kết quả AI lúc ${created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    : `Kết quả AI lúc ${hour}:${minute}`;
   byId("ai-summary").textContent = String(result.summary || "");
   const fit = result.fit;
   byId("ai-fit-card").hidden = !fit;

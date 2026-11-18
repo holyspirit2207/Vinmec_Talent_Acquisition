@@ -127,11 +127,25 @@ def test_startup_purge_removes_ai_result(tmp_path):
     assert not path.exists()
 
 
-def test_detail_ui_restores_result_with_local_time_through_existing_renderer():
+def test_detail_ui_restores_result_with_deterministic_24_hour_local_time():
     static = Path(__file__).parents[1] / "app" / "web" / "static"
     script = (static / "app.js").read_text()
     html = (static / "index.html").read_text()
     assert 'id="ai-result-time"' in html
     assert "if (item.ai_result)" in script
     assert "renderAiResult(item.ai_result)" in script
-    assert "Kết quả AI lúc ${created.toLocaleTimeString" in script
+    assert 'String(created.getHours()).padStart(2, "0")' in script
+    assert 'String(created.getMinutes()).padStart(2, "0")' in script
+    assert "Kết quả AI lúc ${hour}:${minute}" in script
+    assert "toLocaleTimeString" not in script
+
+
+def test_detail_ui_clears_all_result_fields_before_switching_applicants():
+    script = ((Path(__file__).parents[1] / "app" / "web" / "static" / "app.js")
+        .read_text())
+    reset = script[script.index("function initializeAiConsent(item) {"):
+        script.index("function renderAiResult(result) {")]
+    for field in ("ai-result-time", "ai-summary", "ai-fit-percent", "ai-fit-coverage"):
+        assert f'byId("{field}").textContent = ""' in reset
+    assert 'byId("ai-fit-criteria").replaceChildren()' in reset
+    assert 'byId("ai-notes").replaceChildren()' in reset

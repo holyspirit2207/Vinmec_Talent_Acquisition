@@ -102,7 +102,7 @@ def test_evaluation_ai_and_security_banner_contracts_remain():
 
 def test_saved_ai_result_reuses_existing_view_and_shows_local_timestamp():
     assert "renderAiResult(item.ai_result)" in SCRIPT
-    assert "Kết quả AI lúc ${created.toLocaleTimeString" in SCRIPT
+    assert "Kết quả AI lúc ${hour}:${minute}" in SCRIPT
     assert 'id="ai-result-time"' in HTML
 
 
