@@ -231,27 +231,46 @@
         <aside id="candidate-quick-view" class="card candidate-quick-view"
           aria-label="Xem nhanh ứng viên" hidden>
         <header class="quick-view-head">
+          <span id="quick-view-avatar" class="avatar" aria-hidden="true">?</span>
           <div>
             <h2 id="quick-view-heading" tabindex="-1">Xem nhanh ứng viên</h2>
             <p id="quick-view-meta"></p>
           </div>
         </header>
         <div id="quick-view-content" hidden>
-          <div id="quick-view-chips" class="quick-view-chips"></div>
-          <section aria-labelledby="quick-view-ai-heading">
-            <h3 id="quick-view-ai-heading">Tóm tắt AI · tham khảo, không phải quyết định</h3>
+          <section class="quick-view-score" aria-label="Mức đáp ứng tiêu chí cơ bản">
+            <div><strong id="quick-view-fit-percent">—</strong><span id="quick-view-fit-count"></span></div>
+            <div id="quick-view-fit-strip" class="quick-view-fit-strip"></div>
+            <small>Tham khảo, không phải quyết định tuyển dụng.</small>
+          </section>
+          <section id="quick-view-ai" class="quick-view-ai" aria-labelledby="quick-view-ai-heading">
+            <div class="quick-view-section-head">
+              <h3 id="quick-view-ai-heading">TÓM TẮT AI</h3>
+              <small id="quick-view-ai-time"></small>
+            </div>
             <p id="quick-view-ai-summary"></p>
-            <small id="quick-view-ai-time"></small>
+            <div id="quick-view-verify" class="quick-view-verify" hidden></div>
+            <div id="quick-view-notes" class="quick-view-notes" hidden>
+              <section><h4>Điểm mạnh</h4><ul id="quick-view-strengths"></ul></section>
+              <section><h4>Còn thiếu / chưa rõ</h4><ul id="quick-view-gaps"></ul></section>
+            </div>
+          </section>
+          <section id="quick-view-ai-fit" aria-labelledby="quick-view-ai-fit-heading" hidden>
+            <h3 id="quick-view-ai-fit-heading">AI ƯỚC TÍNH PHÙ HỢP</h3>
+            <span id="quick-view-ai-fit-chip" class="chip neutral"></span>
           </section>
           <section aria-labelledby="quick-view-fit-heading">
-            <h3 id="quick-view-fit-heading">Tiêu chí cơ bản</h3>
-            <ul id="quick-view-fit"></ul>
+            <h3 id="quick-view-fit-heading">TIÊU CHÍ CƠ BẢN</h3>
+            <table class="quick-view-criteria"><tbody id="quick-view-fit"></tbody></table>
           </section>
           <section aria-labelledby="quick-view-evaluation-heading">
-            <h3 id="quick-view-evaluation-heading">Đánh giá của HR</h3>
-            <p id="quick-view-evaluation"></p>
+            <h3 id="quick-view-evaluation-heading">ĐÁNH GIÁ CỦA NHÂN SỰ</h3>
+            <span id="quick-view-evaluation" class="chip neutral"></span>
           </section>
-          <a id="quick-view-profile" class="primary-link">Mở hồ sơ đầy đủ</a>
+          <div class="quick-view-actions">
+            <a id="quick-view-profile" class="primary-link">Mở hồ sơ đầy đủ</a>
+            <a id="quick-view-cv" class="button-link" hidden>Xem CV</a>
+          </div>
         </div>
         <p id="quick-view-status" class="quick-view-status" role="status"></p>
         </aside>

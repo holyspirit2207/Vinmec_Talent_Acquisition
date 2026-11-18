@@ -45,19 +45,17 @@ def _function(name: str) -> str:
     raise AssertionError(f"Could not extract {name}")
 
 
-def test_panel_controls_and_row_selection_are_accessible():
+def test_panel_and_row_selection_are_accessible_without_eye_button():
     parser = Tags()
     parser.feed(HTML)
     asides = [attrs for tag, attrs in parser.tags if tag == "aside"]
     assert any(item.get("aria-label") == "Xem nhanh ứng viên" for item in asides)
-    assert 'quickViewClose.type = "button"' in JS
-    assert 'quickViewClose.setAttribute("aria-label", "Đóng xem nhanh")' in JS
     render = _function("renderList")
-    assert 'quickView.setAttribute("aria-label", `Xem nhanh ${item.name}`)' in render
-    assert 'quickView.type = "button"' in render
+    assert 'row.tabIndex = 0' in render
     assert 'row.setAttribute("aria-selected", "false")' in render
-    assert 'event.stopPropagation()' in render
-    assert "min-height: 44px" in CSS and "#quick-view-close" in CSS
+    assert 'event.target.closest("a, button")' in render
+    assert 'openQuickView(item, row, row)' in render
+    assert 'if (typeof openQuickView !== "function")' in render
 
 
 def test_panel_uses_encoded_detail_get_and_ignores_stale_responses():
@@ -69,15 +67,10 @@ def test_panel_uses_encoded_detail_get_and_ignores_stale_responses():
     assert "quick-view-status" in open_panel and "Không thể tải xem nhanh" in open_panel
 
 
-def test_close_escape_focus_and_list_changes_close_panel():
-    close = _function("closeQuickView")
-    load = _function("loadCandidates")
-    assert "quickViewTrigger.focus()" in close
-    assert 'byId("candidate-quick-view").hidden = true' in close
-    assert 'event.key === "Escape"' in JS
+def test_row_selection_focuses_panel_and_list_changes_reselect_first_row():
+    render = _function("renderList")
     assert 'byId("quick-view-heading").focus()' in JS
-    assert "closeQuickView(false);" in load
-    assert 'byId("quick-view-close").addEventListener("click"' in JS
+    assert 'openQuickView(data.items[0], body.children[0], body.children[0])' in render
 
 
 def test_stored_ai_and_adjacent_missing_ai_states_are_read_only():
@@ -97,7 +90,7 @@ def test_api_text_is_rendered_without_html_parsing():
     assert "innerHTML" not in JS
     assert ".textContent" in panel_code
     assert "replaceChildren" in panel_code
-    assert re.search(r'return make\("li", `\$\{symbol\}', panel_code)
+    assert 'make("td", criterion.label' in panel_code
 
 
 def test_panel_breakpoints_keep_mobile_and_narrow_desktop_layouts():
@@ -107,5 +100,5 @@ def test_panel_breakpoints_keep_mobile_and_narrow_desktop_layouts():
     assert re.search(r"@media \(min-width: 861px\) and \(max-width: 1180px\).*?"
                      r"grid-template-columns: minmax\(0, 1fr\)", CSS, re.S)
     mobile = CSS[CSS.index("@media (max-width: 860px)"):]
-    assert ".quick-view-button" in mobile and ".candidate-quick-view" in mobile
+    assert ".candidate-quick-view" in mobile
     assert "display: none" in mobile
