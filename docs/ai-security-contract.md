@@ -189,6 +189,10 @@ one space before safety checks and location; dossier line breaks match that spac
 and a located canonicalized quote is published on one line with original dossier
 offsets. Tabs, lone CR, U+2028, and control or format characters remain forbidden.
 Prompts require every quote to come from one candidate-text line with no line breaks.
+For both summary and criterion evidence, prompts require quotes to be copied
+character-for-character from one line. A form label must be kept exactly as written
+with its full words and accents, or only the text after the label may be quoted;
+labels and lines must never be shortened, reworded, translated, or merged.
 Schema/type/length violations still refuse the entire result.
 All other content checks remain active, including URL schemes, protected traits,
 decisions, aggregates, and injection markers. Unsafe located summary

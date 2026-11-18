@@ -148,7 +148,10 @@ def build_prompt_request(
             f'summary: 1-{MAX_SUMMARY_CHARS} characters. '
             f'evidence: 1-{MAX_EVIDENCE_ITEMS} items, each with only text '
             f'(1-{MAX_EVIDENCE_CHARS} characters), quoted from the candidate text. '
-            'Every evidence.text quote must come from one candidate-text line and contain no line breaks. '
+            'Copy every evidence.text quote character-for-character from one candidate-text line. '
+            'If that line has a form label, keep the label exactly as written with its full words '
+            'and accents, or quote only the text after the label. Never shorten, reword, translate, '
+            'merge labels, or merge lines. Every evidence.text quote must contain no line breaks. '
             'Do not supply start/end offsets; the server locates quotes. '
             'confidence: integer or decimal from 0 to 1. '
             f'uncertainty: 1-{MAX_UNCERTAINTY_CHARS} characters. '
@@ -184,8 +187,11 @@ def build_prompt_request(
                 '{"id":string,"rating":string,"evidence":{"text":string}}. '
                 "id must be a listed id; rating is exactly met, partly, not_met, or unknown. "
                 f"evidence.text is a quote of 1-{MAX_EVIDENCE_CHARS} characters from the candidate "
-                "text; it must come from one line and contain no line breaks; use unknown and empty "
-                "evidence.text when no quote exists. "
+                "text. Copy every criterion evidence.text quote character-for-character from one "
+                "candidate-text line. If that line has a form label, keep the label exactly as "
+                "written with its full words and accents, or quote only the text after the label. "
+                "Never shorten, reword, translate, merge labels, or merge lines. It must contain no "
+                "line breaks; use unknown and empty evidence.text when no quote exists. "
                 'notes is exactly {"strengths":[string],"gaps":[string],"verify":[string]}, '
                 f"each array with 0-4 short Vietnamese items, each 1-{MAX_NOTE_CHARS} characters. "
                 "Never output a total, percentage, score, rank, overall assessment, recommendation, "

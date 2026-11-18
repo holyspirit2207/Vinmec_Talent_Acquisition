@@ -230,7 +230,7 @@ def test_plain_and_criteria_requests_document_exact_quote_only_json(criteria):
             '1-240', '4000', 'integer or decimal from 0 to 1', 'No additional keys'):
         assert term in content
     assert 'Do not supply start/end offsets' in content
-    assert "Every evidence.text quote must come from one candidate-text line" in content
+    assert "Copy every evidence.text quote character-for-character from one candidate-text line" in content
     assert "contain no line breaks" in content
     if criteria:
         for term in ('"id":string', '"rating":string', 'met, partly, not_met, or unknown',
@@ -238,6 +238,21 @@ def test_plain_and_criteria_requests_document_exact_quote_only_json(criteria):
             assert term in content
     else:
         assert '"criteria"' not in content and '"notes"' not in content
+
+
+def test_summary_and_criterion_evidence_keep_complete_form_labels_verbatim():
+    form_line = "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển: Bác sĩ cấp cứu"
+    criteria = ({"id": "position", "label": "Vị trí",
+        "description": "Đối chiếu vị trí", "weight": 100},)
+    content = build_prompt_request(redact_text(form_line), ALLOW, GATE_ALLOW,
+        NONCE, criteria)["messages"][1]["content"]
+
+    assert json.dumps(form_line, ensure_ascii=False) in content
+    assert "Copy every evidence.text quote character-for-character from one candidate-text line" in content
+    assert "Copy every criterion evidence.text quote character-for-character from one candidate-text line" in content
+    assert content.count("keep the label exactly as written with its full words and accents") == 2
+    assert content.count("Never shorten, reword, translate, merge labels, or merge lines") == 2
+    assert content.count("or quote only the text after the label") == 2
 
 
 def test_prompt_forbids_all_vietnamese_decision_policy_alternatives():
