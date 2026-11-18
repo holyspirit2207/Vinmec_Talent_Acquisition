@@ -1,14 +1,28 @@
 """Acceptance coverage for the R4 candidate-list quick-view panel (Part of #127)."""
 
 import re
+import shutil
+import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
+
+import pytest
 
 
 STATIC = Path(__file__).parents[1] / "app" / "web" / "static"
 HTML = (STATIC / "index.html").read_text(encoding="utf-8")
 CSS = (STATIC / "app.css").read_text(encoding="utf-8")
 JS = (STATIC / "app.js").read_text(encoding="utf-8")
+
+
+def test_app_javascript_parses():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable; cannot check app.js syntax")
+    result = subprocess.run(
+        [node, "--check", str(STATIC / "app.js")], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
 
 
 class Tags(HTMLParser):

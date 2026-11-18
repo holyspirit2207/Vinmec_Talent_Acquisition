@@ -636,7 +636,7 @@ function renderQuickView(item) {
     const symbol = criterion.status === "met" ? "✓" : criterion.status === "not_met" ? "✕" : "?";
     const state = criterion.status === "met" ? "Đạt" : criterion.status === "not_met" ? "Chưa đạt" : "Chưa rõ";
     return make("li", `${symbol} ${criterion.label} · ${state}`);
-  }) : [make("li", "? Chưa có tiêu chí cơ bản")]);
+  }) : [make("li", "? Chưa có tiêu chí cơ bản")]));
   byId("quick-view-evaluation").textContent = item.cv_evaluation || "Chưa đánh giá";
   byId("quick-view-profile").href = `#${candidateHash(item.code)}`;
 }
