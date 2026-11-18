@@ -580,6 +580,88 @@ function fitChipType(percent) {
 function selectRow(row) {
   for (const item of byId("candidate-rows").children) {
     item.classList.toggle("selected", item === row);
+    item.setAttribute("aria-selected", String(item === row));
+  }
+}
+
+let quickViewGeneration = 0;
+let quickViewTrigger = null;
+
+function closeQuickView(restoreFocus = true) {
+  quickViewGeneration += 1;
+  byId("candidate-quick-view").hidden = true;
+  for (const row of byId("candidate-rows").children) {
+    row.classList.toggle("selected", false);
+    row.setAttribute("aria-selected", "false");
+  }
+  if (restoreFocus && quickViewTrigger && document.contains(quickViewTrigger)) {
+    quickViewTrigger.focus();
+  }
+  quickViewTrigger = null;
+}
+
+function renderQuickView(item) {
+  byId("quick-view-heading").textContent = item.name;
+  const years = item.years_experience === null || item.years_experience === undefined
+    ? "Chưa cập nhật" : typeof item.years_experience === "string"
+      ? item.years_experience : `${item.years_experience} năm`;
+  byId("quick-view-meta").textContent = `${item.code} · ${detailValue(item.position)} · ${years}`;
+
+  const fit = item.fit || { percent: null, criteria: [] };
+  const aiFit = item.ai_fit || { percent: null };
+  const fitText = fit.percent === null || fit.percent === undefined ? "Đáp ứng —" : `Đáp ứng ${fit.percent}%`;
+  const aiText = aiFit.percent === null || aiFit.percent === undefined ? "AI —" : `AI ${aiFit.percent}%`;
+  const documentComplete = item.doc_status === "du_ho_so";
+  byId("quick-view-chips").replaceChildren(
+    chip(fitText, fitChipType(fit.percent)),
+    chip(aiText, fitChipType(aiFit.percent)),
+    chip(documentComplete ? "Hồ sơ · Đủ hồ sơ" : "Hồ sơ · Cần bổ sung",
+      documentComplete ? "ok" : "warn")
+  );
+
+  if (item.ai_result) {
+    byId("quick-view-ai-summary").textContent = item.ai_result.summary;
+    const created = new Date(item.ai_result.created_at);
+    const hour = Number.isNaN(created.getTime()) ? "" : String(created.getHours()).padStart(2, "0");
+    const minute = Number.isNaN(created.getTime()) ? "" : String(created.getMinutes()).padStart(2, "0");
+    const time = hour && minute ? `${hour}:${minute}` : "";
+    byId("quick-view-ai-time").textContent = time ? `Kết quả AI lúc ${time}` : "Kết quả AI đã lưu";
+  } else {
+    byId("quick-view-ai-summary").textContent = "Chưa có kết quả AI";
+    byId("quick-view-ai-time").textContent = "";
+  }
+
+  const criteria = Array.isArray(fit.criteria) ? fit.criteria : [];
+  byId("quick-view-fit").replaceChildren(...(criteria.length ? criteria.map((criterion) => {
+    const symbol = criterion.status === "met" ? "✓" : criterion.status === "not_met" ? "✕" : "?";
+    const state = criterion.status === "met" ? "Đạt" : criterion.status === "not_met" ? "Chưa đạt" : "Chưa rõ";
+    return make("li", `${symbol} ${criterion.label} · ${state}`);
+  }) : [make("li", "? Chưa có tiêu chí cơ bản")]);
+  byId("quick-view-evaluation").textContent = item.cv_evaluation || "Chưa đánh giá";
+  byId("quick-view-profile").href = `#${candidateHash(item.code)}`;
+}
+
+async function openQuickView(item, row, trigger) {
+  const generation = ++quickViewGeneration;
+  quickViewTrigger = trigger;
+  selectRow(row);
+  const panel = byId("candidate-quick-view");
+  panel.hidden = false;
+  byId("quick-view-heading").textContent = `Đang tải ${item.name}`;
+  byId("quick-view-meta").textContent = item.code;
+  byId("quick-view-content").hidden = true;
+  byId("quick-view-status").textContent = "Đang tải…";
+  byId("quick-view-heading").focus();
+  try {
+    const code = encodeURIComponent(item.code);
+    const detail = await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`);
+    if (generation !== quickViewGeneration) return;
+    renderQuickView(detail);
+    byId("quick-view-content").hidden = false;
+    byId("quick-view-status").textContent = "";
+  } catch (_error) {
+    if (generation !== quickViewGeneration) return;
+    byId("quick-view-status").textContent = "Không thể tải xem nhanh. Vui lòng thử lại.";
   }
 }
 
@@ -643,14 +725,22 @@ function renderList(data) {
     row.addEventListener("keydown", (event) => {
       if (event.key === "Enter") location.hash = candidateHash(item.code);
     });
-    if (index === 0) row.className = "selected";
+    row.setAttribute("aria-selected", "false");
 
     const person = make("div", undefined, "person");
     const initial = item.name.trim().charAt(0).toUpperCase() || "?";
     const avatar = make("span", initial, "avatar");
     const meta = make("span");
     meta.append(make("strong", item.name), make("small", item.code));
-    person.append(avatar, meta);
+    const quickView = make("button", "Xem nhanh", "quick-view-button");
+    quickView.type = "button";
+    quickView.setAttribute("aria-label", `Xem nhanh ${item.name}`);
+    quickView.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openQuickView(item, row, quickView);
+    });
+    quickView.addEventListener("keydown", (event) => { event.stopPropagation(); });
+    person.append(avatar, meta, quickView);
 
     cell(row, "Ứng viên", person);
     cell(row, "Vị trí", item.position || "Chưa cập nhật");
@@ -715,6 +805,7 @@ function renderList(data) {
   const pages = Math.ceil(data.total / data.page_size);
   for (let number = 1; number <= pages; number += 1) {
     const item = button(String(number), `page-${number}`, () => {
+      closeQuickView(false);
       page = number;
       loadCandidates();
     });
@@ -1296,6 +1387,7 @@ async function saveRules() {
 }
 
 async function loadCandidates() {
+  closeQuickView(false);
   if (!uploadSessionId) {
     renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
     return;
@@ -1716,6 +1808,16 @@ byId("copy-position").addEventListener("change", () => {
   byId("rules-status").textContent = `Đã sao chép từ “${source}”. Hãy chọn Lưu để xác nhận.`;
 });
 byId("alias-name").addEventListener("change", updateAliasPreview);
+
+const quickViewClose = make("button", "×");
+quickViewClose.id = "quick-view-close";
+quickViewClose.type = "button";
+quickViewClose.setAttribute("aria-label", "Đóng xem nhanh");
+document.querySelector(".quick-view-head").append(quickViewClose);
+byId("quick-view-close").addEventListener("click", () => closeQuickView());
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !byId("candidate-quick-view").hidden) closeQuickView();
+});
 
 for (const id of ["position", "doc-status", "evaluation"]) {
   byId(id).addEventListener("change", () => {

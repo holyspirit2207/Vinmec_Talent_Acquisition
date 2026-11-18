@@ -191,7 +191,8 @@
       <section id="quick-filters" class="quick-filters list-view"
         aria-label="Lọc nhanh tình trạng hồ sơ"></section>
 
-      <section class="card list-card list-view" aria-labelledby="results-heading">
+      <div class="candidate-list-layout list-view">
+        <section class="card list-card" aria-labelledby="results-heading">
         <h2 id="results-heading">Danh sách ứng viên</h2>
         <p class="fit-advisory">
           Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng
@@ -225,7 +226,36 @@
           <span id="range">Dữ liệu minh họa · 0–0 / 0</span>
           <nav id="pager" aria-label="Phân trang"></nav>
         </footer>
-      </section>
+        </section>
+
+        <aside id="candidate-quick-view" class="card candidate-quick-view"
+          aria-label="Xem nhanh ứng viên" hidden>
+        <header class="quick-view-head">
+          <div>
+            <h2 id="quick-view-heading" tabindex="-1">Xem nhanh ứng viên</h2>
+            <p id="quick-view-meta"></p>
+          </div>
+        </header>
+        <div id="quick-view-content" hidden>
+          <div id="quick-view-chips" class="quick-view-chips"></div>
+          <section aria-labelledby="quick-view-ai-heading">
+            <h3 id="quick-view-ai-heading">Tóm tắt AI · tham khảo, không phải quyết định</h3>
+            <p id="quick-view-ai-summary"></p>
+            <small id="quick-view-ai-time"></small>
+          </section>
+          <section aria-labelledby="quick-view-fit-heading">
+            <h3 id="quick-view-fit-heading">Tiêu chí cơ bản</h3>
+            <ul id="quick-view-fit"></ul>
+          </section>
+          <section aria-labelledby="quick-view-evaluation-heading">
+            <h3 id="quick-view-evaluation-heading">Đánh giá của HR</h3>
+            <p id="quick-view-evaluation"></p>
+          </section>
+          <a id="quick-view-profile" class="primary-link">Mở hồ sơ đầy đủ</a>
+        </div>
+        <p id="quick-view-status" class="quick-view-status" role="status"></p>
+        </aside>
+      </div>
 
       <section id="attachment-view" class="card list-view" aria-labelledby="attachments-heading" hidden>
         <h2 id="attachments-heading">Hồ sơ theo ứng viên</h2>
