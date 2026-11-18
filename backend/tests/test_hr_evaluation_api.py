@@ -86,14 +86,39 @@ def test_write_errors_and_corrupt_read_fallback(tmp_path):
         assert response.status_code == 403
         assert response.json() == {"error": {"code": "forbidden_origin"}}
 
+
+@pytest.mark.parametrize("content", [b"[" * 2000 + b"]" * 2000, b"\xff"],
+    ids=["deep-json", "invalid-encoding"])
+def test_corrupt_store_falls_back_and_preserves_bytes(tmp_path, content):
+    with _client(tmp_path) as api:
+        params = _upload(api, {**FIRST, CV_EVALUATION: "Gốc"})
         data = tmp_path / "hr-evaluations.json"
-        data.write_bytes(b"{")
+        data.write_bytes(content)
+        listing = api.get(LIST, params=params)
+        assert listing.status_code == 200
+        assert listing.json()["items"][0]["cv_evaluation"] == "Gốc"
         assert _detail(api, FIRST_DETAIL, params) == (FIRST[NAME], "Gốc", "sheet")
         for method in ("PUT", "DELETE"):
             response = api.request(method, WRITE, params=params, json={"evaluation": SAVED})
             assert response.status_code == 409
             assert response.json() == {"error": {"code": "evaluation_store_corrupt"}}
-        assert data.read_bytes() == b"{"
+        assert data.read_bytes() == content
+
+
+@pytest.mark.parametrize("value", ["chua_danh_gia", "  CHƯA  ĐA\u0301NH GIÁ  "])
+def test_reserved_evaluation_is_refused_without_changing_counts(tmp_path, value):
+    with _client(tmp_path) as api:
+        params = _upload(api, FIRST, SECOND)
+        assert api.put(WRITE, params=params, json={"evaluation": SAVED}).status_code == 200
+        before = api.get(LIST, params=params).json()
+        response = api.put(WRITE, params=params, json={"evaluation": value})
+        assert response.status_code == 422
+        assert response.json() == {"error": {"code": "invalid_evaluation"}}
+        assert api.get(LIST, params=params).json() == before
+        assert _detail(api, FIRST_DETAIL, params) == (FIRST[NAME], SAVED, "saved")
+        for selected in ("da_danh_gia", "chua_danh_gia"):
+            body = api.get(LIST, params={**params, "cv_evaluation": selected}).json()
+            assert body["total"] == body["counts"]["all"] == 1
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])

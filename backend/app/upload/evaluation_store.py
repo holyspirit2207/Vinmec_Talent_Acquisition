@@ -79,6 +79,8 @@ class EvaluationStore:
             entries = json.loads(_read(directory, self.filename))
         except FileNotFoundError:
             entries = None
+        except RecursionError as exc:
+            raise ValueError from exc
         else:
             if not isinstance(entries, dict):
                 raise ValueError
@@ -133,7 +135,8 @@ class EvaluationStore:
         identity = _identity(record)
         if evaluation is not None:
             evaluation = _approved_evaluation(evaluation)
-            if not evaluation:
+            normalized = " ".join(evaluation.casefold().replace("_", " ").split())
+            if not evaluation or normalized in {"chua danh gia", "chưa đánh giá"}:
                 raise EvaluationError("invalid_evaluation")
         try:
             self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

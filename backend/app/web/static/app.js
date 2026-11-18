@@ -658,7 +658,9 @@ function renderEvaluationEditor(id, item, quickViewValue) {
       if (editor.contains(input)) show(result.evaluation, result.source);
       if (uploadSessionId === sessionId) await loadCandidates(true);
     } catch (error) {
-      status.textContent = error.message;
+      status.textContent = error.message === "invalid_evaluation"
+        ? "Đánh giá không hợp lệ. Để bỏ giá trị đã lưu, chọn Dùng giá trị trong bảng tính."
+        : error.message;
     } finally {
       save.disabled = reset.disabled = input.disabled = false;
       if (editor.contains(input) && !editor.closest("[hidden]") && document.activeElement === document.body) {

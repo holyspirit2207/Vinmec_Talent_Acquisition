@@ -23,7 +23,8 @@ def test_both_views_use_the_labeled_keyboard_accessible_editor():
 
 def test_editor_uses_text_nodes_and_disables_demo_writes():
     assert 'status.setAttribute("role", "status")' in EDITOR
-    assert "status.textContent = error.message" in EDITOR
+    assert 'status.textContent = error.message === "invalid_evaluation"' in EDITOR
+    assert "chọn Dùng giá trị trong bảng tính" in EDITOR
     assert 'quickViewValue.textContent = value || "Chưa đánh giá"' in EDITOR
     assert "innerHTML" not in JS
     demo_block = EDITOR[EDITOR.index("if (demoMode)"):EDITOR.index("const label")]
