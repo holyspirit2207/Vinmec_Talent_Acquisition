@@ -107,13 +107,41 @@
           <input id="reset-filters" type="button" value="Xoá bộ lọc">
         </div>
         <div id="advanced-filter-panel" class="card advanced-filter-panel" hidden>
-          <label for="school">Trường học<select id="school" multiple></select></label>
-          <label for="major">Chuyên ngành<select id="major" multiple></select></label>
-          <label for="degree">Bằng cấp<select id="degree" multiple></select></label>
-          <label for="hospital">Bệnh viện<select id="hospital" multiple></select></label>
-          <label for="channel">Kênh tuyển dụng<select id="channel" multiple></select></label>
-          <label for="work-type">Hình thức làm việc<select id="work-type" multiple></select></label>
-          <label for="gender">Giới tính<select id="gender" multiple></select></label>
+          <div class="facet-filter" data-facet-filter>
+            <span>Trường học</span><details><summary>Trường học</summary>
+              <div id="school" class="facet-options" role="group" aria-label="Trường học"></div>
+            </details>
+          </div>
+          <div class="facet-filter" data-facet-filter>
+            <span>Chuyên ngành</span><details><summary>Chuyên ngành</summary>
+              <div id="major" class="facet-options" role="group" aria-label="Chuyên ngành"></div>
+            </details>
+          </div>
+          <div class="facet-filter" data-facet-filter>
+            <span>Bằng cấp</span><details><summary>Bằng cấp</summary>
+              <div id="degree" class="facet-options" role="group" aria-label="Bằng cấp"></div>
+            </details>
+          </div>
+          <div class="facet-filter" data-facet-filter>
+            <span>Bệnh viện</span><details><summary>Bệnh viện</summary>
+              <div id="hospital" class="facet-options" role="group" aria-label="Bệnh viện"></div>
+            </details>
+          </div>
+          <div class="facet-filter" data-facet-filter>
+            <span>Kênh tuyển dụng</span><details><summary>Kênh tuyển dụng</summary>
+              <div id="channel" class="facet-options" role="group" aria-label="Kênh tuyển dụng"></div>
+            </details>
+          </div>
+          <div class="facet-filter" data-facet-filter>
+            <span>Hình thức làm việc</span><details><summary>Hình thức làm việc</summary>
+              <div id="work-type" class="facet-options" role="group" aria-label="Hình thức làm việc"></div>
+            </details>
+          </div>
+          <div class="facet-filter" data-facet-filter>
+            <span>Giới tính</span><details><summary>Giới tính</summary>
+              <div id="gender" class="facet-options" role="group" aria-label="Giới tính"></div>
+            </details>
+          </div>
           <label for="certificate">Chứng chỉ hành nghề
             <select id="certificate">
               <option value="">Tất cả</option><option value="co">Đã có</option>

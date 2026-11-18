@@ -103,7 +103,8 @@ class Node {
   setAttribute() {}
 }
 const elements = Object.fromEntries(
-  ["candidate-rows", "range", "result-count", "empty-state", "pager", "position"]
+  ["candidate-rows", "range", "result-count", "empty-state", "pager", "position",
+    "school", "major", "degree", "hospital", "channel", "work-type", "gender"]
     .map((id) => [id, new Node()])
 );
 elements.position.append(new Node());
@@ -120,6 +121,11 @@ const openDialog = () => {};
 const cell = () => {};
 const chip = () => new Node();
 const selectRow = () => {};
+const selectedValues = () => [];
+const updateFacetSummary = () => {};
+for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]) {
+  elements[id].closest = () => ({ hidden: false });
+}
 '''
     start = JS.index("function renderList(data)")
     depth = 0

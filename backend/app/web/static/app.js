@@ -313,14 +313,22 @@ function resetCandidateFilters() {
   position.value = "";
   position.length = 1;
   for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]) {
-    for (const option of byId(id).options) option.selected = false;
+    for (const checkbox of byId(id).querySelectorAll("input:checked")) checkbox.checked = false;
+    updateFacetSummary(byId(id));
   }
   for (const id of ["certificate", "years-min", "years-max", "available-by", "max-km"]) byId(id).value = "";
   updateAdvancedFilterCount();
 }
 
 function selectedValues(id) {
-  return [...byId(id).selectedOptions].map((option) => option.value);
+  return [...byId(id).querySelectorAll("input:checked")].map((checkbox) => checkbox.value);
+}
+
+function updateFacetSummary(control) {
+  const summary = control.closest("details").querySelector("summary");
+  const label = control.getAttribute("aria-label");
+  const count = control.querySelectorAll("input:checked").length;
+  summary.textContent = `${label}${count ? ` (${count} đã chọn)` : ""}`;
 }
 
 function activeAdvancedFilterCount() {
@@ -594,14 +602,20 @@ function renderList(data) {
     for (const [id, key] of [["school", "school"], ["major", "major"], ["degree", "degree"],
       ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"],
       ["gender", "gender"]]) {
-      if (!Array.isArray(data.facets[key])) continue;
+      const facets = Array.isArray(data.facets[key]) ? data.facets[key] : [];
       const selected = new Set(selectedValues(id));
-      byId(id).replaceChildren(...(data.facets[key] || []).map((facet) => {
-        const option = make("option", `${facet.value} (${facet.count})`);
-        option.value = facet.value;
-        option.selected = selected.has(facet.value);
-        return option;
+      const control = byId(id);
+      control.closest("[data-facet-filter]").hidden = facets.length === 0;
+      control.replaceChildren(...facets.map((facet) => {
+        const label = make("label");
+        const checkbox = make("input");
+        checkbox.type = "checkbox";
+        checkbox.value = facet.value;
+        checkbox.checked = selected.has(facet.value);
+        label.append(checkbox, make("span", `${facet.value} (${facet.count})`));
+        return label;
       }));
+      updateFacetSummary(control);
     }
   }
 }

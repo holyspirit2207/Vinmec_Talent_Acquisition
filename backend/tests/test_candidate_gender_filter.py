@@ -78,7 +78,7 @@ def test_gender_is_not_a_sort_option(tmp_path):
 
 def test_advanced_filter_shows_exact_legal_note():
     page = (Path(__file__).parents[1] / "app/web/static/index.html").read_text(encoding="utf-8")
-    assert '<select id="gender" multiple>' in page
+    assert 'id="gender" class="facet-options"' in page
     assert LEGAL_NOTE not in re.sub(r"\s+", " ", page)
     assert "gender-legal-note" not in page
 

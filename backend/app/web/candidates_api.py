@@ -222,9 +222,6 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             area=record.get("area", "Không xác định"), distance_km=record.get("distance_km"))
         entries.append((record, item))
 
-    counts = {"all": len(entries),
-        "du_ho_so": sum(item.doc_status == "du_ho_so" for _, item in entries),
-        "can_bo_sung": sum(item.doc_status == "can_bo_sung" for _, item in entries)}
     facets = {"position": sorted({item.position for _, item in entries if item.position}),
         "doc_status": sorted({item.doc_status for _, item in entries}),
         "cv_evaluation": sorted({item.cv_evaluation or "chua_danh_gia" for _, item in entries}),
@@ -237,7 +234,6 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         "hospital": hospital, "channel": channel, "work_type": work_type, "gender": gender}
     entries = [(record, item) for record, item in entries if (not needle or needle in _fold(item.name)
         or needle in _fold(item.code)) and (position is None or item.position == position)
-        and (doc_status is None or item.doc_status == doc_status)
         and (cv_evaluation is None or (item.cv_evaluation or "chua_danh_gia") == cv_evaluation)
         and all(not values or record.get(field, "") in values
             for field, values in selections.items())
@@ -253,10 +249,13 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     if max_km_value is not None:
         entries = [(record, item) for record, item in entries
             if item.distance_km is not None and item.distance_km <= max_km_value]
-    items = [item for _, item in entries]
     if min_fit_value is not None:
-        items = [item for item in items
+        entries = [(record, item) for record, item in entries
             if item.fit.percent is not None and item.fit.percent >= min_fit_value]
+    counts = {"all": len(entries),
+        "du_ho_so": sum(item.doc_status == "du_ho_so" for _, item in entries),
+        "can_bo_sung": sum(item.doc_status == "can_bo_sung" for _, item in entries)}
+    items = [item for _, item in entries if doc_status is None or item.doc_status == doc_status]
     if sort and sort.startswith("distance_"):
         direction = -1 if sort.endswith("desc") else 1
         items.sort(key=lambda item: (item.distance_km is None,
