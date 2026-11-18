@@ -159,7 +159,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             raise ValueError
     except ValueError:
         return _error(422, "invalid_page_size")
-    if sort not in (None, "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc",
+    if sort not in (None, "years_desc", "years_asc", "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc",
             "distance_asc", "distance_desc"):
         return _error(422, "invalid_sort")
     max_km_value = _integer_filter(max_km, "invalid_max_km", 10000)
@@ -256,7 +256,12 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         "du_ho_so": sum(item.doc_status == "du_ho_so" for _, item in entries),
         "can_bo_sung": sum(item.doc_status == "can_bo_sung" for _, item in entries)}
     items = [item for _, item in entries if doc_status is None or item.doc_status == doc_status]
-    if sort and sort.startswith("distance_"):
+    if sort and sort.startswith("years_"):
+        direction = -1 if sort.endswith("desc") else 1
+        items.sort(key=lambda item: (not isinstance(item.years_experience, (int, float)),
+            direction * item.years_experience
+            if isinstance(item.years_experience, (int, float)) else 0))
+    elif sort and sort.startswith("distance_"):
         direction = -1 if sort.endswith("desc") else 1
         items.sort(key=lambda item: (item.distance_km is None,
             direction * (item.distance_km or 0)))

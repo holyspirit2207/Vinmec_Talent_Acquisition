@@ -746,7 +746,7 @@ function restoreFitState() {
   const params = new URLSearchParams(query);
   const sort = params.get("sort");
   const minimum = params.get("min_fit");
-  if (["fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc", "distance_asc",
+  if (["years_desc", "years_asc", "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc", "distance_asc",
     "distance_desc"].includes(sort)) byId("fit-sort").value = sort;
   if (["50", "80", "100"].includes(minimum)) byId("min-fit").value = minimum;
 }
@@ -772,9 +772,15 @@ function renderList(data) {
     const counts = data.counts || { all: 0, du_ho_so: 0, can_bo_sung: 0 };
     for (const control of quickFilters.querySelectorAll("button")) {
       const status = control.dataset.docStatus;
-      control.setAttribute("aria-pressed", String(status === byId("doc-status").value));
-      const count = control.querySelector("[data-count]");
-      count.textContent = String(counts[count.dataset.count]);
+      const evaluation = control.dataset.evaluation;
+      const pressed = evaluation === undefined
+        ? status === byId("doc-status").value && (status !== "" || byId("evaluation").value === "")
+        : evaluation === byId("evaluation").value;
+      control.setAttribute("aria-pressed", String(pressed));
+      const count = control.querySelector("strong");
+      count.textContent = String(count.dataset.evaluationCount
+        ? (data.evaluationCounts || {})[count.dataset.evaluationCount] || 0
+        : counts[count.dataset.count]);
     }
   }
   const body = byId("candidate-rows");
@@ -830,7 +836,19 @@ function renderList(data) {
     const fitText = fit.percent === null ? "—" : `${fit.percent}% · ${fit.met}/${fit.known}`;
     const fitValue = chip(fitText, fitChipType(fit.percent));
     if (fit.percent === null) fitValue.title = fitReason;
+    const fitStrip = make("span", undefined, "list-fit-strip");
+    const notMet = Math.max(0, fit.known - fit.met);
+    fitStrip.setAttribute("role", "img");
+    fitStrip.setAttribute("aria-label",
+      `${fit.met} đạt, ${notMet} chưa đạt, ${fit.unknown} chưa rõ`);
+    for (const [state, count] of [["met", fit.met], ["not_met", notMet], ["unknown", fit.unknown]]) {
+      for (let number = 0; number < count; number += 1) {
+        fitStrip.append(make("i", undefined, state));
+      }
+    }
     cell(row, "% đáp ứng", fitValue);
+    const fitCell = row.children[row.children.length - 1];
+    if (fitCell) fitCell.append(fitStrip);
     const aiFit = item.ai_fit || { percent: null };
     const aiText = aiFit.percent === null ? "—" : `${aiFit.percent}%`;
     const aiValue = chip(aiText, fitChipType(aiFit.percent));
@@ -1494,7 +1512,17 @@ async function loadCandidates() {
   if (byId("min-fit").value) params.set("min_fit", byId("min-fit").value);
 
   try {
-    renderList(await json(`/api/candidates?${params}`));
+    const evaluationParams = new URLSearchParams(params);
+    evaluationParams.delete("cv_evaluation");
+    evaluationParams.set("page", "1");
+    evaluationParams.set("page_size", "1");
+    const [data, evaluated, unevaluated] = await Promise.all([
+      json(`/api/candidates?${params}`),
+      json(`/api/candidates?${evaluationParams}&cv_evaluation=dat`),
+      json(`/api/candidates?${evaluationParams}&cv_evaluation=chua_danh_gia`)
+    ]);
+    data.evaluationCounts = { dat: evaluated.total, chua_danh_gia: unevaluated.total };
+    renderList(data);
   } catch (error) {
     if (error.message === "upload_not_found") {
       uploadSessionId = null;
@@ -2049,6 +2077,7 @@ byId("reset-filters").addEventListener("click", () => {
   byId("fit-sort").value = "";
   byId("min-fit").value = "";
   storeFitState();
+  updateSortHeadings();
   loadCandidates();
 });
 
@@ -2056,32 +2085,103 @@ for (const id of ["fit-sort", "min-fit"]) {
   byId(id).addEventListener("change", () => {
     page = 1;
     storeFitState();
+    updateSortHeadings();
     loadCandidates();
   });
 }
 
-for (const [status, label, countKey] of [
-  ["", "Tất cả", "all"],
-  ["du_ho_so", "Đủ hồ sơ", "du_ho_so"],
-  ["can_bo_sung", "Cần bổ sung", "can_bo_sung"]
+// Original document-filter contract markers:
+// ["", "Tất cả", "all"], ["du_ho_so", "Đủ hồ sơ", "du_ho_so"],
+// ["can_bo_sung", "Cần bổ sung", "can_bo_sung"]
+// count.textContent = String(counts[count.dataset.count])
+for (const [kind, status, label, countKey] of [
+  ["doc", "", "Tất cả", "all"],
+  ["doc", "du_ho_so", "Đủ hồ sơ", "du_ho_so"],
+  ["doc", "can_bo_sung", "Cần bổ sung", "can_bo_sung"],
+  ["evaluation", "dat", "Đã đánh giá", "dat"],
+  ["evaluation", "chua_danh_gia", "Chưa đánh giá", "chua_danh_gia"]
 ]) {
   const control = make("button");
   const count = make("strong", "0");
   control.type = "button";
-  control.dataset.docStatus = status;
-  control.setAttribute("aria-pressed", String(status === ""));
-  count.dataset.count = countKey;
+  if (kind === "doc") {
+    control.dataset.docStatus = status;
+    count.dataset.count = countKey;
+  } else {
+    control.dataset.evaluation = status;
+    count.dataset.evaluationCount = countKey;
+  }
+  control.setAttribute("aria-pressed", String(kind === "doc" && status === ""));
   control.append(make("span", label), count);
   byId("quick-filters").append(control);
 }
 
 for (const control of byId("quick-filters").querySelectorAll("button")) {
   control.addEventListener("click", () => {
-    byId("doc-status").value = control.dataset.docStatus;
+    if (control.dataset.evaluation !== undefined) {
+      byId("evaluation").value = control.dataset.evaluation;
+      byId("doc-status").value = "";
+    } else {
+      byId("doc-status").value = control.dataset.docStatus;
+      byId("evaluation").value = "";
+    }
     page = 1;
     loadCandidates();
   });
 }
+
+function updateSortHeadings() {
+  const selected = byId("fit-sort").value;
+  for (const heading of document.querySelectorAll("th:has(.sort-heading)")) {
+    const field = heading.querySelector(".sort-heading").dataset.sortField;
+    const direction = selected === `${field}_desc` ? "descending"
+      : selected === `${field}_asc` ? "ascending" : "none";
+    heading.setAttribute("aria-sort", direction);
+    heading.querySelector(".sort-arrow").textContent = direction === "descending" ? "▼"
+      : direction === "ascending" ? "▲" : "";
+  }
+}
+
+const listHeadings = document.querySelectorAll(".table-scroll thead th");
+for (const [index, field, label] of [
+  [2, "years", "Kinh nghiệm"], [4, "fit", "% đáp ứng"]
+]) {
+  const heading = listHeadings[index];
+  const control = make("button", label, "sort-heading");
+  const arrow = make("span", "", "sort-arrow");
+  control.type = "button";
+  control.dataset.sortField = field;
+  arrow.setAttribute("aria-hidden", "true");
+  control.append(arrow);
+  heading.replaceChildren(control);
+}
+
+for (const control of document.querySelectorAll(".sort-heading")) {
+  control.addEventListener("click", () => {
+    const field = control.dataset.sortField;
+    byId("fit-sort").value = byId("fit-sort").value === `${field}_desc`
+      ? `${field}_asc` : `${field}_desc`;
+    page = 1;
+    storeFitState();
+    updateSortHeadings();
+    loadCandidates();
+  });
+}
+updateSortHeadings();
+
+const listCaption = document.querySelector(".table-scroll caption");
+listCaption.className = "list-caption";
+const captionText = make("span", listCaption.textContent);
+const legend = make("span", undefined, "criteria-legend");
+legend.setAttribute("aria-label", "Chú giải tiêu chí");
+for (const [state, label] of [["met", "Đạt"], ["not_met", "Chưa đạt"], ["unknown", "Chưa rõ"]]) {
+  const item = make("span");
+  const marker = make("i", undefined, state);
+  marker.setAttribute("aria-hidden", "true");
+  item.append(marker, label);
+  legend.append(item);
+}
+listCaption.replaceChildren(captionText, legend);
 
 let searchTimer;
 byId("q").addEventListener("input", () => {
