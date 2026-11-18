@@ -24,6 +24,8 @@
   --radius: 12px;
   --radius-sm: 8px;
   --shadow: 0 1px 2px rgba(14, 26, 43, 0.06), 0 6px 18px -8px rgba(14, 26, 43, 0.12);
+  --shadow-modal: 0 20px 50px rgb(0 0 0 / 25%);
+  --overlay: rgb(20 33 61 / 55%);
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
   --fs-xs: 12px;
@@ -995,7 +997,7 @@ tbody tr[tabindex] {
   justify-content: center;
   padding: 28px 14px;
   overflow: auto;
-  background: rgb(20 33 61 / 55%);
+  background: var(--overlay);
 }
 
 .panel {
@@ -1003,7 +1005,7 @@ tbody tr[tabindex] {
   padding: 22px;
   background: #fff;
   border-radius: var(--radius);
-  box-shadow: 0 20px 50px rgb(0 0 0 / 25%);
+  box-shadow: var(--shadow-modal);
 }
 
 .way {

@@ -109,6 +109,10 @@ def test_root_tokens_defined():
             f"Token {token} has value '{tokens[token]}', expected '{expected_val}'"
         )
     assert "--shadow" in tokens, "--shadow token missing from :root"
+    assert "--shadow-modal" in tokens, "--shadow-modal token missing from :root"
+    assert tokens["--shadow-modal"] == "0 20px 50px rgb(0 0 0 / 25%)"
+    assert "--overlay" in tokens, "--overlay token missing from :root"
+    assert tokens["--overlay"] == "rgb(20 33 61 / 55%)"
     assert "--font" in tokens, "--font token missing from :root"
 
 
@@ -171,6 +175,40 @@ def test_no_disallowed_border_radius_outside_root():
             continue
         disallowed.append(cleaned)
     assert not disallowed, f"Disallowed border-radius values found outside :root in app.css: {disallowed}"
+
+
+def test_no_color_functions_outside_root():
+    css_outside = get_css_outside_root(read_app_css())
+    color_fn_literals = re.findall(
+        r"\b(?:rgba?|hsla?)\s*\([^)]*\)",
+        css_outside,
+        flags=re.IGNORECASE,
+    )
+    assert not color_fn_literals, (
+        f"Disallowed colour function literals (rgb/rgba/hsl/hsla) found outside :root in app.css: {color_fn_literals}"
+    )
+
+
+def test_no_box_shadow_without_var_outside_root():
+    css_outside = get_css_outside_root(read_app_css())
+    shadow_declarations = re.findall(r"box-shadow\s*:\s*([^;]+);", css_outside)
+    assert shadow_declarations, "Expected at least one box-shadow declaration in app.css"
+    disallowed = [s.strip() for s in shadow_declarations if "var(" not in s]
+    assert not disallowed, f"box-shadow without var() found outside :root in app.css: {disallowed}"
+
+
+@pytest.mark.parametrize(
+    "color_fn",
+    [
+        "rgb(20 33 61 / 55%)",
+        "rgba(20, 33, 61, 0.55)",
+        "hsl(210 50% 40% / 55%)",
+        "hsla(210, 50%, 40%, 0.55)",
+    ],
+)
+def test_color_function_detector_matches_original_and_adjacent(color_fn):
+    pattern = r"\b(?:rgba?|hsla?)\s*\([^)]*\)"
+    assert re.search(pattern, f"background: {color_fn};", flags=re.IGNORECASE)
 
 
 def test_wcag_contrast_ratios():
