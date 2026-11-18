@@ -1518,10 +1518,10 @@ async function loadCandidates() {
     evaluationParams.set("page_size", "1");
     const [data, evaluated, unevaluated] = await Promise.all([
       json(`/api/candidates?${params}`),
-      json(`/api/candidates?${evaluationParams}&cv_evaluation=dat`),
+      json(`/api/candidates?${evaluationParams}&cv_evaluation=da_danh_gia`),
       json(`/api/candidates?${evaluationParams}&cv_evaluation=chua_danh_gia`)
     ]);
-    data.evaluationCounts = { dat: evaluated.total, chua_danh_gia: unevaluated.total };
+    data.evaluationCounts = { da_danh_gia: evaluated.total, chua_danh_gia: unevaluated.total };
     renderList(data);
   } catch (error) {
     if (error.message === "upload_not_found") {
@@ -2098,7 +2098,7 @@ for (const [kind, status, label, countKey] of [
   ["doc", "", "Tất cả", "all"],
   ["doc", "du_ho_so", "Đủ hồ sơ", "du_ho_so"],
   ["doc", "can_bo_sung", "Cần bổ sung", "can_bo_sung"],
-  ["evaluation", "dat", "Đã đánh giá", "dat"],
+  ["evaluation", "da_danh_gia", "Đã đánh giá", "da_danh_gia"],
   ["evaluation", "chua_danh_gia", "Chưa đánh giá", "chua_danh_gia"]
 ]) {
   const control = make("button");
@@ -2168,20 +2168,6 @@ for (const control of document.querySelectorAll(".sort-heading")) {
   });
 }
 updateSortHeadings();
-
-const listCaption = document.querySelector(".table-scroll caption");
-listCaption.className = "list-caption";
-const captionText = make("span", listCaption.textContent);
-const legend = make("span", undefined, "criteria-legend");
-legend.setAttribute("aria-label", "Chú giải tiêu chí");
-for (const [state, label] of [["met", "Đạt"], ["not_met", "Chưa đạt"], ["unknown", "Chưa rõ"]]) {
-  const item = make("span");
-  const marker = make("i", undefined, state);
-  marker.setAttribute("aria-hidden", "true");
-  item.append(marker, label);
-  legend.append(item);
-}
-listCaption.replaceChildren(captionText, legend);
 
 let searchTimer;
 byId("q").addEventListener("input", () => {

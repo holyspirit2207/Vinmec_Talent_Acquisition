@@ -100,6 +100,7 @@
           <select id="evaluation">
             <option value="">Tất cả đánh giá</option>
             <option value="chua_danh_gia">Chưa đánh giá</option>
+            <option value="da_danh_gia">Đã đánh giá</option>
             <option value="dat">Đạt</option>
           </select>
         </label>
@@ -208,6 +209,14 @@
         </p>
         <p class="fit-advisory">AI ước tính tham khảo, không phải quyết định tuyển dụng</p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
+        <div class="list-caption">
+          <span>Danh sách ứng viên theo bộ lọc</span>
+          <span class="criteria-legend" aria-label="Chú giải tiêu chí">
+            <span><i class="met" aria-hidden="true"></i>Đạt</span><b aria-hidden="true">·</b>
+            <span><i class="not_met" aria-hidden="true"></i>Chưa đạt</span><b aria-hidden="true">·</b>
+            <span><i class="unknown" aria-hidden="true"></i>Chưa rõ</span>
+          </span>
+        </div>
         <div class="table-scroll" role="region" aria-label="Bảng ứng viên" tabindex="0">
           <table>
             <caption>Danh sách ứng viên theo bộ lọc</caption>

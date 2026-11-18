@@ -8,12 +8,12 @@ from app.main import create_app
 from app.upload.store import UploadStore
 
 
-def _record(number, years):
+def _record(number, years, evaluation=""):
     return {"candidate_code": f"UV-{number:05d}", "full_name": f"Ứng viên {number}",
         "hospital": "Synthetic", "block": "Hỗ trợ", "position": "Điều phối",
         "department": "Phòng", "licence_present": False, "experience_years": years,
         "highest_degree": "", "practising_certificate": None, "consent": True,
-        "cv_evaluation": "", "interview_result": "", "submitted_date": "2026-08-04",
+        "cv_evaluation": evaluation, "interview_result": "", "submitted_date": "2026-08-04",
         "experience_summary": ""}
 
 
@@ -57,3 +57,21 @@ def test_other_experience_sort_values_remain_invalid(tmp_path, value):
     response = _get(api, session, sort=value)
     assert response.status_code == 422
     assert response.json() == {"error": {"code": "invalid_sort"}}
+
+
+def test_evaluated_and_unevaluated_filters_partition_all_and_preserve_exact_dat(tmp_path):
+    api, session = _client(tmp_path)
+    store = UploadStore(tmp_path)
+    path, meta = store.get_session(session, touch=False)
+    meta["candidate_records"] = [
+        _record(1, 1, "dat"), _record(2, 2, "Phù hợp, mời phỏng vấn"),
+        _record(3, 3, ""), _record(4, 4, "chua_danh_gia"),
+    ]
+    store._write_meta(path, meta)
+    all_total = _get(api, session).json()["total"]
+    evaluated = _get(api, session, cv_evaluation="da_danh_gia").json()
+    unevaluated = _get(api, session, cv_evaluation="chua_danh_gia").json()
+    exact_dat = _get(api, session, cv_evaluation="dat").json()
+    assert evaluated["total"] + unevaluated["total"] == all_total == 4
+    assert [item["code"] for item in evaluated["items"]] == ["UV-00001", "UV-00002"]
+    assert [item["code"] for item in exact_dat["items"]] == ["UV-00001"]

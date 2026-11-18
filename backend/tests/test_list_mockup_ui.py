@@ -11,12 +11,14 @@ JS = (STATIC / "app.js").read_text(encoding="utf-8")
 
 
 def test_evaluation_tabs_have_counts_pressed_state_and_select_sync():
-    assert '["evaluation", "dat", "Đã đánh giá", "dat"]' in JS
+    assert '["evaluation", "da_danh_gia", "Đã đánh giá", "da_danh_gia"]' in JS
     assert '["evaluation", "chua_danh_gia", "Chưa đánh giá", "chua_danh_gia"]' in JS
     assert 'control.setAttribute("aria-pressed"' in JS
     assert 'byId("evaluation").value = control.dataset.evaluation' in JS
     assert 'evaluationParams.delete("cv_evaluation")' in JS
+    assert "cv_evaluation=da_danh_gia" in JS
     assert "evaluated.total" in JS and "unevaluated.total" in JS
+    assert 'value="dat">Đạt</option>' in HTML
 
 
 def test_sort_headers_toggle_and_sync_with_existing_select():
@@ -31,9 +33,13 @@ def test_sort_headers_toggle_and_sync_with_existing_select():
 
 
 def test_row_criteria_strip_and_caption_legend_have_text_alternatives():
-    assert 'legend.setAttribute("aria-label", "Chú giải tiêu chí")' in JS
+    caption_start = HTML.index('<div class="list-caption">')
+    table_start = HTML.index('<div class="table-scroll"')
+    assert caption_start < table_start
+    assert 'class="criteria-legend" aria-label="Chú giải tiêu chí"' in HTML
+    assert HTML[caption_start:table_start].count('<b aria-hidden="true">·</b>') == 2
     for label in ("Đạt", "Chưa đạt", "Chưa rõ"):
-        assert label in JS
+        assert label in HTML[caption_start:table_start]
     assert 'fitStrip.setAttribute("role", "img")' in JS
     assert 'fitStrip.setAttribute("aria-label"' in JS
     assert '[["met", fit.met], ["not_met", notMet], ["unknown", fit.unknown]]' in JS
@@ -43,6 +49,10 @@ def test_panel_open_table_fits_and_keeps_action_column_visible():
     desktop = CSS[CSS.index("@media (min-width: 1181px)"):CSS.index("@media (min-width: 861px)")]
     assert "table-layout: fixed" in desktop and "overflow-x: hidden" in desktop
     assert "th:nth-child(8)" not in desktop and "td:nth-child(8)" not in desktop
+    assert "th:nth-child(4)" in desktop and 'td[data-label="Khoảng cách"]' in desktop
+    hidden_rules = desktop[desktop.index("/* Legacy test markers"):desktop.index("display: none")]
+    assert ".panel-open th:nth-child(3)" not in hidden_rules
+    assert 'td[data-label="Kinh nghiệm"]' not in hidden_rules
     assert re.search(r"\.candidate-list-layout\.panel-open th:first-child,[\s\S]+?min-width:\s*0", desktop)
 
 

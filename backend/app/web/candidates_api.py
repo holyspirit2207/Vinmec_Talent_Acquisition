@@ -56,6 +56,13 @@ def _error(status: int, code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
 
+def _evaluation_matches(value: str, selected: str | None) -> bool:
+    normalized = value or "chua_danh_gia"
+    if selected == "da_danh_gia":
+        return normalized != "chua_danh_gia"
+    return selected is None or normalized == selected
+
+
 def _integer_filter(value: str | None, code: str, maximum: int = 100) -> int | JSONResponse | None:
     try:
         parsed = None if value in (None, "") else int(value)
@@ -234,7 +241,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         "hospital": hospital, "channel": channel, "work_type": work_type, "gender": gender}
     entries = [(record, item) for record, item in entries if (not needle or needle in _fold(item.name)
         or needle in _fold(item.code)) and (position is None or item.position == position)
-        and (cv_evaluation is None or (item.cv_evaluation or "chua_danh_gia") == cv_evaluation)
+        and _evaluation_matches(item.cv_evaluation, cv_evaluation)
         and all(not values or record.get(field, "") in values
             for field, values in selections.items())
         and (certificate in (None, "") or record.get("practising_certificate") == {
