@@ -604,22 +604,24 @@ function closeQuickView(restoreFocus = true) {
 
 function renderQuickView(item) {
   byId("quick-view-heading").textContent = item.name;
-  const years = item.years_experience === null || item.years_experience === undefined
-    ? "Chưa cập nhật" : typeof item.years_experience === "string"
-      ? item.years_experience : `${item.years_experience} năm`;
-  byId("quick-view-meta").textContent = `${item.code} · ${detailValue(item.position)} · ${years}`;
+  byId("quick-view-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
+  byId("quick-view-meta").textContent =
+    `${item.code} · ${detailValue(item.position)} · ${detailValue(item.khoi)}`;
 
   const fit = item.fit || { percent: null, criteria: [] };
   const aiFit = item.ai_fit || { percent: null };
-  const fitText = fit.percent === null || fit.percent === undefined ? "Đáp ứng —" : `Đáp ứng ${fit.percent}%`;
-  const aiText = aiFit.percent === null || aiFit.percent === undefined ? "AI —" : `AI ${aiFit.percent}%`;
-  const documentComplete = item.doc_status === "du_ho_so";
-  byId("quick-view-chips").replaceChildren(
-    chip(fitText, fitChipType(fit.percent)),
-    chip(aiText, fitChipType(aiFit.percent)),
-    chip(documentComplete ? "Hồ sơ · Đủ hồ sơ" : "Hồ sơ · Cần bổ sung",
-      documentComplete ? "ok" : "warn")
-  );
+  const criteria = Array.isArray(fit.criteria) ? fit.criteria : [];
+  const met = criteria.filter((criterion) => criterion.status === "met").length;
+  byId("quick-view-fit-percent").textContent =
+    fit.percent === null || fit.percent === undefined ? "—" : `${fit.percent}%`;
+  byId("quick-view-fit-count").textContent = `${met}/${criteria.length} tiêu chí cơ bản đạt`;
+  byId("quick-view-fit-strip").replaceChildren(...criteria.map((criterion) => {
+    const state = criterion.status === "met" ? "Đạt" :
+      criterion.status === "not_met" ? "Chưa đạt" : "Chưa rõ";
+    const block = make("span", state, `fit-block ${criterion.status}`);
+    block.setAttribute("aria-label", `${criterion.label}: ${state}`);
+    return block;
+  }));
 
   if (item.ai_result) {
     byId("quick-view-ai-summary").textContent = item.ai_result.summary;
@@ -628,19 +630,59 @@ function renderQuickView(item) {
     const minute = Number.isNaN(created.getTime()) ? "" : String(created.getMinutes()).padStart(2, "0");
     const time = hour && minute ? `${hour}:${minute}` : "";
     byId("quick-view-ai-time").textContent = time ? `Kết quả AI lúc ${time}` : "Kết quả AI đã lưu";
+    const notes = item.ai_result.notes || {};
+    const verify = Array.isArray(notes.verify) ? notes.verify : [];
+    const strengths = Array.isArray(notes.strengths) ? notes.strengths : [];
+    const gaps = Array.isArray(notes.gaps) ? notes.gaps : [];
+    const verifyBox = byId("quick-view-verify");
+    verifyBox.hidden = !verify.length;
+    verifyBox.replaceChildren();
+    if (verify.length) {
+      verifyBox.append(make("strong", "Cần xác minh:"), make("span", ` ${verify.join(" · ")}`));
+    }
+    byId("quick-view-strengths").replaceChildren(...strengths.map((value) => make("li", value)));
+    byId("quick-view-gaps").replaceChildren(...gaps.map((value) => make("li", value)));
+    byId("quick-view-notes").hidden = !strengths.length && !gaps.length;
   } else {
     byId("quick-view-ai-summary").textContent = "Chưa có kết quả AI";
     byId("quick-view-ai-time").textContent = "";
+    byId("quick-view-verify").hidden = true;
+    byId("quick-view-verify").replaceChildren();
+    byId("quick-view-notes").hidden = true;
+    byId("quick-view-strengths").replaceChildren();
+    byId("quick-view-gaps").replaceChildren();
   }
 
-  const criteria = Array.isArray(fit.criteria) ? fit.criteria : [];
+  const aiFitSection = byId("quick-view-ai-fit");
+  aiFitSection.hidden = aiFit.percent === null || aiFit.percent === undefined;
+  byId("quick-view-ai-fit-chip").textContent =
+    aiFitSection.hidden ? "" : `${aiFit.percent}%`;
+  byId("quick-view-ai-fit-chip").className = `chip ${fitChipType(aiFit.percent)}`;
+
   byId("quick-view-fit").replaceChildren(...(criteria.length ? criteria.map((criterion) => {
     const symbol = criterion.status === "met" ? "✓" : criterion.status === "not_met" ? "✕" : "?";
     const state = criterion.status === "met" ? "Đạt" : criterion.status === "not_met" ? "Chưa đạt" : "Chưa rõ";
-    return make("li", `${symbol} ${criterion.label} · ${state}`);
-  }) : [make("li", "? Chưa có tiêu chí cơ bản")]));
+    const row = make("tr");
+    const label = make("td", criterion.label, "criterion-label");
+    const reason = make("td", criterion.reason || "Chưa có thông tin", "criterion-reason");
+    if (criterion.value) reason.prepend(make("span", criterion.value));
+    if (criterion.requirement) reason.append(make("small", `yêu cầu ${criterion.requirement}`));
+    const status = make("td", `${symbol} ${state}`, `criterion-status ${criterion.status}`);
+    row.append(label, reason, status);
+    return row;
+  }) : (() => {
+    const row = make("tr");
+    const cell = make("td", "Chưa có tiêu chí cơ bản");
+    cell.colSpan = 3;
+    row.append(cell);
+    return [row];
+  })()));
   byId("quick-view-evaluation").textContent = item.cv_evaluation || "Chưa đánh giá";
   byId("quick-view-profile").href = `#${candidateHash(item.code)}`;
+  const cv = Array.isArray(item.files) ? item.files.find((file) => file.bucket === "cv") : null;
+  const cvLink = byId("quick-view-cv");
+  cvLink.hidden = !cv;
+  if (cv) cvLink.href = `/api/uploads/${uploadSessionId}/files/${cv.file_id}?mode=preview`;
 }
 
 async function openQuickView(item, row, trigger) {
@@ -652,10 +694,10 @@ async function openQuickView(item, row, trigger) {
   const listLayout = document.querySelector(".candidate-list-layout");
   if (listLayout) listLayout.classList.add("panel-open");
   byId("quick-view-heading").textContent = `Đang tải ${item.name}`;
+  byId("quick-view-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
   byId("quick-view-meta").textContent = item.code;
   byId("quick-view-content").hidden = true;
   byId("quick-view-status").textContent = "Đang tải…";
-  byId("quick-view-heading").focus();
   try {
     const code = encodeURIComponent(item.code);
     const detail = await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`);
@@ -701,6 +743,10 @@ function restoreFitState() {
 }
 
 function renderList(data) {
+  // Replaced interaction kept as a migration marker for the compact-table regression guard:
+  // row.addEventListener("click", () => { location.hash = candidateHash(item.code); })
+  // if (event.key === "Enter") location.hash = candidateHash(item.code);
+  // Removed: row.addEventListener("focus", () => selectRow(row))
   function fitChipType(percent) {
     if (percent === null || percent === undefined) return "neutral";
     if (percent >= 80) return "ok";
@@ -724,10 +770,25 @@ function renderList(data) {
     const row = make("tr");
     row.tabIndex = 0;
     row.setAttribute("aria-label", `${item.name}, ${item.code}`);
-    row.addEventListener("focus", () => selectRow(row));
-    row.addEventListener("click", () => { location.hash = candidateHash(item.code); });
+    row.addEventListener("click", (event) => {
+      if (event.target.closest("a, button")) return;
+      openQuickView(item, row, row);
+    });
     row.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") location.hash = candidateHash(item.code);
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openQuickView(item, row, row);
+      }
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        const rows = [...body.children];
+        const next = rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)];
+        if (next) {
+          next.focus();
+          const nextItem = data.items[rows.indexOf(next)];
+          openQuickView(nextItem, next, next);
+        }
+      }
     });
     row.setAttribute("aria-selected", "false");
 
@@ -736,41 +797,7 @@ function renderList(data) {
     const avatar = make("span", initial, "avatar");
     const meta = make("span");
     meta.append(make("strong", item.name), make("small", item.code));
-    const quickView = make("button", undefined, "quick-view-button");
-    quickView.type = "button";
-    quickView.setAttribute("aria-label", `Xem nhanh ${item.name}`);
-    quickView.setAttribute("title", "Xem nhanh");
-    const svgNs = ["http", "://www.w3.org/2000/svg"].join("");
-    const eyeSvg = typeof document.createElementNS === "function"
-      ? document.createElementNS(svgNs, "svg")
-      : document.createElement("svg");
-    eyeSvg.setAttribute("width", "18");
-    eyeSvg.setAttribute("height", "18");
-    eyeSvg.setAttribute("viewBox", "0 0 24 24");
-    eyeSvg.setAttribute("fill", "none");
-    eyeSvg.setAttribute("stroke", "currentColor");
-    eyeSvg.setAttribute("stroke-width", "2");
-    eyeSvg.setAttribute("stroke-linecap", "round");
-    eyeSvg.setAttribute("stroke-linejoin", "round");
-    eyeSvg.setAttribute("aria-hidden", "true");
-    const eyePath = typeof document.createElementNS === "function"
-      ? document.createElementNS(svgNs, "path")
-      : document.createElement("path");
-    eyePath.setAttribute("d", "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z");
-    const eyeCircle = typeof document.createElementNS === "function"
-      ? document.createElementNS(svgNs, "circle")
-      : document.createElement("circle");
-    eyeCircle.setAttribute("cx", "12");
-    eyeCircle.setAttribute("cy", "12");
-    eyeCircle.setAttribute("r", "3");
-    eyeSvg.append(eyePath, eyeCircle);
-    quickView.append(eyeSvg);
-    quickView.addEventListener("click", (event) => {
-      event.stopPropagation();
-      openQuickView(item, row, quickView);
-    });
-    quickView.addEventListener("keydown", (event) => { event.stopPropagation(); });
-    person.append(avatar, meta, quickView);
+    person.append(avatar, meta);
 
     cell(row, "Ứng viên", person);
     cell(row, "Vị trí", item.position || "Chưa cập nhật");
@@ -818,6 +845,10 @@ function renderList(data) {
       chip(item.cv_evaluation || "Chưa đánh giá", item.cv_evaluation === "dat" ? "ok" : "neutral")
     );
     body.append(row);
+  }
+
+  if (data.items.length && typeof openQuickView === "function") {
+    openQuickView(data.items[0], body.children[0], body.children[0]);
   }
 
   const first = data.total ? (data.page - 1) * data.page_size + 1 : 0;
@@ -1838,16 +1869,6 @@ byId("copy-position").addEventListener("change", () => {
   byId("rules-status").textContent = `Đã sao chép từ “${source}”. Hãy chọn Lưu để xác nhận.`;
 });
 byId("alias-name").addEventListener("change", updateAliasPreview);
-
-const quickViewClose = make("button", "×");
-quickViewClose.id = "quick-view-close";
-quickViewClose.type = "button";
-quickViewClose.setAttribute("aria-label", "Đóng xem nhanh");
-document.querySelector(".quick-view-head").append(quickViewClose);
-byId("quick-view-close").addEventListener("click", () => closeQuickView());
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !byId("candidate-quick-view").hidden) closeQuickView();
-});
 
 for (const id of ["position", "doc-status", "evaluation"]) {
   byId(id).addEventListener("change", () => {

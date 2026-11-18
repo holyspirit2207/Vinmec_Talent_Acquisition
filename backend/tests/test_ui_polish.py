@@ -3,8 +3,7 @@
 Verifies:
 1. Panel-open column rules: Kinh nghiệm, AI ước tính, and Đánh giá headers/cells
    are hidden (>1180px) via .panel-open and restored on close.
-2. Quick-view icon button: compact inline-SVG eye icon, class quick-view-button,
-   aria-label "Xem nhanh <name>", title "Xem nhanh", >=44x44 size, event handling.
+2. Candidate rows do not retain the superseded quick-view eye button.
 3. Advanced filters: duplicate visible span label hidden, summary preserved,
    dropdowns top-aligned (align-items/align-self: start), compact option rows
    (~4px padding, >=24px tall).
@@ -81,32 +80,11 @@ def test_panel_open_column_rules():
     assert 'classList.toggle("panel-open", false)' in close_func
 
 
-def test_quick_view_icon_button_properties():
-    """Quick-view control is an inline-SVG eye icon button >= 44x44 with required class and aria."""
+def test_quick_view_eye_button_is_removed():
+    """The superseded eye control is absent from row rendering and CSS."""
     render = _function("renderList")
-
-    # Retains required class and attributes
-    assert 'make("button", undefined, "quick-view-button")' in render
-    assert 'quickView.type = "button"' in render
-    assert 'quickView.setAttribute("aria-label", `Xem nhanh ${item.name}`)' in render
-    assert 'quickView.title = "Xem nhanh"' in render or 'quickView.setAttribute("title", "Xem nhanh")' in render
-
-    # Uses inline SVG with aria-hidden
-    assert 'aria-hidden' in render
-    assert 'viewBox' in render
-    assert 'eyeSvg' in render or 'svg' in render.lower()
-    assert 'event.stopPropagation()' in render
-
-    # CSS sizing >= 44x44 and compact padding
-    assert ".quick-view-button" in CSS
-    button_rules = re.findall(r"\.quick-view-button\s*\{([^}]+)\}", CSS)
-    assert len(button_rules) >= 1
-    rule_text = " ".join(button_rules)
-    assert "min-width: 44px" in rule_text or "width: 44px" in rule_text
-    assert "min-height: 44px" in rule_text or "height: 44px" in rule_text
-    assert "padding: 0" in rule_text
-
-    # No innerHTML in JS
+    assert "quick-view-button" not in render
+    assert ".quick-view-button" not in CSS
     assert "innerHTML" not in JS
 
 
@@ -132,10 +110,10 @@ def test_advanced_filters_css_rules():
 
 
 def test_mobile_and_baseline_layouts_preserved():
-    """Layout at <= 860px remains unchanged with quick-view controls hidden."""
+    """Layout at <= 860px remains unchanged with the candidate panel hidden."""
     mobile_start = CSS.index("@media (max-width: 860px)")
     mobile_css = CSS[mobile_start:]
-    assert ".quick-view-button" in mobile_css and ".candidate-quick-view" in mobile_css
+    assert ".candidate-quick-view" in mobile_css
     assert "display: none" in mobile_css
 
 
@@ -157,8 +135,8 @@ def test_applicant_column_width_applies_with_panel_closed_and_open():
     )
 
 
-def test_render_list_with_icon_button_executes_in_node():
-    """renderList executes cleanly in headless Node harness and outputs icon button."""
+def test_render_list_without_icon_button_executes_in_node():
+    """renderList executes cleanly in headless Node without adding an eye button."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is unavailable; cannot run Node harness")
@@ -264,23 +242,9 @@ const rows = elements["candidate-rows"].children;
 if (rows.length !== 1) { console.error("Expected 1 row, got " + rows.length); process.exit(1); }
 
 const personDiv = rows[0].children[0].children[0];
-const quickViewBtn = personDiv.children[2];
-
-if (!quickViewBtn.className.includes("quick-view-button")) {
-  console.error("Wrong button class:", quickViewBtn.className);
+if (personDiv.children.length !== 2) {
+  console.error("Expected avatar and metadata only, got " + personDiv.children.length + " children");
   process.exit(2);
-}
-if (quickViewBtn.attributes["aria-label"] !== "Xem nhanh Nguyễn Văn A") {
-  console.error("Wrong aria-label:", quickViewBtn.attributes["aria-label"]);
-  process.exit(3);
-}
-if (quickViewBtn.title !== "Xem nhanh" && quickViewBtn.attributes["title"] !== "Xem nhanh") {
-  console.error("Wrong title:", quickViewBtn.title);
-  process.exit(4);
-}
-if (!quickViewBtn.children.some((c) => c.tagName === "svg")) {
-  console.error("Button does not contain svg child");
-  process.exit(5);
 }
 """
     result = subprocess.run(
