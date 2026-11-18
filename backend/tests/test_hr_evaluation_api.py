@@ -7,7 +7,7 @@ import pytest
 
 from app.upload.form_mapping import BLOCK, CV_EVALUATION, FORM_HEADERS, HOSPITAL, NAME, SUBMITTED_DATE
 from app.upload.store import SESSION_IDLE_TTL_SECONDS, UploadStore
-from app.web.evaluation_api import router
+from app.web.evaluation_api import MAX_EVALUATION_BODY_BYTES, router
 from tests.test_demo_form_pack import _client
 from tests.test_form_import_real_shapes import _make_xlsx
 
@@ -85,6 +85,43 @@ def test_write_errors_and_corrupt_read_fallback(tmp_path):
             headers={"Origin": "https://example.invalid"})
         assert response.status_code == 403
         assert response.json() == {"error": {"code": "forbidden_origin"}}
+
+
+@pytest.mark.parametrize("body", [
+    b"[" * 2000 + b"]" * 2000,
+    b"null",
+    b'[["evaluation", "valid text"]]',
+    b'{"evaluation": "valid text", "extra": true}',
+    b'{"evaluation": "first", "evaluation": "second"}',
+    b'{"evaluation":',
+    b"\xff",
+], ids=["deep-json", "null", "array", "extra-key", "duplicate-key", "invalid-json", "invalid-encoding"])
+def test_invalid_put_body_returns_stable_error(tmp_path, body):
+    with _client(tmp_path) as api:
+        params = _upload(api, FIRST)
+        response = api.put(WRITE, params=params, content=body,
+            headers={"Content-Type": "application/json"})
+        assert response.status_code == 422
+        assert response.json() == {"error": {"code": "invalid_evaluation"}}
+        assert _detail(api, FIRST_DETAIL, params) == (FIRST[NAME], None, "sheet")
+
+
+def test_put_body_size_limit_counts_actual_bytes(tmp_path):
+    with _client(tmp_path) as api:
+        params = _upload(api, FIRST)
+        body = b'{"evaluation": "valid text"}'.ljust(MAX_EVALUATION_BODY_BYTES)
+        headers = {"Content-Type": "application/json"}
+        response = api.put(WRITE, params=params, content=iter((body[:20], body[20:])),
+            headers=headers)
+        assert response.status_code == 200
+        assert response.json() == {"evaluation": "valid text", "source": "saved"}
+
+        oversized = b'{"evaluation": "different text"}'.ljust(len(body) + 1)
+        response = api.put(WRITE, params=params, content=iter((oversized[:20], oversized[20:])),
+            headers=headers)
+        assert response.status_code == 422
+        assert response.json() == {"error": {"code": "invalid_evaluation"}}
+        assert _detail(api, FIRST_DETAIL, params) == (FIRST[NAME], "valid text", "saved")
 
 
 @pytest.mark.parametrize("content", [b"[" * 2000 + b"]" * 2000, b"\xff"],
