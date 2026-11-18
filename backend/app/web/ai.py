@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.ai.client import AIClientError, create_client
+from app.ai.batch import BatchError, BatchManager
 from app.ai.fit_estimate import calculate_fit_estimate
 from app.ai.pipeline import prepare_dossier, run_prepared
 from app.config import env_source
@@ -25,6 +26,7 @@ from app.upload.completeness import fold, load_rules
 router = APIRouter(prefix="/api/ui/ai", tags=["ai"])
 FakeClient = Callable[[str], str]
 _CONNECTION_PROBE = "Reply with the single word OK."
+_batch_manager = BatchManager()
 
 
 def _error(code: str, status: int = 400) -> JSONResponse:
@@ -75,15 +77,22 @@ class _ClientProbe:
     def __init__(self, client):
         self.client = client
         self.failed = False
+        self.rate_limited = False
 
     def __call__(self, value):
         try:
             return self.client(value)
         except AIClientError as exc:
+            if getattr(exc, "status_code", None) == 429:
+                self.rate_limited = True
+                raise
             self.failed = exc.args == ("ai_client_transport",)
             raise
         except TimeoutError:
             self.failed = True
+            raise
+        except Exception as exc:
+            self.rate_limited = getattr(exc, "status_code", None) == 429
             raise
 
 
@@ -103,6 +112,41 @@ def _criteria(record: dict, data_dir) -> tuple[object, ...]:
     canonical = rules["aliases"].get(fold(position), position)
     rule = rules["positions"].get(canonical, rules["blocks"].get(record.get("block", "")))
     return tuple(rule.get("fit_criteria", ())) if rule else ()
+
+
+def _analyze_candidate(upload_id, candidate_id, settings, budget_store, client_source):
+    store = UploadStore(settings.data_dir)
+    try:
+        sheet, cv, record = store.ai_sources(upload_id, candidate_id)
+    except UploadError:
+        raise
+    prepared = prepare_dossier(sheet, cv, settings.data_dir, candidate_id)
+    if prepared.reason in {"synthetic_only", "blocked_injection"}:
+        return prepared.reason, None
+    if not prepared.sendable:
+        return "schema_failure", None
+    client_value = client_source()
+    if client_value is None:
+        return "config_invalid", None
+    budget = _BudgetProbe(budget_store)
+    client = _ClientProbe(client_value)
+    criteria = _criteria(record, settings.data_dir)
+    result = run_prepared(prepared, candidate_id, upload_id, budget, client, criteria)
+    if budget.exhausted:
+        return "budget_exhausted", None
+    if client.failed:
+        return "connection_failed", None
+    if client.rate_limited:
+        return "rate_limited", None
+    if not result.accepted:
+        return (result.category if result.category in {
+            "budget_exhausted", "blocked_injection", "synthetic_only"} else "schema_failure"), None
+    payload = result.payload()
+    if criteria:
+        fit = calculate_fit_estimate(criteria, payload["criteria"])
+        payload = {**payload, "fit": fit}
+        store.save_ai_fit(upload_id, candidate_id, fit)
+    return "ok", store.save_ai_result(upload_id, candidate_id, payload)
 
 
 @router.post("/preview", response_model=AIPreviewResponse)
@@ -131,38 +175,110 @@ def analyze(body: AIAnalyzeRequest, request: Request):
         return _analyze_response("not_wired")
     if not getattr(budget_store, "ready", True):
         return _analyze_response("config_invalid")
-    prepared = _prepared(body, request)
-    if isinstance(prepared, JSONResponse):
-        return prepared
-    if prepared.reason == "synthetic_only":
-        return _analyze_response("synthetic_only")
-    if prepared.reason == "blocked_injection":
-        return _analyze_response("blocked_injection")
-    if not prepared.sendable:
-        return _analyze_response("schema_failure")
-    client_value = _client(request)
-    if client_value is None:
-        return _analyze_response("config_invalid")
-    budget = _BudgetProbe(request.app.state.ai_budget)
-    client = _ClientProbe(client_value)
+    try:
+        status, payload = _analyze_candidate(body.upload_id, body.candidate_id,
+            request.app.state.settings, budget_store, lambda: _client(request))
+    except UploadError as exc:
+        return _error(exc.code, 404)
+    return _analyze_response(status, payload)
+
+
+@router.post("/batch/preview")
+def batch_preview(body: dict, request: Request):
+    if request.app.state.settings.demo_mode:
+        return _error("batch_unavailable_demo", 403)
+    session_id = body.get("session_id") if type(body) is dict else None
+    if type(session_id) is not str:
+        return _error("invalid_request", 422)
     store = UploadStore(request.app.state.settings.data_dir)
-    _sheet, _cv, record = store.ai_sources(body.upload_id, body.candidate_id)
-    criteria = _criteria(record, request.app.state.settings.data_dir)
-    result = run_prepared(prepared, body.candidate_id, body.upload_id, budget, client, criteria)
-    if budget.exhausted:
-        return _analyze_response("budget_exhausted")
-    if client.failed:
-        return _analyze_response("connection_failed")
-    if not result.accepted:
-        return _analyze_response(result.category if result.category in {
-            "budget_exhausted", "blocked_injection", "synthetic_only"} else "schema_failure")
-    payload = result.payload()
-    if criteria:
-        fit = calculate_fit_estimate(criteria, payload["criteria"])
-        payload = {**payload, "fit": fit}
-        store.save_ai_fit(body.upload_id, body.candidate_id, fit)
-    payload = store.save_ai_result(body.upload_id, body.candidate_id, payload)
-    return _analyze_response("ok", payload)
+    try:
+        codes = store.ai_candidate_codes(session_id)
+    except UploadError as exc:
+        return _error(exc.code, 404)
+    if not codes:
+        return {"eligible": 0, "counts": {}, "sample": [], "text": "", "sendable": False,
+            "reason": "no_candidates", "enabled": request.app.state.settings.ai_enabled}
+    prepared = None
+    for code in codes:
+        class Body:
+            upload_id = session_id
+            candidate_id = code
+        candidate = _prepared(Body, request)
+        if isinstance(candidate, JSONResponse):
+            return candidate
+        if prepared is None or candidate.sendable:
+            prepared = candidate
+        if candidate.sendable:
+            break
+    counts = dict(prepared.redacted.preview.counts) if prepared.sendable else {}
+    sample = [f"[[{category.upper()}_0001]]" for category in counts]
+    return {"eligible": len(codes), "counts": counts, "sample": sample,
+        "text": prepared.redacted.text if prepared.sendable else "", "sendable": prepared.sendable,
+        "reason": prepared.reason, "enabled": request.app.state.settings.ai_enabled}
+
+
+@router.get("/batch/config")
+def batch_config(request: Request):
+    demo = request.app.state.settings.demo_mode
+    return {"enabled": request.app.state.settings.ai_enabled and not demo,
+        "reason": "batch_unavailable_demo" if demo else None}
+
+
+@router.post("/batch")
+def batch_start(body: dict, request: Request):
+    if request.app.state.settings.demo_mode:
+        return _error("batch_unavailable_demo", 403)
+    if body.get("confirmed") is not True:
+        return _error("confirmation_required")
+    session_id = body.get("session_id")
+    if type(session_id) is not str:
+        return _error("invalid_request", 422)
+    state = _state(request)
+    if state:
+        return _error(state)
+    store = UploadStore(request.app.state.settings.data_dir)
+    try:
+        codes = store.ai_candidate_codes(session_id)
+        client_value = _client(request)
+        def batch_client():
+            return client_value
+        job = _batch_manager.start(session_id, codes,
+            lambda code: _analyze_candidate(session_id, code, request.app.state.settings,
+                request.app.state.ai_budget, batch_client)[0], store)
+    except UploadError as exc:
+        return _error(exc.code, 404)
+    except BatchError as exc:
+        return _error(exc.code, 409)
+    return _batch_manager.view(job)
+
+
+@router.get("/batch/active")
+def batch_active(session_id: str, request: Request):
+    if request.app.state.settings.demo_mode:
+        return _error("batch_unavailable_demo", 403)
+    store = UploadStore(request.app.state.settings.data_dir)
+    try:
+        return _batch_manager.view(_batch_manager.active(session_id, store))
+    except BatchError as exc:
+        return _error(exc.code, 404)
+
+
+@router.get("/batch/{job_id}")
+def batch_status(job_id: str, request: Request):
+    store = UploadStore(request.app.state.settings.data_dir)
+    try:
+        return _batch_manager.view(_batch_manager.get(job_id, store))
+    except BatchError as exc:
+        return _error(exc.code, 404)
+
+
+@router.post("/batch/{job_id}/cancel")
+def batch_cancel(job_id: str, request: Request):
+    store = UploadStore(request.app.state.settings.data_dir)
+    try:
+        return _batch_manager.view(_batch_manager.cancel(job_id, store))
+    except BatchError as exc:
+        return _error(exc.code, 404)
 
 
 @router.post("/test-connection", response_model=AITestConnectionResponse)

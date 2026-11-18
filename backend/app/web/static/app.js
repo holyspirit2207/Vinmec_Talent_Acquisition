@@ -191,6 +191,13 @@ let selectedFolderFiles = new Map();
 let selectedFolders = new Map();
 let attachmentAssignments = new Map();
 let demoMode = false;
+let aiBatchJobId = null;
+let aiBatchTotal = 0;
+let aiBatchTimer = null;
+let quickViewCandidateCode = null;
+let aiBatchEnabled = false;
+let aiBatchDone = 0;
+let aiBatchPreviewReady = false;
 
 async function initializeDemo() {
   const config = await json("/api/demo");
@@ -588,6 +595,7 @@ let quickViewGeneration = 0;
 let quickViewTrigger = null;
 
 function closeQuickView(restoreFocus = true) {
+  quickViewCandidateCode = null;
   quickViewGeneration += 1;
   byId("candidate-quick-view").hidden = true;
   const listLayout = document.querySelector(".candidate-list-layout");
@@ -686,6 +694,7 @@ function renderQuickView(item) {
 }
 
 async function openQuickView(item, row, trigger) {
+  quickViewCandidateCode = item.code;
   const generation = ++quickViewGeneration;
   quickViewTrigger = trigger;
   selectRow(row);
@@ -754,6 +763,10 @@ function renderList(data) {
     return "coral";
   }
   currentCandidateItems = data.items;
+  if (typeof updateBatchButton === "function") {
+    aiBatchTotal = data.total;
+    updateBatchButton();
+  }
   const quickFilters = byId("quick-filters");
   if (quickFilters) {
     const counts = data.counts || { all: 0, du_ho_so: 0, can_bo_sung: 0 };
@@ -1612,6 +1625,145 @@ const aiStateMessages = {
   schema_failure: "Kết quả AI sai cấu trúc và đã bị loại bỏ. Hãy đánh giá hồ sơ thủ công.",
   synthetic_only: "Chỉ dữ liệu giả đã ký mới được gửi cho AI. Hồ sơ này không được gửi."
 };
+
+function updateBatchButton() {
+  const actions = byId("ai-batch-actions");
+  actions.hidden = !aiBatchEnabled || !uploadSessionId || aiBatchTotal < 1;
+  byId("ai-batch-open").textContent = `Phân tích AI cho ${aiBatchTotal} ứng viên`;
+  byId("ai-batch-open").disabled = Boolean(aiBatchJobId);
+}
+
+const aiBatchOpen = button("", "ai-batch-open", () => {});
+byId("ai-batch-actions").append(aiBatchOpen);
+const aiBatchCancel = button("Dừng", "ai-batch-cancel", () => {});
+byId("ai-batch-cancel-control").append(aiBatchCancel);
+const aiBatchClose = button("Đóng", "ai-batch-close", () => {});
+const aiBatchStart = button("Bắt đầu", "ai-batch-start", () => {}, "primary");
+aiBatchStart.disabled = true;
+byId("ai-batch-dialog-actions").append(aiBatchClose, aiBatchStart);
+
+function updateBatchConsent() {
+  byId("ai-batch-start").disabled = !aiBatchPreviewReady || !(byId("ai-batch-opt-in").checked &&
+    byId("ai-batch-confirm").checked);
+}
+
+async function refreshBatchResults() {
+  const openCode = quickViewCandidateCode;
+  await loadCandidates();
+  if (openCode) {
+    const item = currentCandidateItems.find((candidate) => candidate.code === openCode);
+    if (item) await openQuickView(item, null, null);
+  }
+}
+
+async function pollAiBatch() {
+  if (!aiBatchJobId) return;
+  try {
+    const state = await json(`/api/ui/ai/batch/${aiBatchJobId}`);
+    byId("ai-batch-progress").hidden = false;
+    byId("ai-batch-progress-text").textContent = state.running
+      ? `AI: ${state.done}/${state.total} xong · ${state.failed} lỗi`
+      : `AI đã xong: ${state.ok}/${state.total} thành công · ${state.failed} lỗi${
+        state.failed ? ` · Lỗi: ${Object.entries(state.statuses)
+          .filter(([, value]) => value.status === "failed").map(([code]) => code).join(", ")}` : ""}`;
+    byId("ai-batch-cancel").hidden = !state.running;
+    if (state.done !== aiBatchDone) {
+      aiBatchDone = state.done;
+      await refreshBatchResults();
+    }
+    if (state.running) aiBatchTimer = setTimeout(pollAiBatch, 4000);
+    else {
+      aiBatchJobId = null;
+      updateBatchButton();
+    }
+  } catch (_error) {
+    byId("ai-batch-progress-text").textContent = "Không thể cập nhật tiến độ AI.";
+    aiBatchJobId = null;
+    updateBatchButton();
+  }
+}
+
+byId("ai-batch-open").addEventListener("click", async () => {
+  byId("ai-batch-modal").hidden = false;
+  byId("ai-batch-message").textContent = "Đang tạo bản mẫu đã che…";
+  byId("ai-batch-opt-in").checked = false;
+  byId("ai-batch-confirm").checked = false;
+  aiBatchPreviewReady = false;
+  updateBatchConsent();
+  try {
+    const preview = await json("/api/ui/ai/batch/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: uploadSessionId })
+    });
+    aiBatchTotal = preview.eligible;
+    byId("ai-batch-opt-in-text").textContent =
+      ` Tôi đồng ý dùng AI cho ${preview.eligible} ứng viên này.`;
+    byId("ai-batch-sample").replaceChildren(...(preview.sample || []).map((value) => make("li", value)));
+    const count = Object.values(preview.counts || {}).reduce((sum, value) => sum + value, 0);
+    byId("ai-batch-counts").textContent = `Đã che ${count} mục thông tin nhạy cảm.`;
+    byId("ai-batch-text").value = String(preview.text || "");
+    byId("ai-batch-message").textContent = preview.sendable
+      ? "Kiểm tra bản mẫu và xác nhận một lần cho lô này."
+      : aiStateMessages[preview.reason] || "Không có bản mẫu đủ điều kiện để gửi.";
+    aiBatchPreviewReady = preview.sendable === true;
+    updateBatchConsent();
+  } catch (_error) {
+    byId("ai-batch-message").textContent = "Không thể tạo bản mẫu đã che.";
+  }
+});
+
+for (const id of ["ai-batch-opt-in", "ai-batch-confirm"]) {
+  byId(id).addEventListener("change", updateBatchConsent);
+}
+byId("ai-batch-close").addEventListener("click", () => { byId("ai-batch-modal").hidden = true; });
+byId("ai-batch-start").addEventListener("click", async () => {
+  byId("ai-batch-start").disabled = true;
+  try {
+    const state = await json("/api/ui/ai/batch", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: uploadSessionId, confirmed: true })
+    });
+    aiBatchJobId = state.job_id;
+    aiBatchDone = 0;
+    updateBatchButton();
+    byId("ai-batch-modal").hidden = true;
+    await pollAiBatch();
+  } catch (error) {
+    byId("ai-batch-message").textContent = error.message === "batch_running"
+      ? "Một lô AI đang chạy cho phiên này." : "Không thể bắt đầu phân tích AI.";
+  }
+});
+byId("ai-batch-cancel").addEventListener("click", async () => {
+  if (!aiBatchJobId) return;
+  byId("ai-batch-cancel").disabled = true;
+  try {
+    await json(`/api/ui/ai/batch/${aiBatchJobId}/cancel`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+    });
+    byId("ai-batch-progress-text").textContent += " · đang dừng sau ứng viên hiện tại";
+  } finally {
+    byId("ai-batch-cancel").disabled = false;
+  }
+});
+
+async function resumeAiBatch() {
+  if (!aiBatchEnabled || !uploadSessionId || aiBatchJobId) return;
+  try {
+    const state = await json(`/api/ui/ai/batch/active?session_id=${encodeURIComponent(uploadSessionId)}`);
+    aiBatchJobId = state.job_id;
+    aiBatchDone = state.done;
+    updateBatchButton();
+    await pollAiBatch();
+  } catch (_error) {
+    updateBatchButton();
+  }
+}
+
+json("/api/ui/ai/batch/config").then(async (config) => {
+  aiBatchEnabled = config.enabled === true;
+  await resumeAiBatch();
+  updateBatchButton();
+}).catch(() => {});
 
 function updateAiControls() {
   const consented = byId("ai-opt-in").checked && byId("ai-confirm").checked;

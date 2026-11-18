@@ -193,7 +193,14 @@
 
       <div class="candidate-list-layout list-view">
         <section class="card list-card" aria-labelledby="results-heading">
-        <h2 id="results-heading">Danh sách ứng viên</h2>
+        <div class="section-heading">
+          <h2 id="results-heading">Danh sách ứng viên</h2>
+          <div id="ai-batch-actions" class="actions" hidden></div>
+        </div>
+        <div id="ai-batch-progress" class="batch-progress" role="status" aria-live="polite" hidden>
+          <span id="ai-batch-progress-text"></span>
+          <span id="ai-batch-cancel-control"></span>
+        </div>
         <p class="fit-advisory">
           Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng
         </p>
@@ -524,6 +531,29 @@
       </section>
       <p class="fine">Dữ liệu chỉ được xử lý trên máy này và tự xoá sau 60 phút không sử dụng.</p>
       <div id="dialog-actions" class="actions"></div>
+    </div>
+  </div>
+  <div id="ai-batch-modal" class="modal" role="dialog" aria-modal="true"
+    aria-labelledby="ai-batch-title" hidden>
+    <div class="panel">
+      <h2 id="ai-batch-title">Phân tích AI hàng loạt</h2>
+      <p>Kết quả chỉ mang tính tham khảo; con người kiểm tra và quyết định tuyển dụng.</p>
+      <div class="redaction-preview">
+        <ul id="ai-batch-sample"></ul>
+        <p id="ai-batch-counts"></p>
+        <textarea id="ai-batch-text" readonly aria-label="Bản mẫu hồ sơ đã che"></textarea>
+      </div>
+      <fieldset class="ai-consent">
+        <legend>Xác nhận cho lần phân tích này</legend>
+        <label><input id="ai-batch-opt-in" type="checkbox">
+          <span id="ai-batch-opt-in-text">Tôi đồng ý dùng AI cho N ứng viên này.</span>
+        </label>
+        <label><input id="ai-batch-confirm" type="checkbox"> Tôi đã kiểm tra bản che và xác nhận gửi.</label>
+      </fieldset>
+      <p id="ai-batch-message" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <span id="ai-batch-dialog-actions"></span>
+      </div>
     </div>
   </div>
 </body>
