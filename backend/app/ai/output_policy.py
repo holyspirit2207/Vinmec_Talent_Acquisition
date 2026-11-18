@@ -204,14 +204,15 @@ def _valid_span(text: str, start: object, end: object) -> bool:
 
 
 def _normalize_quote(quote: str) -> str:
-    quote = quote.strip()
+    quote = quote.replace("\r\n", " ").replace("\n", " ").strip(" ")
     if len(quote) >= 2 and (quote[0], quote[-1]) in (
             ('"', '"'), ('“', '”'), ("'", "'"), ('‘', '’'), ('«', '»')):
-        quote = quote[1:-1].strip()
+        quote = quote[1:-1].strip(" ")
     return quote
 
 
-def _locate_quote(dossier: str, quote: str) -> tuple[str, int, int] | None:
+def _locate_quote(dossier: str, quote: str, *, publish_quote: bool = False
+        ) -> tuple[str, int, int] | None:
     """Locate safe model text and return offsets into the original redacted dossier."""
     start = dossier.find(quote)
     end = start + len(quote)
@@ -222,7 +223,7 @@ def _locate_quote(dossier: str, quote: str) -> tuple[str, int, int] | None:
         start, end = match.span()
     if not _valid_span(dossier, start, end):
         return None
-    return dossier[start:end], start, end
+    return quote if publish_quote else dossier[start:end], start, end
 
 
 def _has_forbidden_key(value: object) -> bool:
@@ -271,8 +272,10 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
             text = item["text"]
             if type(text) is not str or not text or len(text) > MAX_EVIDENCE_CHARS:
                 return _refusal()
+            without_line_break = text.replace("\r\n", "").replace("\n", "")
+            had_inner_line_break = _normalize_quote(text) != _normalize_quote(without_line_break)
             text = _normalize_quote(text)
-            located = _locate_quote(dossier_text, text)
+            located = _locate_quote(dossier_text, text, publish_quote=had_inner_line_break)
             if not _safe_text(text, MAX_EVIDENCE_CHARS, located_quote=located is not None):
                 if located is not None:
                     continue
@@ -312,8 +315,12 @@ def validate_model_output(model_output: str, criteria: tuple[object, ...] = (),
                     if (type(text) is not str or len(text) > MAX_EVIDENCE_CHARS
                             or (not text and rating != "unknown")):
                         return _refusal()
+                    without_line_break = text.replace("\r\n", "").replace("\n", "")
+                    had_inner_line_break = (
+                        _normalize_quote(text) != _normalize_quote(without_line_break))
                     text = _normalize_quote(text)
-                    located = _locate_quote(dossier_text, text) if text else None
+                    located = _locate_quote(dossier_text, text,
+                        publish_quote=had_inner_line_break) if text else None
                     if not _safe_text(text, MAX_EVIDENCE_CHARS, allow_empty=rating == "unknown",
                             located_quote=located is not None):
                         if located is None:

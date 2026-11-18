@@ -499,6 +499,44 @@ def test_invented_summary_quotes_drop_but_one_located_quote_is_required(criteria
     assert not policy.validate_model_output(build(evidence=[invented]), criteria, DOSSIER).accepted
 
 
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"])
+def test_located_multiline_quotes_are_published_on_one_line(line_break):
+    dossier_quote = f"Built synthetic{line_break}test automation"
+    model_quote = f"Built synthetic{line_break}test automation"
+    dossier = f"Prefix {dossier_quote} suffix"
+    output = _fit_output(evidence=[{"text": model_quote}], criteria=[{
+        "id": "experience", "rating": "met", "evidence": {"text": model_quote}}])
+    payload = policy.validate_model_output(output, FIT_CRITERIA, dossier).payload()
+    start = dossier.index("Built synthetic")
+    expected = {"text": "Built synthetic test automation", "start": start,
+        "end": start + len(dossier_quote)}
+    assert payload["evidence"] == [expected]
+    assert payload["criteria"][0]["evidence"] == expected
+
+
+def test_unlocated_normalized_multiline_quotes_are_dropped():
+    quote = "Absent\nquotation"
+    output = _fit_output(evidence=[{"text": quote}, {"text": "Synthetic"}], criteria=[{
+        "id": "experience", "rating": "met", "evidence": {"text": quote}}])
+    payload = policy.validate_model_output(output, FIT_CRITERIA, DOSSIER).payload()
+    assert payload["evidence"] == [{"text": "Synthetic", "start": 0, "end": 9}]
+    assert payload["criteria"][0] == {"id": "experience", "rating": "unknown",
+        "evidence": {"text": "", "start": 0, "end": 0}}
+
+
+@pytest.mark.parametrize("forbidden", ["\t", "\r", "\u2028", "\u200b"])
+def test_quote_normalization_does_not_relax_other_forbidden_characters(forbidden):
+    quote = f"Built synthetic{forbidden}test automation"
+    _assert_refused(_output(evidence=[{"text": quote}]))
+
+
+@pytest.mark.parametrize("field", ["summary", "uncertainty", "notes"])
+def test_newlines_outside_quotes_still_refuse(field):
+    changes = ({field: "Synthetic\nprose"} if field != "notes" else
+        {"notes": {"strengths": ["Synthetic\nprose"], "gaps": [], "verify": []}})
+    _assert_refused(_fit_output(**changes))
+
+
 @pytest.mark.parametrize("confidence", [0, 1, 0.0, 0.75, 1.0])
 def test_integer_or_float_confidence_is_published_as_float(confidence):
     result = policy.validate_model_output(_output(confidence=confidence), dossier_text=DOSSIER)
@@ -628,7 +666,7 @@ def test_wrapped_quotes_locate_inner_dossier_slice_in_plain_and_fit(criteria, ma
     inner = "Bằng cấp cao nhất: Đại học"
     original = inner.replace("Đại học", "Đại  \n\thọc") if normalized_whitespace else inner
     dossier = "Prefix " + original + " suffix"
-    quote = " \t" + marks[0] + "  " + inner + "  " + marks[1] + "\n "
+    quote = "  " + marks[0] + "  " + inner + "  " + marks[1] + "\n "
     changes = {"evidence": [{"text": quote}]}
     if criteria:
         changes["criteria"] = [{"id": "experience", "rating": "met", "evidence": {"text": quote}}]

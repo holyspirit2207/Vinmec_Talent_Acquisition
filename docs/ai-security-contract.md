@@ -184,6 +184,11 @@ is never removed; unbalanced and internal marks are unchanged. Only the inner
 text is located, by exact match first then the existing whitespace-normalized
 match, and original dossier slices and offsets are published. Absent inner text
 remains unlocated; normalization never invents evidence or bypasses content checks.
+For summary and criterion evidence quotes only, CRLF and LF are canonicalized to
+one space before safety checks and location; dossier line breaks match that space,
+and a located canonicalized quote is published on one line with original dossier
+offsets. Tabs, lone CR, U+2028, and control or format characters remain forbidden.
+Prompts require every quote to come from one candidate-text line with no line breaks.
 Schema/type/length violations still refuse the entire result.
 All other content checks remain active, including URL schemes, protected traits,
 decisions, aggregates, and injection markers. Unsafe located summary
