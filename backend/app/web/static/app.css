@@ -696,9 +696,45 @@ button:disabled {
   padding: 14px;
 }
 
-.advanced-filter-panel select[multiple] {
-  min-height: 88px;
-  padding: 6px 11px;
+.facet-filter {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.facet-filter summary {
+  min-height: 42px;
+  padding: 11px;
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.facet-options {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+
+.facet-options label {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  padding: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.facet-options input {
+  width: auto;
 }
 
 .years-filter {

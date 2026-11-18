@@ -97,14 +97,15 @@ def test_list_document_totals_and_needs_use_required_only(tmp_path):
     assert (item["doc_done"], item["doc_total"], item["needs"]) == (1, 2, ["degree"])
 
 
-def test_counts_are_from_unfiltered_records(tmp_path):
+def test_counts_follow_position_filter_except_doc_status(tmp_path):
     records = [_record(1, position="Điều phối"), _record(2, position="Bác sĩ")]
     files = dict([_file(1, "CV.pdf", "UV-00001")])
     api, session, data = _client(tmp_path, records, files)
     _rules(data, {"Điều phối": _rule(("cv",)), "Bác sĩ": _rule(("cv",))})
     body = _get(api, session, position="Điều phối").json()
     assert body["total"] == 1
-    assert body["counts"] == {"all": 2, "du_ho_so": 1, "can_bo_sung": 1}
+    assert body["counts"]["all"] == 1
+    assert body["counts"]["du_ho_so"] + body["counts"]["can_bo_sung"] == body["counts"]["all"]
 
 
 def test_list_pagination_does_not_change_unfiltered_counts(tmp_path):
