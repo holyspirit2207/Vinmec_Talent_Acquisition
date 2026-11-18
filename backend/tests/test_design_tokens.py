@@ -61,6 +61,22 @@ def contrast_ratio(hex1: str, hex2: str) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+def resolve_color_token(token_or_value: str, tokens: dict[str, str]) -> str:
+    val = token_or_value.strip().rstrip(";")
+    if val.startswith("--") and val in tokens:
+        val = tokens[val].strip()
+    visited = set()
+    while val.startswith("var(") and val.endswith(")"):
+        inner = val[4:-1].strip()
+        if inner in visited:
+            break
+        visited.add(inner)
+        val = tokens.get(inner, inner).strip()
+    if val.lower() in {"#fff", "#ffffff", "white"}:
+        return "#FFFFFF"
+    return val
+
+
 def test_root_tokens_defined():
     tokens = parse_root_variables(read_app_css())
     expected_tokens = {
@@ -76,10 +92,13 @@ def test_root_tokens_defined():
         "--blue-50": "#EAF2FC",
         "--blue-100": "#D5E5F8",
         "--mint": "#0E9F8F",
+        "--mint-dark": "#0B6E63",
         "--mint-50": "#E3F6F3",
         "--amber": "#B86E00",
+        "--amber-dark": "#8A5200",
         "--amber-50": "#FDF1DD",
         "--coral": "#C93C3F",
+        "--coral-dark": "#A3292C",
         "--coral-50": "#FCE9E9",
         "--radius": "12px",
         "--radius-sm": "8px",
@@ -101,9 +120,9 @@ def test_aliases_defined():
         "--muted": "var(--ink-3)",
         "--primary": "var(--blue)",
         "--soft": "var(--blue-50)",
-        "--ok": "var(--mint)",
+        "--ok": "var(--mint-dark)",
         "--ok-bg": "var(--mint-50)",
-        "--warn": "var(--amber)",
+        "--warn": "var(--amber-dark)",
         "--warn-bg": "var(--amber-50)",
         "--neutral": "var(--ink-2)",
         "--neutral-bg": "var(--unk-50)",
@@ -162,6 +181,7 @@ def test_wcag_contrast_ratios():
     blue = tokens["--blue"]
     surface = tokens["--surface"]
     ground = tokens["--ground"]
+    white = "#FFFFFF"
 
     assert contrast_ratio(ink, surface) >= 4.5, f"Contrast of --ink ({ink}) on --surface ({surface}) < 4.5"
     assert contrast_ratio(ink, ground) >= 4.5, f"Contrast of --ink ({ink}) on --ground ({ground}) < 4.5"
@@ -170,3 +190,137 @@ def test_wcag_contrast_ratios():
     assert contrast_ratio(ink3, surface) >= 4.5, f"Contrast of --ink-3 ({ink3}) on --surface ({surface}) < 4.5"
     assert contrast_ratio(ink3, ground) >= 4.5, f"Contrast of --ink-3 ({ink3}) on --ground ({ground}) < 4.5"
     assert contrast_ratio(blue, surface) >= 4.5, f"Contrast of --blue ({blue}) on --surface ({surface}) < 4.5"
+
+    # --ok on --ok-bg and white (>= 4.5)
+    ok = resolve_color_token("--ok", tokens)
+    ok_bg = resolve_color_token("--ok-bg", tokens)
+    assert contrast_ratio(ok, ok_bg) >= 4.5, f"Contrast of --ok ({ok}) on --ok-bg ({ok_bg}) < 4.5"
+    assert contrast_ratio(ok, white) >= 4.5, f"Contrast of --ok ({ok}) on white ({white}) < 4.5"
+
+    # --warn on --warn-bg and white (>= 4.5)
+    warn = resolve_color_token("--warn", tokens)
+    warn_bg = resolve_color_token("--warn-bg", tokens)
+    assert contrast_ratio(warn, warn_bg) >= 4.5, f"Contrast of --warn ({warn}) on --warn-bg ({warn_bg}) < 4.5"
+    assert contrast_ratio(warn, white) >= 4.5, f"Contrast of --warn ({warn}) on white ({white}) < 4.5"
+
+    # --coral-dark on --coral-50 and white (>= 4.5)
+    coral_dark = resolve_color_token("--coral-dark", tokens)
+    coral_50 = resolve_color_token("--coral-50", tokens)
+    assert contrast_ratio(coral_dark, coral_50) >= 4.5, (
+        f"Contrast of --coral-dark ({coral_dark}) on --coral-50 ({coral_50}) < 4.5"
+    )
+    assert contrast_ratio(coral_dark, white) >= 4.5, (
+        f"Contrast of --coral-dark ({coral_dark}) on white ({white}) < 4.5"
+    )
+
+
+def test_every_css_status_and_background_pairing_contrast():
+    css = read_app_css()
+    tokens = parse_root_variables(css)
+    white = "#FFFFFF"
+
+    # Component-level status pairings
+    status_pairings = [
+        (
+            "chip.ok / checklist-icon.ok",
+            resolve_color_token("--ok", tokens),
+            resolve_color_token("--ok-bg", tokens),
+        ),
+        (
+            "chip.warn / checklist-icon.warn",
+            resolve_color_token("--warn", tokens),
+            resolve_color_token("--warn-bg", tokens),
+        ),
+        (
+            "chip.neutral / checklist-icon.neutral",
+            resolve_color_token("--neutral", tokens),
+            resolve_color_token("--neutral-bg", tokens),
+        ),
+        (
+            "tag",
+            resolve_color_token("--blue-600", tokens),
+            resolve_color_token("--soft", tokens),
+        ),
+        (
+            "no-auth",
+            resolve_color_token("--amber-dark", tokens),
+            resolve_color_token("--amber-50", tokens),
+        ),
+        (
+            "notice.warn/gateway",
+            resolve_color_token("--amber-dark", tokens),
+            resolve_color_token("--warn-bg", tokens),
+        ),
+        (
+            "demo-banner",
+            resolve_color_token("--amber-dark", tokens),
+            resolve_color_token("--amber-50", tokens),
+        ),
+        (
+            "upload-error",
+            resolve_color_token("--coral-dark", tokens),
+            resolve_color_token("--coral-50", tokens),
+        ),
+        (
+            "real-data",
+            white,
+            resolve_color_token("--coral", tokens),
+        ),
+        (
+            "fit-total.valid on white",
+            resolve_color_token("--ok", tokens),
+            white,
+        ),
+        (
+            "fit-total.valid on ground",
+            resolve_color_token("--ok", tokens),
+            resolve_color_token("--ground", tokens),
+        ),
+        (
+            "notice.error on white",
+            resolve_color_token("--coral-dark", tokens),
+            white,
+        ),
+        (
+            "notice.error on ground",
+            resolve_color_token("--coral-dark", tokens),
+            resolve_color_token("--ground", tokens),
+        ),
+    ]
+
+    for label, fg, bg in status_pairings:
+        ratio = contrast_ratio(fg, bg)
+        assert ratio >= 4.5, f"Status pairing '{label}' ({fg} on {bg}) has contrast {ratio:.2f} < 4.5"
+
+    # Verify every CSS rule outside :root that defines both color and background
+    css_outside = get_css_outside_root(css)
+    css_flattened = re.sub(r"@media[^{]+\{", "", css_outside)
+    rule_blocks = re.findall(r"([^{}]+)\{([^{}]+)\}", css_flattened)
+
+    checked = 0
+    for selector, body in rule_blocks:
+        color_match = re.search(r"(?<![a-z-])color\s*:\s*([^;]+);", body)
+        bg_match = re.search(r"(?<![a-z-])background(?:-color)?\s*:\s*([^;]+);", body)
+        if not color_match or not bg_match:
+            continue
+
+        fg_raw = color_match.group(1).strip()
+        bg_raw = bg_match.group(1).strip()
+
+        if any(keyword in bg_raw.lower() for keyword in ("transparent", "none", "url(")):
+            continue
+        if any(keyword in fg_raw.lower() for keyword in ("inherit", "currentcolor")):
+            continue
+
+        fg_hex = resolve_color_token(fg_raw, tokens)
+        bg_hex = resolve_color_token(bg_raw, tokens)
+
+        if fg_hex.startswith("#") and bg_hex.startswith("#"):
+            ratio = contrast_ratio(fg_hex, bg_hex)
+            assert ratio >= 4.5, (
+                f"CSS rule '{selector.strip()}' has color {fg_raw} ({fg_hex}) on background "
+                f"{bg_raw} ({bg_hex}) with contrast {ratio:.2f} < 4.5"
+            )
+            checked += 1
+
+    assert checked >= 15, f"Expected >= 15 color/background rules tested, got {checked}"

@@ -17,6 +17,7 @@
   --amber-dark: #8A5200;
   --amber-50: #FDF1DD;
   --coral: #C93C3F;
+  --coral-dark: #A3292C;
   --coral-50: #FCE9E9;
   --unk: #9AA7B8;
   --unk-50: #EEF2F6;
@@ -37,9 +38,9 @@
   --muted: var(--ink-3);
   --primary: var(--blue);
   --soft: var(--blue-50);
-  --ok: var(--mint);
+  --ok: var(--mint-dark);
   --ok-bg: var(--mint-50);
-  --warn: var(--amber);
+  --warn: var(--amber-dark);
   --warn-bg: var(--amber-50);
   --neutral: var(--ink-2);
   --neutral-bg: var(--unk-50);
@@ -90,7 +91,7 @@ select {
 }
 
 .no-auth {
-  color: var(--amber);
+  color: var(--amber-dark);
   background: var(--amber-50);
   border-bottom: 1px solid var(--line);
 }
@@ -384,7 +385,7 @@ h1 {
 
 .notice.warn,
 .notice.gateway {
-  color: var(--amber);
+  color: var(--amber-dark);
   background: var(--warn-bg);
   border-left: 4px solid var(--amber);
 }
@@ -644,7 +645,7 @@ button:disabled {
 }
 
 .notice.error {
-  color: var(--coral);
+  color: var(--coral-dark);
   font-weight: 700;
 }
 
@@ -1023,7 +1024,7 @@ tbody tr[tabindex] {
 
 #upload-error {
   padding: 8px;
-  color: var(--coral);
+  color: var(--coral-dark);
   font-weight: 700;
   background: var(--coral-50);
   border-left: 4px solid var(--coral);
@@ -1265,7 +1266,7 @@ tbody tr[tabindex] {
   }
 }
 /* Hosted demo state */
-.demo-banner { padding: .75rem 1rem; background: var(--amber-50); color: var(--amber); text-align: center; }
+.demo-banner { padding: .75rem 1rem; background: var(--amber-50); color: var(--amber-dark); text-align: center; }
 .demo-banner a { margin-left: 1rem; color: inherit; font-weight: 700; }
 .login-page { display: grid; min-height: 100vh; place-items: center; padding: 1rem; }
 .login {
