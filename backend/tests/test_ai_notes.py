@@ -2,7 +2,10 @@ import json
 
 import pytest
 
-from app.ai.notes import MAX_NOTES, validate_notes
+from app.ai.injection import InjectionDecision, InjectionResult
+from app.ai.notes import MAX_NOTES, NOTES_MAX_TOKENS, build_notes_request, validate_notes
+from app.ai.redact import redact_text
+from app.ai.synthetic_gate import SyntheticGateResult
 from app.upload.store import UploadError, UploadStore
 from tests.test_ai_routes import analyze_body, api
 
@@ -83,7 +86,7 @@ def test_protected_and_unknown_category_notes_are_dropped():
 def test_limits_are_enforced():
     notes = [
         {"category": "skill", "value": f"Kỹ năng {index}", "quote": "Chuyên khoa Hồi sức"}
-        for index in range(41)
+        for index in range(61)
     ]
     notes.append({"category": "skill", "value": "x" * 201, "quote": "Chuyên khoa Hồi sức"})
     result = validate_notes(_output(notes), DOSSIER)
@@ -91,6 +94,34 @@ def test_limits_are_enforced():
     assert result.accepted
     assert len(result.notes) == MAX_NOTES
     assert result.dropped == 2
+
+
+def test_notes_keep_a_complete_work_history():
+    quotes = [f"Mục hồ sơ {index}" for index in range(61)]
+    dossier = "\n".join(quotes)
+    notes = [{"category": "workplace" if index < 6 else
+        "education" if index < 8 else "licence" if index == 8 else "skill",
+        "value": f"Giá trị {index}",
+        "quote": quote} for index, quote in enumerate(quotes)]
+
+    complete = validate_notes(_output(notes[:45]), dossier)
+    capped = validate_notes(_output(notes), dossier)
+
+    assert len(complete.notes) == 45
+    assert len(capped.notes) == MAX_NOTES == 60
+    assert capped.dropped == 1
+
+
+def test_notes_request_uses_its_own_limit_and_complete_history_prompt():
+    request = build_notes_request(redact_text("Synthetic"),
+        InjectionResult(InjectionDecision.ALLOW, (), ()),
+        SyntheticGateResult(True, "synthetic_gate_allowed"),
+        "SYNTHETIC_PIPELINE_NONCE_0000000")
+
+    assert request["max_tokens"] == NOTES_MAX_TOKENS == 6_000
+    prompt = request["messages"][1]["content"]
+    assert "COMPLETE history" in prompt
+    assert "every employer and period" in prompt
 
 
 def test_ranking_or_score_output_is_refused():

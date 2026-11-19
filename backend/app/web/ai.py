@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import threading
 from uuid import uuid4
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.ai.client import AIClientError, create_client
-from app.ai.batch import BatchError, BatchManager
+from app.ai.batch import BatchError, BatchManager, SCAN_CONCURRENCY
 from app.ai.fit_estimate import calculate_fit_estimate
 from app.ai.list_chat import (
     BLOCKED_INJECTION_REFUSAL,
@@ -297,6 +298,7 @@ def list_chat_scan(body: dict, request: Request):
             question, tuple(history[-MAX_HISTORY:]))
         client = _client(request)
         calls = {"count": 0}
+        calls_lock = threading.Lock()
         scan_nonce = uuid4().hex
 
         def scan(code):
@@ -311,7 +313,8 @@ def list_chat_scan(body: dict, request: Request):
                 f"list-scan-{scan_nonce}-{code}", session_id, max(1, tokens + MAX_TOKENS))
             if not reserved.ok:
                 return {"verdict": "unknown", "reason": "budget_exhausted", "quotes": []}
-            calls["count"] += 1
+            with calls_lock:
+                calls["count"] += 1
             try:
                 result = validate_scan_answer(client(prompt), prepared.redacted.text)
                 finished = request.app.state.ai_budget.finish(
@@ -333,7 +336,7 @@ def list_chat_scan(body: dict, request: Request):
             audit_question("scan", len(selected), counts, None, calls["count"])
 
         job = _batch_manager.start(session_id, selected, scan, store,
-            collect_results=True, on_complete=completed)
+            collect_results=True, on_complete=completed, concurrency=SCAN_CONCURRENCY)
         return _batch_manager.view(job)
     except UploadError as exc:
         return _error(exc.code, 404)

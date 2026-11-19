@@ -14,7 +14,6 @@ from app.ai.output_policy import _locate_quote, _normalize_quote
 from app.ai.pipeline import PreparedDossier
 from app.ai.prompt import (
     INPUT_TOKEN_ESTIMATE_CAP,
-    MAX_TOKENS,
     NONCE_LENGTH,
     PromptRefusal,
     PromptRequest,
@@ -28,7 +27,8 @@ NOTE_CATEGORIES: Final = (
     "specialty", "workplace", "role", "education", "licence", "skill", "language",
     "availability", "mismatch",
 )
-MAX_NOTES: Final = 40
+MAX_NOTES: Final = 60
+NOTES_MAX_TOKENS: Final = 6_000
 MAX_VALUE_CHARS: Final = 200
 MAX_QUOTE_CHARS: Final = 300
 PROTECTED_TERMS: Final[tuple[str, ...]] = (
@@ -87,11 +87,17 @@ def build_notes_request(redacted: RedactedText, injection: InjectionResult,
             f"Use at most {MAX_NOTES} notes. category must be one of: "
             + ", ".join(NOTE_CATEGORIES)
             + f". value is 1-{MAX_VALUE_CHARS} characters. quote is 1-{MAX_QUOTE_CHARS} "
-            "characters copied verbatim from the candidate data. No additional keys."
+            "characters copied verbatim from the candidate data. Values must be in Vietnamese. "
+            "Build a COMPLETE history: add one workplace note for every employer and period, "
+            "including the role and period in its value; add one role note for every position "
+            "held; include every degree as education; every licence, certificate, and training "
+            "as licence or skill; and include all languages, specialties, availability, and "
+            "mismatches. No additional keys."
         )
         if (len(_SYSTEM_PROMPT) + len(user_content) + 3) // 4 > INPUT_TOKEN_ESTIMATE_CAP:
             raise PromptRefusal()
-        return PromptRequest("system", _SYSTEM_PROMPT, "user", user_content, 0.1, MAX_TOKENS)
+        return PromptRequest(
+            "system", _SYSTEM_PROMPT, "user", user_content, 0.1, NOTES_MAX_TOKENS)
     except PromptRefusal:
         raise
     except Exception:
@@ -187,7 +193,7 @@ def run_notes(prepared: PreparedDossier, candidate_id: str, upload_id: str,
             "SYNTHETIC_PIPELINE_NONCE_0000000")
         input_tokens = sum(len(message["content"]) for message in request["messages"]) // 4 + 1
         reserved = budget.reserve(f"{candidate_id}#notes", upload_id,
-            max(1, input_tokens + MAX_TOKENS))
+            max(1, input_tokens + NOTES_MAX_TOKENS))
         if not reserved.ok:
             return NotesResult(False, (), 0, "budget_exhausted")
         reservation = reserved.reservation
