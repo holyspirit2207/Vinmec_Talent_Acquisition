@@ -1,12 +1,12 @@
 """Guardrails and full-file fallback coverage for list chat."""
 
 import json
-import logging
 import threading
 import time
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.ai.batch import BatchError, BatchManager
 from app.ai.list_chat import (
@@ -18,6 +18,8 @@ from app.ai.list_chat import (
     validate_scan_answer,
 )
 from app.ai.redact import RedactionMap, RedactionPreview, RedactedText
+from app.config import Settings
+from app.main import create_app
 from app.upload.store import UploadStore
 
 
@@ -99,16 +101,55 @@ def test_question_counter_is_upload_scoped_and_deleted_with_session(tmp_path):
         store.claim_ai_question(first, 1)
 
 
-def test_audit_line_has_counts_but_no_content(caplog):
-    caplog.set_level(logging.INFO, logger="app.ai.list_chat")
+def test_audit_line_has_counts_but_no_content(tmp_path, capsys):
+    create_app(Settings(data_dir=tmp_path))
     audit_question("chat", 1, {"match": 1, "no_match": 0, "unknown": 0, "no_notes": 0}, None, 1)
     audit_question("scan", 1, {"match": 0, "no_match": 0, "unknown": 1, "no_notes": 0}, "blocked_injection", 0)
-    lines = [record.message for record in caplog.records if record.name == "app.ai.list_chat"]
+    lines = [line for line in capsys.readouterr().err.splitlines() if "ai_list_question" in line]
     assert len(lines) == 2
     assert all("kind=" in line and "scope_size=" in line and "ai_calls=" in line for line in lines)
     joined = "\n".join(lines)
     for secret in ("Ai có Hồi sức?", "lịch sử", "UV-00001", "Tên Không Ghi Log"):
         assert secret not in joined
+
+
+def test_audit_line_reaches_server_output(tmp_path, capsys):
+    data = tmp_path / "data"
+
+    def chat_client(_request):
+        return json.dumps({"answers": [{"code": "UV-00077", "verdict": "match",
+            "reason": "Có bằng chứng", "quotes": ["Kỹ năng kín"]}]}, ensure_ascii=False)
+
+    app = create_app(Settings(data_dir=data, ai_enabled=True),
+        ai_client=chat_client, ai_budget=Budget())
+
+    async def loopback(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("127.0.0.1", 50000)}
+        await app(scope, receive, send)
+
+    api = TestClient(loopback, base_url="http://127.0.0.1:8000")
+    store = UploadStore(data)
+    session_id = store.create_session()["session_id"]
+    path, meta = store.get_session(session_id, touch=False)
+    meta["candidate_records"] = [{
+        "candidate_code": "UV-00077", "full_name": "Tên Tuyệt Mật"}]
+    meta["ai_notes"] = {"UV-00077": {"notes": [{
+        "category": "skill", "value": "Kỹ năng kín", "quote": "Kỹ năng kín", "source": "cv"}]}}
+    store._write_meta(path, meta)
+
+    common = {"session_id": session_id, "history": [], "scope": None, "confirmed": True}
+    assert api.post("/api/ui/ai/list-chat", json={
+        **common, "question": "Ai có kỹ năng kín?"}).status_code == 200
+    assert api.post("/api/ui/ai/list-chat", json={
+        **common, "question": "Ai giỏi nhất?"}).status_code == 200
+
+    stderr = capsys.readouterr().err
+    lines = [line for line in stderr.splitlines() if "ai_list_question" in line]
+    assert len(lines) == 2
+    assert "refusal=none" in lines[0] and "refusal=ranking_or_decision" in lines[1]
+    for secret in ("Ai có kỹ năng kín?", "Ai giỏi nhất?", "UV-00077", "Tên Tuyệt Mật"):
+        assert secret not in stderr
 
 
 def redacted(text="BIỂU MẪU\nKhoa Hồi sức\n\nCV\nBệnh viện Tỉnh A"):

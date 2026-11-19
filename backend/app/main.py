@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import logging
+import sys
 import time
 
 from fastapi import FastAPI, Request
@@ -26,8 +27,26 @@ from .ai.budget import BudgetStore
 log = logging.getLogger(__name__)
 
 
+def _configure_ai_audit_log() -> None:
+    audit_log = logging.getLogger("app.ai.list_chat")
+    handler = next((item for item in audit_log.handlers
+        if getattr(item, "_ai_list_audit", False)), None)
+    if handler is None:
+        handler = logging.StreamHandler()
+        handler.setLevel(logging.INFO)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        handler._ai_list_audit = True
+        audit_log.addHandler(handler)
+    else:
+        with handler.lock:
+            handler.stream = sys.stderr
+    audit_log.setLevel(logging.INFO)
+    audit_log.propagate = False
+
+
 def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=None,
                smartsheet_transport=None) -> FastAPI:
+    _configure_ai_audit_log()
     app = FastAPI(title="Recruitment Dossier API", version="0.1.0")
     app.state.settings = settings or get_settings()
     app.state.job_manager = JobManager(app.state.settings)
