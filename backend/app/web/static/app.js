@@ -919,7 +919,7 @@ function renderList(data) {
     }
     cell(row, "% đáp ứng", fitValue);
     const fitCell = row.children[row.children.length - 1];
-    if (fitCell) fitCell.append(fitStrip);
+    if (fitCell && fitStrip.children.length) fitCell.append(fitStrip);
     const aiFit = item.ai_fit || { percent: null };
     const aiText = aiFit.percent === null ? "—" : `${aiFit.percent}%`;
     const aiValue = chip(aiText, fitChipType(aiFit.percent));
