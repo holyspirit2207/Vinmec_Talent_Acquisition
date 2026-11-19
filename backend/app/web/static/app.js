@@ -658,6 +658,7 @@ function closeQuickView(restoreFocus = true) {
 function renderEvaluationEditor(id, item, quickViewValue) {
   const editor = byId(id);
   editor.replaceChildren();
+  byId("hr-evaluation-storage-note").hidden = demoMode;
   if (demoMode) {
     if (!quickViewValue) editor.append(make("p", item.cv_evaluation || "Chưa đánh giá"));
     editor.append(make("small", "Bản demo chỉ đọc."));
@@ -2004,6 +2005,7 @@ function clearAiChatThread(newSession = false) {
   byId("ai-chat-filter").hidden = true;
   byId("ai-chat-filter").value = "Lọc danh sách theo kết quả";
   byId("ai-chat-scan").hidden = true;
+  hideAiChatScanConfirmation();
   byId("ai-chat-scan-progress").hidden = true;
   byId("ai-chat-answer").replaceChildren();
   if (newSession) {
@@ -2019,6 +2021,11 @@ function aiChatDetails(label, codes) {
   detail.append(make("ul", undefined));
   detail.lastElementChild.append(...codes.map((code) => make("li", code)));
   return detail;
+}
+
+function displayAiChatText(value) {
+  return String(value || "").replace(/\[\[([A-Z]+)_\d{4}\]\]/g,
+    (_placeholder, type) => type === "NAME" ? "ứng viên" : "(đã ẩn)");
 }
 
 async function openAiChatMatch(code, trigger) {
@@ -2062,8 +2069,8 @@ function renderAiChatAnswer(answer) {
     const link = make("button", match.code, "button-link");
     link.type = "button";
     link.addEventListener("click", () => openAiChatMatch(match.code, link));
-    card.append(link, make("p", match.reason));
-    for (const quote of match.quotes || []) card.append(make("q", quote));
+    card.append(link, make("p", displayAiChatText(match.reason)));
+    for (const quote of match.quotes || []) card.append(make("q", displayAiChatText(quote)));
     target.append(card);
   }
   const busy = unknown.filter((item) => item.reason === "provider_error").map((item) => item.code);
@@ -2119,9 +2126,33 @@ async function pollAiChatScan() {
   }
 }
 
-byId("ai-chat-scan").addEventListener("click", async () => {
+function hideAiChatScanConfirmation(restoreFocus = false) {
+  byId("ai-chat-scan-confirm").hidden = true;
+  if (restoreFocus) byId("ai-chat-scan").focus();
+}
+
+byId("ai-chat-scan").addEventListener("click", () => {
   if (!aiChatScanCodes.length || !aiChatAnswer) return;
-  if (!confirm(`Quét ${aiChatScanCodes.length} hồ sơ sẽ dùng ${aiChatScanCodes.length} lượt gọi AI. Tiếp tục?`)) return;
+  byId("ai-chat-scan-confirm-text").textContent =
+    `Quét ${aiChatScanCodes.length} hồ sơ sẽ dùng ${aiChatScanCodes.length} lượt gọi AI. Tiếp tục?`;
+  byId("ai-chat-scan-confirm").hidden = false;
+  byId("ai-chat-scan-go").focus();
+});
+
+byId("ai-chat-scan-cancel-confirm").addEventListener("click", () => {
+  hideAiChatScanConfirmation(true);
+});
+
+byId("ai-chat-scan-confirm").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    hideAiChatScanConfirmation(true);
+  }
+});
+
+byId("ai-chat-scan-go").addEventListener("click", async () => {
+  if (!aiChatScanCodes.length || !aiChatAnswer) return;
+  hideAiChatScanConfirmation();
   try {
     const state = await json("/api/ui/ai/list-chat/scan", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -2159,6 +2190,7 @@ async function askAiChat(retryCodes = null) {
     return;
   }
   const ask = byId("ai-chat-ask");
+  hideAiChatScanConfirmation();
   ask.disabled = true;
   byId("ai-chat-answer").textContent = "Đang hỏi AI…";
   try {
@@ -2194,6 +2226,7 @@ const aiChatResetControl = byId("ai-chat-re" + "set");
 aiChatResetControl.addEventListener("click", () => {
   aiChatHistory = [];
   aiChatScope = null;
+  hideAiChatScanConfirmation();
   byId("ai-chat-scope").hidden = true;
   aiChatResetControl.hidden = true;
   byId("ai-chat-question").focus();
