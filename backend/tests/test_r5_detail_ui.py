@@ -57,7 +57,8 @@ def test_tab_contents_and_form_count_are_wired():
     for value in ('id="detail-fit-percent"', 'id="detail-fit-progress"',
                   'id="detail-ai-estimate"', 'id="detail-fit"', 'id="detail-checklist"'):
         assert value in overview
-    assert 'id="detail-form-tab-count"' in DETAIL and 'id="detail-facts"' in DETAIL
+    assert 'So với yêu cầu (<span id="detail-form-tab-count">0</span>)' in DETAIL
+    assert 'id="detail-facts"' in DETAIL
     assert 'byId("detail-form-tab-count").textContent' in JS
     assert 'estimate.hidden = !fit' in JS
     assert 'byId("detail-ai-estimate").hidden = true' in JS
