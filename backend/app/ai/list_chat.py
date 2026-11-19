@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Final
+from uuid import uuid4
 
 from app.ai.injection import detect_injection
 from app.ai.notes import PROTECTED_TERMS, fold
@@ -178,6 +179,7 @@ def answer_question(session_id: str, question: str, history: tuple[str, ...],
     with_notes = {code: notes[code] for code in codes if notes.get(code)}
     no_notes = [code for code in codes if not notes.get(code)]
     verdicts: dict[str, dict] = {}
+    call_nonce = uuid4().hex
     for index, group in enumerate(group_notes(with_notes)):
         group_text = json.dumps(group, ensure_ascii=False)
         if detect_injection(group_text).blocked:
@@ -187,7 +189,8 @@ def answer_question(session_id: str, question: str, history: tuple[str, ...],
         request = build_chat_request(safe_question, safe_history, group,
             f"LIST_CHAT_{index:022d}")
         tokens = sum(len(message["content"]) for message in request["messages"]) // 4 + 1
-        reserved = budget.reserve(f"list-chat-{index}", session_id, max(1, tokens + MAX_TOKENS))
+        reserved = budget.reserve(f"list-chat-{call_nonce}-{index}", session_id,
+            max(1, tokens + MAX_TOKENS))
         if not reserved.ok:
             verdicts.update({code: {"verdict": "unknown", "reason": "budget_exhausted", "quotes": []}
                 for code in group})

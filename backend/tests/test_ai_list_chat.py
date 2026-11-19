@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from app.ai.budget import BudgetStore
 from app.ai.list_chat import (
     REFUSAL, _estimate, answer_question, group_notes, validate_group_answer,
 )
@@ -217,6 +218,19 @@ def test_budget_refusal_marks_group_unknown():
     result = ask(["UV-00001"], {"UV-00001": note("A")}, client, Budget(False))
     assert result["unknown"] == [{"code": "UV-00001", "reason": "budget_exhausted"}]
     assert not client.calls
+
+
+def test_many_questions_are_not_limited_by_the_per_applicant_cap(tmp_path):
+    budget = BudgetStore(tmp_path, 1_000_000, lambda: 2_000_000_000.0)
+    client = Client()
+
+    for number in range(6):
+        result = ask(["UV-00001"], {"UV-00001": note("A")}, client, budget,
+            question=f"Ai có kỹ năng A? Lần {number + 1}")
+        assert [item["code"] for item in result["match"]] == ["UV-00001"]
+        assert result["unknown"] == []
+
+    assert len(client.calls) == 6
 
 
 def _route(tmp_path, *, demo=False, codes=("UV-00001",)):
