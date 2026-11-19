@@ -174,7 +174,7 @@ def answer_question(session_id: str, question: str, history: tuple[str, ...],
             refusal += _GENDER_HELP
         return {"scope": list(codes), "match": [], "no_match": [], "unknown": [],
             "no_notes": [], "refusal": refusal if refusal_kind != "too_long" else "too_long"}
-    safe_question, safe_history = _masked_context(store, session_id, codes, question, history)
+    safe_question, safe_history = _masked_context(store, session_id, all_codes, question, history)
     notes = store.ai_notes(session_id)
     with_notes = {code: notes[code] for code in codes if notes.get(code)}
     no_notes = [code for code in codes if not notes.get(code)]

@@ -159,6 +159,24 @@ def test_followup_scope_restricts_codes_sent():
     assert "UV-00001" not in client.calls[0]["messages"][1]["content"]
 
 
+def test_followup_masks_names_of_out_of_scope_applicants():
+    names = {"UV-00001": "Nguyễn Phạm An", "UV-00002": "Trần Minh Bình"}
+
+    class NamedStore(Store):
+        def ai_sources(self, _session, code):
+            return None, None, {"candidate_code": code, "full_name": names[code]}
+
+    client = Client()
+    answer_question("session", "Nguyễn Phạm An có giống Trần Minh Bình không?",
+        ("Trần Minh Bình từng làm ở đâu?",), ("UV-00001",),
+        NamedStore(names, {"UV-00001": note("A")}), Budget(), client)
+
+    sent = "\n".join(message["content"] for request in client.calls
+        for message in request["messages"])
+    assert names["UV-00001"] not in sent
+    assert names["UV-00002"] not in sent
+
+
 def test_scope_outside_session_rejected():
     with pytest.raises(ValueError, match="invalid_scope"):
         ask(["UV-00001"], {"UV-00001": note("A")}, scope=("UV-99999",))
