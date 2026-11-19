@@ -522,6 +522,27 @@ class UploadStore:
             self._touch(session, meta)
             return kept
 
+    def save_ai_notes(self, session_id: str, candidate_id: str, notes: list[dict]) -> None:
+        """Replace one candidate's validated notes inside its upload session."""
+        with _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            if not any(item.get("candidate_code") == candidate_id
+                    for item in meta.get("candidate_records", [])):
+                raise UploadError(404, "candidate_not_found", "Không tìm thấy ứng viên")
+            meta.setdefault("ai_notes", {})[candidate_id] = {
+                "notes": notes,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            self._touch(session, meta)
+
+    def ai_notes(self, session_id: str) -> dict[str, list[dict]]:
+        """Read validated notes without extending the upload session lifetime."""
+        with _lock(f"{self.root}/{session_id}"):
+            _session, meta = self.get_session(session_id, touch=False)
+            return {candidate_id: [dict(note) for note in item.get("notes", [])]
+                for candidate_id, item in meta.get("ai_notes", {}).items()}
+
     def delete_session(self, session_id: str) -> None:
         with self.root_lock, _lock(f"{self.root}/{session_id}"):
             session = self._session(session_id)
