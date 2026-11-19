@@ -288,7 +288,9 @@ function selectedAttachments() {
 function updateUploadSelection() {
   const uploading = byId("start-upload").disabled;
   if (!uploading) clearUploadError();
-  const files = [...byId("attachment-files").files, ...selectedFolderFiles.values()];
+  const attachmentPicker = byId("attachment-files");
+  const individualFiles = Array.from(attachmentPicker.files);
+  const files = [...individualFiles, ...selectedFolderFiles.values()];
   const queued = files.filter(supportedAttachment).length;
   const skipped = files.length - queued;
   const sheet = byId("sheet-file").files[0];
@@ -307,6 +309,20 @@ function updateUploadSelection() {
   }
   const list = byId("selected-folders");
   list.replaceChildren();
+  if (individualFiles.length) {
+    const names = individualFiles.slice(0, 3).map(file => file.name).join(", ");
+    const remaining = individualFiles.length - 3;
+    const item = make("li");
+    const remove = button("Xoá", "", () => {
+      attachmentPicker.value = "";
+      updateUploadSelection();
+      byId("pick-attachments").focus();
+    });
+    remove.setAttribute("aria-label", "Xoá các tệp hồ sơ đã chọn riêng lẻ");
+    const more = remaining > 0 ? `, +${remaining}` : "";
+    item.append(make("span", `✓ ${individualFiles.length} tệp: ${names}${more}`, "upload-chosen"), remove);
+    list.append(item);
+  }
   for (const [folder, paths] of selectedFolders) {
     const item = make("li");
     const remove = button("Xoá", "", () => {
@@ -1422,11 +1438,17 @@ function ruleFor(position) {
   return rulesData.rules.positions[position] || rulesData.rules.blocks[position] || blankRule();
 }
 
+function setDocumentLevel(row, level) {
+  for (const chip of row.querySelectorAll("button")) {
+    chip.setAttribute("aria-pressed", String(chip.value === level));
+  }
+}
+
 function setDocumentLevels(rule) {
   for (const [kind] of ruleDocuments) {
     const level = rule.required.includes(kind) ? "required"
       : rule.optional.includes(kind) ? "optional" : "none";
-    byId(`rule-${kind}`).value = level;
+    setDocumentLevel(byId(`rule-${kind}`), level);
   }
 }
 
@@ -1547,7 +1569,7 @@ async function loadRulesScreen() {
 function collectRule() {
   const rule = blankRule();
   for (const [kind] of ruleDocuments) {
-    const level = byId(`rule-${kind}`).value;
+    const level = byId(`rule-${kind}`).querySelector('[aria-pressed="true"]')?.value;
     if (level === "required") rule.required.push(kind);
     if (level === "optional") rule.optional.push(kind);
   }
@@ -2132,18 +2154,20 @@ pdfControls[4].addEventListener("click", () => { updatePdf("page-width"); });
 window.addEventListener("hashchange", routeDetail);
 
 for (const [kind, label] of ruleDocuments) {
-  const row = make("label", undefined, "document-rule");
+  const row = make("div", undefined, "document-rule");
+  row.id = `rule-${kind}`;
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", label);
   row.append(make("span", label));
-  const select = make("select");
-  select.id = `rule-${kind}`;
-  select.setAttribute("aria-label", `Mức yêu cầu cho ${label}`);
-  for (const [value, text] of [["required", "Bắt buộc"], ["optional", "Tùy chọn"],
-    ["none", "Không yêu cầu"]]) {
-    const option = make("option", text);
-    option.value = value;
-    select.append(option);
+  for (const [value, text] of [["required", "Bắt buộc"], ["optional", "Tùy chọn"]]) {
+    const chip = button(text, `rule-${kind}-${value}`, () => {
+      setDocumentLevel(row, chip.getAttribute("aria-pressed") === "true" ? "none" : value);
+    });
+    chip.value = value;
+    chip.setAttribute("aria-label", `${label}: ${text}`);
+    chip.setAttribute("aria-pressed", "false");
+    row.append(chip);
   }
-  row.append(select);
   byId("document-rules").append(row);
 }
 const positionHeadRow = make("tr");

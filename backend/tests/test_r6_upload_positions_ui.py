@@ -74,3 +74,24 @@ def test_selection_status_updates_only_while_idle_and_clears_when_ready():
 def test_criteria_labels_align_above_wider_name_fields():
     assert "grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 108px 44px" in CSS
     assert ".fit-criterion label {\n  display: grid;" in CSS
+
+
+def test_individual_selection_feedback_bounds_names_and_clears_only_its_picker():
+    selection = JS.split("if (individualFiles.length) {")[1].split("for (const [folder, paths]")[0]
+    assert 'individualFiles.slice(0, 3).map(file => file.name)' in selection
+    assert 'const remaining = individualFiles.length - 3' in selection
+    assert 'make("span", `✓ ${individualFiles.length} tệp:' in selection
+    assert 'attachmentPicker.value = "";\n      updateUploadSelection();\n      byId("pick-attachments").focus();' in selection
+    assert "selectedFolderFiles" not in selection
+    assert 'aria-label="Tệp và thư mục đã chọn"' in HTML
+
+
+def test_document_chips_have_exclusive_pressed_state_and_preserve_rule_arrays():
+    assert 'row.setAttribute("role", "group")' in JS
+    assert 'chip.setAttribute("aria-pressed", String(chip.value === level))' in JS
+    assert 'chip.getAttribute("aria-pressed") === "true" ? "none" : value' in JS
+    assert 'setDocumentLevel(byId(`rule-${kind}`), level)' in JS
+    assert 'querySelector(\'[aria-pressed="true"]\')?.value' in JS
+    assert 'if (level === "required") rule.required.push(kind)' in JS
+    assert 'if (level === "optional") rule.optional.push(kind)' in JS
+    assert '.document-rule button {\n  min-width: 44px;\n  min-height: 44px;' in CSS

@@ -735,7 +735,10 @@ button:disabled {
 }
 
 .document-rule {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   gap: 4px;
@@ -743,18 +746,20 @@ button:disabled {
   font-weight: 600;
 }
 
-.document-rule select {
+.document-rule button {
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 999px;
   background: var(--neutral-bg);
 }
 
-.document-rule select:has(option[value="required"]:checked) {
+.document-rule button[value="required"][aria-pressed="true"] {
   border-color: var(--mint);
   background: var(--ok-bg);
   color: var(--ok);
 }
 
-.document-rule select:has(option[value="optional"]:checked) {
+.document-rule button[value="optional"][aria-pressed="true"] {
   border-color: var(--blue);
   background: var(--soft);
   color: var(--blue-600);
@@ -1595,7 +1600,7 @@ tbody tr[tabindex] {
 }
 
 .upload-step h3 { margin-bottom: 8px; font-size: var(--fs-md); }
-.upload-chosen { margin: 8px 0 0; color: var(--ok); font-weight: 600; }
+.upload-chosen { overflow-wrap: anywhere; margin: 8px 0 0; color: var(--ok); font-weight: 600; }
 #upload-selection-actions { margin-top: 8px; justify-content: flex-start; }
 #selected-folders { padding: 0; list-style: none; }
 #selected-folders:empty { display: none; }
