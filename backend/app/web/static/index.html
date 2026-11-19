@@ -459,7 +459,7 @@
               </label>
             </div>
             <fieldset class="document-rules">
-              <legend>Mức yêu cầu giấy tờ</legend>
+              <legend>Giấy tờ bắt buộc</legend>
               <div id="document-rules"></div>
             </fieldset>
             <div class="rule-fields">
@@ -479,12 +479,13 @@
               </label>
             </div>
             <fieldset class="fit-editor">
-              <legend>Tiêu chí đánh giá mức phù hợp</legend>
+              <legend>Tiêu chí đánh giá mức phù hợp (cho AI)</legend>
               <div id="fit-criteria"></div>
               <div class="fit-summary">
                 <span id="fit-total" role="status" aria-live="polite">Tổng: 0% / 100%</span>
                 <span id="fit-actions"></span>
               </div>
+              <p class="fine">Không cho phép tiêu chí về tuổi, giới tính, sức khỏe, hôn nhân, ảnh…</p>
               <p id="fit-error" class="notice error" role="alert"></p>
             </fieldset>
             <fieldset class="alias-editor">
@@ -509,23 +510,27 @@
         <span id="upload-badge" class="tag">Chưa có phiên</span>
       </div>
       <p>Chọn cách đưa dữ liệu vào. Tải lại sẽ thay thế dữ liệu hiện tại.</p>
-      <section class="way">
-        <h3><span class="tag">Cách 1</span> Tải tệp lên</h3>
+      <section class="way upload-step" aria-labelledby="upload-sheet-step">
+        <h3 id="upload-sheet-step">1 · Bảng tính (.xlsx)</h3>
         <label for="sheet-file">Bảng tính ứng viên (.xlsx)</label>
         <input id="sheet-file" type="file" accept=".xlsx">
+        <p id="selected-sheet" class="upload-chosen" role="status" aria-live="polite" hidden></p>
+      </section>
+      <section class="way upload-step" aria-labelledby="upload-folder-step">
+        <h3 id="upload-folder-step">2 · Thư mục hồ sơ</h3>
         <label for="attachment-files">Hồ sơ đính kèm (.pdf hoặc .docx)</label>
         <input id="attachment-files" type="file" accept=".pdf,.docx" multiple>
-        <label for="attachment-folder">Hoặc chọn thư mục hồ sơ</label>
+        <label for="attachment-folder">Chọn thư mục hồ sơ</label>
         <input id="attachment-folder" type="file" accept=".pdf,.docx" multiple webkitdirectory>
         <div id="upload-selection-actions" class="actions"></div>
         <ul id="selected-folders" aria-label="Thư mục đã chọn"></ul>
-        <p id="upload-selection-summary" role="status" aria-live="polite">Sẽ tải 0 tệp</p>
-        <p id="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p>
-        <p id="upload-error" role="alert" hidden></p>
-        <div id="upload-actions" class="actions"></div>
       </section>
+      <p id="upload-selection-summary" role="status" aria-live="polite">Sẽ tải 0 tệp · bỏ qua 0 tệp</p>
+      <p class="fine">Tối đa 500 tệp đính kèm · 10 MB/tệp</p>
+      <p id="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p>
+      <p id="upload-error" role="alert" hidden></p>
       <section class="way">
-        <h3><span class="tag">Cách 2</span> Kết nối Smartsheet</h3>
+        <h3>Kết nối Smartsheet</h3>
         <label for="smartsheet-token">Mã truy cập Smartsheet</label>
         <input id="smartsheet-token" type="password" autocomplete="off" maxlength="200">
         <label for="smartsheet-sheet-id">ID bảng tính</label>
@@ -543,7 +548,10 @@
         <div id="smartsheet-actions" class="actions"></div>
       </section>
       <p class="fine">Dữ liệu chỉ được xử lý trên máy này và tự xoá sau 60 phút không sử dụng.</p>
-      <div id="dialog-actions" class="actions"></div>
+      <footer class="actions upload-footer">
+        <div id="dialog-actions" class="actions"></div>
+        <div id="upload-actions" class="actions"></div>
+      </footer>
     </div>
   </div>
   <div id="ai-batch-modal" class="modal" role="dialog" aria-modal="true"

@@ -290,8 +290,13 @@ function updateUploadSelection() {
   const files = [...byId("attachment-files").files, ...selectedFolderFiles.values()];
   const queued = files.filter(supportedAttachment).length;
   const skipped = files.length - queued;
-  byId("upload-selection-summary").textContent = `Sẽ tải ${queued} tệp`
-    + (skipped ? `; bỏ qua ${skipped} tệp không phải PDF/DOCX` : "");
+  const sheet = byId("sheet-file").files[0];
+  const sheetSelection = byId("selected-sheet");
+  sheetSelection.textContent = sheet ? `✓ ${sheet.name}` : "";
+  sheetSelection.hidden = !sheet;
+  const total = queued + Number(Boolean(sheet?.name.toLowerCase().endsWith(".xlsx")));
+  const skipSummary = skipped ? `bỏ qua ${skipped} tệp không phải PDF/DOCX` : "bỏ qua 0 tệp";
+  byId("upload-selection-summary").textContent = `Sẽ tải ${total} tệp · ${skipSummary}`;
   const list = byId("selected-folders");
   list.replaceChildren();
   for (const [folder, paths] of selectedFolders) {
@@ -300,8 +305,10 @@ function updateUploadSelection() {
       for (const path of paths) selectedFolderFiles.delete(path);
       selectedFolders.delete(folder);
       updateUploadSelection();
+      byId("add-folder").focus();
     });
-    item.append(make("span", `${folder} · ${paths.size} tệp`), remove);
+    remove.setAttribute("aria-label", `Xoá thư mục ${folder}`);
+    item.append(make("span", `✓ ${folder} · ${paths.size} tệp`, "upload-chosen"), remove);
     list.append(item);
   }
 }
@@ -1318,11 +1325,14 @@ function renderFitCriteria(criteria) {
     weightInput.type = "number"; weightInput.min = "1"; weightInput.max = "100";
     weightInput.inputMode = "numeric"; weightInput.required = true; weightInput.value = criterion.weight || "";
     weight.append(weightInput);
-    const remove = button("Xóa", undefined, () => {
+    const remove = button("×", undefined, () => {
+      const nextRow = row.nextElementSibling || row.previousElementSibling;
       row.parentNode.removeChild(row);
       updateFitState();
+      (nextRow?.querySelector(".fit-remove") || byId("add-fit-criterion")).focus();
     });
     remove.className = "fit-remove";
+    remove.setAttribute("aria-label", "Xóa tiêu chí");
     row.append(label, description, weight, remove);
     row.querySelectorAll("input, textarea").forEach((input) => input.addEventListener("input", updateFitState));
     container.append(row);
@@ -1435,10 +1445,26 @@ function renderPositions() {
     row.tabIndex = 0;
     row.classList.toggle("selected", position === activePosition);
     row.setAttribute("aria-label", `${position}, ${counts.get(position) || 0} ứng viên`);
-    const open = () => showRule(position);
+    const open = () => {
+      const hadFocus = document.activeElement === row;
+      const index = row.sectionRowIndex;
+      showRule(position);
+      if (hadFocus) body.rows[index]?.focus();
+    };
     row.addEventListener("click", open);
-    row.addEventListener("keydown", (event) => { if (event.key === "Enter") open(); });
-    cell(row, "Tên", position);
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    });
+    if (position === activePosition) row.setAttribute("aria-selected", "true");
+    const name = make("span", position, "position-name");
+    if (!rulesData.rules.positions[position] && !rulesData.rules.blocks[position]) {
+      name.append(make("span", "chưa có quy định", "position-unconfigured"));
+      row.setAttribute("aria-label", `${row.getAttribute("aria-label")}, chưa có quy định`);
+    }
+    cell(row, "Tên", name);
     cell(row, "Ứng viên", String(counts.get(position) || 0));
     body.append(row);
   }
@@ -1617,7 +1643,7 @@ async function loadCandidates(preserveQuickView = false) {
 
 function dialogFocusables() {
   return [...byId("import-modal").querySelectorAll("button, input:not([disabled]), a[href]")]
-    .filter((element) => !element.hidden);
+    .filter((element) => !element.hidden && !element.disabled);
 }
 
 function trapDialogFocus(event) {
@@ -2047,21 +2073,21 @@ byId("source-actions").append(
   button("Xoá phiên", "delete-upload", deleteUploadSession)
 );
 byId("delete-upload").hidden = !uploadSessionId;
-byId("upload-actions").append(button("Tải lên", "start-upload", startUpload));
+byId("upload-actions").append(button("Tải lên", "start-upload", startUpload, "primary"));
 byId("upload-selection-actions").append(
   button("Thêm thư mục", "add-folder", () => byId("attachment-folder").click()),
   button("Xoá lựa chọn", "clear-upload-selection", clearUploadSelection)
 );
 byId("attachment-folder").addEventListener("change", addSelectedFolder);
 byId("attachment-files").addEventListener("change", updateUploadSelection);
-byId("sheet-file").addEventListener("change", clearUploadError);
+byId("sheet-file").addEventListener("change", updateUploadSelection);
 const smartsheetConnect = button("Kết nối", "smartsheet-connect", connectSmartsheet, "primary");
 const smartsheetDisconnect = button("Ngắt kết nối", "smartsheet-disconnect", disconnectSmartsheet);
 smartsheetConnect.disabled = true;
 smartsheetDisconnect.hidden = true;
 byId("smartsheet-actions").append(smartsheetConnect, smartsheetDisconnect);
 byId("smartsheet-confirm").addEventListener("change", updateSmartsheetConnect);
-byId("dialog-actions").append(button("Huỷ", "cancel-import", closeDialog));
+byId("dialog-actions").append(button("Hủy", "cancel-import", closeDialog));
 
 const toolbar = byId("pdf-toolbar");
 for (const [label, text] of [["Trang trước", "‹"], ["Trang sau", "›"],
@@ -2112,7 +2138,7 @@ for (const label of ["Tên", "Ứng viên"]) {
 }
 byId("position-head").append(positionHeadRow);
 byId("rules-actions").append(button("Lưu", "save-rules", saveRules, "primary"));
-byId("fit-actions").append(button("Thêm tiêu chí", "add-fit-criterion", () => {}));
+byId("fit-actions").append(button("+ Thêm tiêu chí", "add-fit-criterion", () => {}));
 byId("add-fit-criterion").addEventListener("click", () => {
   if (byId("fit-criteria").children.length >= 8) return;
   const item = { id: nextCriterionId(), label: "", description: "", weight: "" };
