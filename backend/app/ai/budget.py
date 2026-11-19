@@ -334,9 +334,6 @@ class BudgetStore:
         if not self._ready:
             return None
         try:
-            now = self._clock()
-            if type(now) not in (int, float) or now < 0:
-                return None
             probe, probe_descriptor, _probe_identity = self._connect(readonly=True)
             try:
                 if not self._validate_store(probe):
@@ -349,6 +346,11 @@ class BudgetStore:
                 return None
             connection.execute("BEGIN IMMEDIATE")
             if not self._connection_identity_ok(connection, identity) or not self._validate_store(connection):
+                connection.rollback()
+                self._close(connection, descriptor)
+                return None
+            now = self._clock()
+            if type(now) not in (int, float) or now < 0:
                 connection.rollback()
                 self._close(connection, descriptor)
                 return None

@@ -198,6 +198,30 @@ def test_scan_only_covers_requested_unknown_codes(tmp_path):
     assert set(job.results) == {"UV-00002", "UV-00003"}
 
 
+def test_scan_runs_at_most_four_calls_at_once(tmp_path):
+    store = UploadStore(tmp_path)
+    codes = tuple(f"UV-{number:05d}" for number in range(1, 13))
+    session_id = session(store, codes)
+    manager = BatchManager(pause=lambda _seconds: None)
+    lock = threading.Lock()
+    active = peak = 0
+
+    def scan(_code):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(.02)
+        with lock:
+            active -= 1
+        return {"verdict": "no_match", "reason": "Không", "quotes": []}
+
+    job = manager.start(session_id, codes, scan, store, collect_results=True, concurrency=4)
+    wait(job)
+    assert peak == 4
+    assert len(job.results) == 12
+
+
 def test_scan_refuses_protected_or_ranking_questions_without_calls():
     for question in ("Ai là nữ?", "top 5"):
         client = Client()
@@ -220,30 +244,32 @@ def test_scan_conflicts_with_running_batch(tmp_path):
     wait(first)
 
 
-def test_scan_cancel_keeps_finished_and_marks_rest_unknown(tmp_path):
+def test_scan_cancel_with_parallel_calls_keeps_finished(tmp_path):
     store = UploadStore(tmp_path)
     codes = tuple(f"UV-{number:05d}" for number in range(1, 6))
     session_id = session(store, codes)
     manager = BatchManager(pause=lambda _seconds: None)
-    second = threading.Event()
+    first_wave = threading.Barrier(5)
     release = threading.Event()
     calls = []
+    lock = threading.Lock()
 
     def scan(code):
-        calls.append(code)
-        if len(calls) == 2:
-            second.set()
-            release.wait(1)
+        with lock:
+            calls.append(code)
+        first_wave.wait()
+        release.wait(1)
         return {"verdict": "no_match", "reason": "Không", "quotes": []}
 
-    job = manager.start(session_id, codes, scan, store, collect_results=True)
-    assert second.wait(1)
+    job = manager.start(session_id, codes, scan, store, collect_results=True, concurrency=4)
+    first_wave.wait()
     manager.cancel(job.job_id, store)
     release.set()
     wait(job)
-    assert list(job.results) == list(codes[:2])
+    assert set(job.results) == set(codes[:4])
     view = manager.view(job)
-    assert all(view["results"][code]["reason"] == "cancelled" for code in codes[2:])
+    assert view["results"][codes[4]]["reason"] == "cancelled"
+    assert len(view["results"]) == len(codes)
 
 
 def test_scan_provider_error_marks_code_unknown_and_continues(tmp_path):
@@ -261,3 +287,20 @@ def test_scan_provider_error_marks_code_unknown_and_continues(tmp_path):
     wait(job)
     assert job.results["UV-00002"]["reason"] == "provider_error"
     assert job.results["UV-00003"]["verdict"] == "no_match"
+
+
+def test_scan_provider_error_does_not_stop_other_calls(tmp_path):
+    store = UploadStore(tmp_path)
+    codes = tuple(f"UV-{number:05d}" for number in range(1, 7))
+    session_id = session(store, codes)
+    manager = BatchManager(pause=lambda _seconds: None)
+
+    def scan(code):
+        if code == "UV-00002":
+            raise TimeoutError
+        return {"verdict": "no_match", "reason": "Không", "quotes": []}
+
+    job = manager.start(session_id, codes, scan, store, collect_results=True, concurrency=4)
+    wait(job)
+    assert job.results["UV-00002"]["reason"] == "provider_error"
+    assert set(job.results) == set(codes)
