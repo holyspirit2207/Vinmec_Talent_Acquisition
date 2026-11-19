@@ -57,6 +57,8 @@ def test_counts_retry_filter_advisory_and_quick_view_are_present():
             "provider_error", "AI bận, thử lại", "Kết quả AI chỉ mang tính tham khảo",
             "openQuickView", "Xoá lọc kết quả AI"):
         assert marker in JS
+    assert "items.filter((item) => aiChatFilterCodes.has(item.code))" in JS
+    assert 'page_size: String(aiChatFilterCodes ? 100 : pageSize)' in JS
 
 
 def test_panel_is_hidden_until_ai_config_allows_it_and_is_responsive():

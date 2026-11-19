@@ -1658,8 +1658,8 @@ async function loadCandidates(preserveQuickView = false) {
   const sessionId = uploadSessionId;
   const params = new URLSearchParams({
     session_id: sessionId,
-    page: String(page),
-    page_size: String(pageSize)
+    page: String(aiChatFilterCodes ? 1 : page),
+    page_size: String(aiChatFilterCodes ? 100 : pageSize)
   });
   const filters = [
     ["q", "q"],
@@ -1692,6 +1692,20 @@ async function loadCandidates(preserveQuickView = false) {
       json(`/api/candidates?${evaluationParams}&cv_evaluation=da_danh_gia`),
       json(`/api/candidates?${evaluationParams}&cv_evaluation=chua_danh_gia`)
     ]);
+    if (aiChatFilterCodes) {
+      const items = [...data.items];
+      const pages = Math.ceil(data.total / 100);
+      for (let number = 2; number <= pages; number += 1) {
+        const nextParams = new URLSearchParams(params);
+        nextParams.set("page", String(number));
+        const next = await json(`/api/candidates?${nextParams}`);
+        items.push(...next.items);
+      }
+      data.items = items.filter((item) => aiChatFilterCodes.has(item.code));
+      data.total = data.items.length;
+      data.page = 1;
+      data.page_size = Math.max(1, data.total);
+    }
     data.evaluationCounts = { da_danh_gia: evaluated.total, chua_danh_gia: unevaluated.total };
     if (sessionId !== uploadSessionId) return;
     const suggestions = new Set(["Phù hợp, mời phỏng vấn", "Chưa có nhu cầu vị trí này", "Không phù hợp",
