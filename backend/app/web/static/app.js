@@ -286,22 +286,53 @@ function selectedAttachments() {
 }
 
 function updateUploadSelection() {
-  clearUploadError();
-  const files = [...byId("attachment-files").files, ...selectedFolderFiles.values()];
+  const uploading = byId("start-upload").disabled;
+  if (!uploading) clearUploadError();
+  const attachmentPicker = byId("attachment-files");
+  const individualFiles = Array.from(attachmentPicker.files);
+  const files = [...individualFiles, ...selectedFolderFiles.values()];
   const queued = files.filter(supportedAttachment).length;
   const skipped = files.length - queued;
-  byId("upload-selection-summary").textContent = `Sẽ tải ${queued} tệp`
-    + (skipped ? `; bỏ qua ${skipped} tệp không phải PDF/DOCX` : "");
+  const sheet = byId("sheet-file").files[0];
+  const sheetSelection = byId("selected-sheet");
+  sheetSelection.textContent = sheet ? `✓ ${sheet.name}` : "";
+  sheetSelection.hidden = !sheet;
+  const validSheet = Boolean(sheet?.name.toLowerCase().endsWith(".xlsx"));
+  const total = queued + Number(validSheet);
+  const skipSummary = skipped ? `bỏ qua ${skipped} tệp không phải PDF/DOCX` : "bỏ qua 0 tệp";
+  byId("upload-selection-summary").textContent = `Sẽ tải ${total} tệp · ${skipSummary}`;
+  if (!uploading) {
+    const status = byId("upload-status");
+    if (!sheet && !files.length) status.textContent = "Chưa chọn tệp để tải lên.";
+    else if (!validSheet || !queued) status.textContent = "Cần một bảng tính XLSX và ít nhất một hồ sơ PDF hoặc DOCX.";
+    else status.textContent = "";
+  }
   const list = byId("selected-folders");
   list.replaceChildren();
+  if (individualFiles.length) {
+    const names = individualFiles.slice(0, 3).map(file => file.name).join(", ");
+    const remaining = individualFiles.length - 3;
+    const item = make("li");
+    const remove = button("Xoá", "", () => {
+      attachmentPicker.value = "";
+      updateUploadSelection();
+      byId("pick-attachments").focus();
+    });
+    remove.setAttribute("aria-label", "Xoá các tệp hồ sơ đã chọn riêng lẻ");
+    const more = remaining > 0 ? `, +${remaining}` : "";
+    item.append(make("span", `✓ ${individualFiles.length} tệp: ${names}${more}`, "upload-chosen"), remove);
+    list.append(item);
+  }
   for (const [folder, paths] of selectedFolders) {
     const item = make("li");
     const remove = button("Xoá", "", () => {
       for (const path of paths) selectedFolderFiles.delete(path);
       selectedFolders.delete(folder);
       updateUploadSelection();
+      byId("add-folder").focus();
     });
-    item.append(make("span", `${folder} · ${paths.size} tệp`), remove);
+    remove.setAttribute("aria-label", `Xoá thư mục ${folder}`);
+    item.append(make("span", `✓ ${folder} · ${paths.size} tệp`, "upload-chosen"), remove);
     list.append(item);
   }
 }
@@ -479,8 +510,10 @@ function clearSessionUi(statusMessage) {
   byId("attachment-empty").hidden = false;
   byId("unmatched-section").hidden = true;
   byId("attachment-view").hidden = true;
-  byId("upload-badge").textContent = "Chưa có phiên";
-  byId("upload-status").textContent = statusMessage;
+  if (!byId("start-upload").disabled) {
+    byId("upload-badge").textContent = "Chưa có phiên";
+    byId("upload-status").textContent = statusMessage;
+  }
   byId("delete-upload").hidden = true;
   clearUploadError();
   resetCandidateFilters();
@@ -559,6 +592,7 @@ async function startUpload() {
     await loadCandidates();
     closeDialog();
   } catch (error) {
+    byId("upload-status").textContent = "";
     uploadError(uploadMessages[error.message] || "Không thể hoàn thành tải lên. Vui lòng thử lại.");
   } finally {
     startButton.disabled = false;
@@ -1311,18 +1345,21 @@ function renderFitCriteria(criteria) {
     label.append(labelInput);
     const description = make("label", "Mô tả");
     const descriptionInput = make("textarea");
-    descriptionInput.value = criterion.description || ""; descriptionInput.maxLength = 300; descriptionInput.rows = 2;
+    descriptionInput.value = criterion.description || ""; descriptionInput.maxLength = 300; descriptionInput.rows = 1;
     description.append(descriptionInput);
     const weight = make("label", "Trọng số (%)");
     const weightInput = make("input");
     weightInput.type = "number"; weightInput.min = "1"; weightInput.max = "100";
     weightInput.inputMode = "numeric"; weightInput.required = true; weightInput.value = criterion.weight || "";
     weight.append(weightInput);
-    const remove = button("Xóa", undefined, () => {
+    const remove = button("×", undefined, () => {
+      const nextRow = row.nextElementSibling || row.previousElementSibling;
       row.parentNode.removeChild(row);
       updateFitState();
+      (nextRow?.querySelector(".fit-remove") || byId("add-fit-criterion")).focus();
     });
     remove.className = "fit-remove";
+    remove.setAttribute("aria-label", "Xóa tiêu chí");
     row.append(label, description, weight, remove);
     row.querySelectorAll("input, textarea").forEach((input) => input.addEventListener("input", updateFitState));
     container.append(row);
@@ -1401,11 +1438,17 @@ function ruleFor(position) {
   return rulesData.rules.positions[position] || rulesData.rules.blocks[position] || blankRule();
 }
 
+function setDocumentLevel(row, level) {
+  for (const chip of row.querySelectorAll("button")) {
+    chip.setAttribute("aria-pressed", String(chip.value === level));
+  }
+}
+
 function setDocumentLevels(rule) {
   for (const [kind] of ruleDocuments) {
     const level = rule.required.includes(kind) ? "required"
       : rule.optional.includes(kind) ? "optional" : "none";
-    byId(`rule-${kind}`).value = level;
+    setDocumentLevel(byId(`rule-${kind}`), level);
   }
 }
 
@@ -1435,10 +1478,26 @@ function renderPositions() {
     row.tabIndex = 0;
     row.classList.toggle("selected", position === activePosition);
     row.setAttribute("aria-label", `${position}, ${counts.get(position) || 0} ứng viên`);
-    const open = () => showRule(position);
+    const open = () => {
+      const hadFocus = document.activeElement === row;
+      const index = row.sectionRowIndex;
+      showRule(position);
+      if (hadFocus) body.rows[index]?.focus();
+    };
     row.addEventListener("click", open);
-    row.addEventListener("keydown", (event) => { if (event.key === "Enter") open(); });
-    cell(row, "Tên", position);
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    });
+    if (position === activePosition) row.setAttribute("aria-selected", "true");
+    const name = make("span", position, "position-name");
+    if (!rulesData.rules.positions[position] && !rulesData.rules.blocks[position]) {
+      name.append(make("span", "chưa có quy định", "position-unconfigured"));
+      row.setAttribute("aria-label", `${row.getAttribute("aria-label")}, chưa có quy định`);
+    }
+    cell(row, "Tên", name);
     cell(row, "Ứng viên", String(counts.get(position) || 0));
     body.append(row);
   }
@@ -1495,7 +1554,7 @@ async function loadRulesScreen() {
     ]);
     renderPositions();
     const readOnly = Boolean(rulesData.read_only);
-    byId("rule-editor").querySelectorAll("input, select, textarea").forEach((control) => {
+    byId("rule-editor").querySelectorAll("input, select, textarea, .document-rule button").forEach((control) => {
       control.disabled = readOnly;
     });
     byId("rules-actions").hidden = readOnly;
@@ -1510,7 +1569,7 @@ async function loadRulesScreen() {
 function collectRule() {
   const rule = blankRule();
   for (const [kind] of ruleDocuments) {
-    const level = byId(`rule-${kind}`).value;
+    const level = byId(`rule-${kind}`).querySelector('[aria-pressed="true"]')?.value;
     if (level === "required") rule.required.push(kind);
     if (level === "optional") rule.optional.push(kind);
   }
@@ -1616,8 +1675,9 @@ async function loadCandidates(preserveQuickView = false) {
 }
 
 function dialogFocusables() {
-  return [...byId("import-modal").querySelectorAll("button, input:not([disabled]), a[href]")]
-    .filter((element) => !element.hidden);
+  return [...byId("import-modal").querySelectorAll("button, input, summary, a[href]")]
+    .filter((element) => !element.disabled && !element.hidden
+      && (!element.closest("details:not([open])") || element.matches("summary")));
 }
 
 function trapDialogFocus(event) {
@@ -1643,7 +1703,7 @@ function openDialog() {
   restoreFocus = document.activeElement;
   byId("import-modal").hidden = false;
   document.addEventListener("keydown", trapDialogFocus);
-  requestAnimationFrame(() => byId("sheet-file").focus());
+  requestAnimationFrame(() => byId("pick-sheet").focus());
 }
 
 function closeDialog() {
@@ -2047,21 +2107,25 @@ byId("source-actions").append(
   button("Xoá phiên", "delete-upload", deleteUploadSession)
 );
 byId("delete-upload").hidden = !uploadSessionId;
-byId("upload-actions").append(button("Tải lên", "start-upload", startUpload));
+byId("upload-actions").append(button("Tải lên", "start-upload", startUpload, "primary"));
 byId("upload-selection-actions").append(
-  button("Thêm thư mục", "add-folder", () => byId("attachment-folder").click()),
+  button("Chọn thư mục", "add-folder", () => byId("attachment-folder").click()),
   button("Xoá lựa chọn", "clear-upload-selection", clearUploadSelection)
 );
+const sheetPicker = byId("sheet-file");
+sheetPicker.after(button("Chọn tệp", "pick-sheet", () => sheetPicker.click()));
+const attachmentPicker = byId("attachment-files");
+attachmentPicker.after(button("Chọn tệp hồ sơ", "pick-attachments", () => attachmentPicker.click()));
 byId("attachment-folder").addEventListener("change", addSelectedFolder);
 byId("attachment-files").addEventListener("change", updateUploadSelection);
-byId("sheet-file").addEventListener("change", clearUploadError);
+byId("sheet-file").addEventListener("change", updateUploadSelection);
 const smartsheetConnect = button("Kết nối", "smartsheet-connect", connectSmartsheet, "primary");
 const smartsheetDisconnect = button("Ngắt kết nối", "smartsheet-disconnect", disconnectSmartsheet);
 smartsheetConnect.disabled = true;
 smartsheetDisconnect.hidden = true;
 byId("smartsheet-actions").append(smartsheetConnect, smartsheetDisconnect);
 byId("smartsheet-confirm").addEventListener("change", updateSmartsheetConnect);
-byId("dialog-actions").append(button("Huỷ", "cancel-import", closeDialog));
+byId("dialog-actions").append(button("Hủy", "cancel-import", closeDialog));
 
 const toolbar = byId("pdf-toolbar");
 for (const [label, text] of [["Trang trước", "‹"], ["Trang sau", "›"],
@@ -2090,18 +2154,20 @@ pdfControls[4].addEventListener("click", () => { updatePdf("page-width"); });
 window.addEventListener("hashchange", routeDetail);
 
 for (const [kind, label] of ruleDocuments) {
-  const row = make("label", undefined, "document-rule");
+  const row = make("div", undefined, "document-rule");
+  row.id = `rule-${kind}`;
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", label);
   row.append(make("span", label));
-  const select = make("select");
-  select.id = `rule-${kind}`;
-  select.setAttribute("aria-label", `Mức yêu cầu cho ${label}`);
-  for (const [value, text] of [["required", "Bắt buộc"], ["optional", "Tùy chọn"],
-    ["none", "Không yêu cầu"]]) {
-    const option = make("option", text);
-    option.value = value;
-    select.append(option);
+  for (const [value, text] of [["required", "Bắt buộc"], ["optional", "Tùy chọn"]]) {
+    const chip = button(text, `rule-${kind}-${value}`, () => {
+      setDocumentLevel(row, chip.getAttribute("aria-pressed") === "true" ? "none" : value);
+    });
+    chip.value = value;
+    chip.setAttribute("aria-label", `${label}: ${text}`);
+    chip.setAttribute("aria-pressed", "false");
+    row.append(chip);
   }
-  row.append(select);
   byId("document-rules").append(row);
 }
 const positionHeadRow = make("tr");
@@ -2112,7 +2178,7 @@ for (const label of ["Tên", "Ứng viên"]) {
 }
 byId("position-head").append(positionHeadRow);
 byId("rules-actions").append(button("Lưu", "save-rules", saveRules, "primary"));
-byId("fit-actions").append(button("Thêm tiêu chí", "add-fit-criterion", () => {}));
+byId("fit-actions").append(button("+ Thêm tiêu chí", "add-fit-criterion", () => {}));
 byId("add-fit-criterion").addEventListener("click", () => {
   if (byId("fit-criteria").children.length >= 8) return;
   const item = { id: nextCriterionId(), label: "", description: "", weight: "" };
