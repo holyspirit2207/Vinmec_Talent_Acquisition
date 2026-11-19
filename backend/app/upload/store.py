@@ -543,6 +543,18 @@ class UploadStore:
             return {candidate_id: [dict(note) for note in item.get("notes", [])]
                 for candidate_id, item in meta.get("ai_notes", {}).items()}
 
+    def claim_ai_question(self, session_id: str, limit: int) -> bool:
+        """Atomically consume one upload-scoped AI question allowance."""
+        with _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            meta = self._read_meta(session)
+            count = int(meta.get("ai_chat_questions", 0))
+            if count >= limit:
+                return False
+            meta["ai_chat_questions"] = count + 1
+            self._touch(session, meta)
+            return True
+
     def delete_session(self, session_id: str) -> None:
         with self.root_lock, _lock(f"{self.root}/{session_id}"):
             session = self._session(session_id)

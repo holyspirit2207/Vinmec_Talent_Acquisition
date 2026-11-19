@@ -203,6 +203,10 @@ let aiChatScope = null;
 let aiChatMatches = [];
 let aiChatFilterCodes = null;
 let aiChatConsented = false;
+let aiChatAnswer = null;
+let aiChatScanCodes = [];
+let aiChatScanJobId = null;
+let aiChatLastQuestion = "";
 
 async function initializeDemo() {
   const config = await json("/api/demo");
@@ -1991,10 +1995,16 @@ function clearAiChatThread(newSession = false) {
   aiChatScope = null;
   aiChatMatches = [];
   aiChatFilterCodes = null;
+  aiChatAnswer = null;
+  aiChatScanCodes = [];
+  aiChatScanJobId = null;
+  aiChatLastQuestion = "";
   byId("ai-chat-scope").hidden = true;
   aiChatResetControl.hidden = true;
   byId("ai-chat-filter").hidden = true;
   byId("ai-chat-filter").value = "Lọc danh sách theo kết quả";
+  byId("ai-chat-scan").hidden = true;
+  byId("ai-chat-scan-progress").hidden = true;
   byId("ai-chat-answer").replaceChildren();
   if (newSession) {
     aiChatConsented = false;
@@ -2026,9 +2036,11 @@ async function openAiChatMatch(code, trigger) {
 }
 
 function renderAiChatAnswer(answer) {
+  aiChatAnswer = answer;
   const target = byId("ai-chat-answer");
   target.replaceChildren();
   if (answer.refusal) {
+    byId("ai-chat-scan").hidden = true;
     target.append(make("p", answer.refusal));
     return;
   }
@@ -2036,6 +2048,9 @@ function renderAiChatAnswer(answer) {
   const noMatch = Array.isArray(answer.no_match) ? answer.no_match : [];
   const unknown = Array.isArray(answer.unknown) ? answer.unknown : [];
   const noNotes = Array.isArray(answer.no_notes) ? answer.no_notes : [];
+  aiChatScanCodes = [...new Set([...unknown.map((item) => item.code), ...noNotes])];
+  byId("ai-chat-scan").value = `Quét toàn bộ hồ sơ (${aiChatScanCodes.length} ứng viên)`;
+  byId("ai-chat-scan").hidden = aiChatScanCodes.length === 0;
   const counts = make("div", undefined, "ai-chat-counts");
   counts.append(make("strong", `Khớp: ${matches.length}`));
   counts.append(aiChatDetails("Không khớp", noMatch));
@@ -2071,6 +2086,70 @@ function renderAiChatAnswer(answer) {
   aiChatResetControl.hidden = !matches.length;
 }
 
+function mergeAiScanResults(results) {
+  if (!aiChatAnswer) return;
+  const scanned = new Set(Object.keys(results));
+  const merged = {
+    ...aiChatAnswer,
+    match: (aiChatAnswer.match || []).filter((item) => !scanned.has(item.code)),
+    no_match: (aiChatAnswer.no_match || []).filter((code) => !scanned.has(code)),
+    unknown: (aiChatAnswer.unknown || []).filter((item) => !scanned.has(item.code)),
+    no_notes: (aiChatAnswer.no_notes || []).filter((code) => !scanned.has(code))
+  };
+  for (const [code, result] of Object.entries(results)) {
+    if (result.verdict === "match") merged.match.push({ code, reason: result.reason, quotes: result.quotes || [] });
+    else if (result.verdict === "no_match") merged.no_match.push(code);
+    else merged.unknown.push({ code, reason: result.reason || "provider_error" });
+  }
+  merged.match.sort((left, right) => left.code.localeCompare(right.code));
+  renderAiChatAnswer(merged);
+}
+
+async function pollAiChatScan() {
+  while (aiChatScanJobId) {
+    const state = await json(`/api/ui/ai/list-chat/scan/${aiChatScanJobId}`);
+    byId("ai-chat-scan-progress-text").textContent = `Đã quét ${state.done}/${state.total} hồ sơ`;
+    if (!state.running) {
+      mergeAiScanResults(state.results || {});
+      aiChatScanJobId = null;
+      byId("ai-chat-scan-progress").hidden = true;
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+byId("ai-chat-scan").addEventListener("click", async () => {
+  if (!aiChatScanCodes.length || !aiChatAnswer) return;
+  if (!confirm(`Quét ${aiChatScanCodes.length} hồ sơ sẽ dùng ${aiChatScanCodes.length} lượt gọi AI. Tiếp tục?`)) return;
+  try {
+    const state = await json("/api/ui/ai/list-chat/scan", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: uploadSessionId,
+        question: aiChatLastQuestion, history: aiChatHistory.slice(0, -1).slice(-3),
+        codes: aiChatScanCodes, confirmed: true })
+    });
+    if (state.refusal) {
+      renderAiChatAnswer(state);
+      return;
+    }
+    aiChatScanJobId = state.job_id;
+    byId("ai-chat-scan-progress").hidden = false;
+    await pollAiChatScan();
+  } catch (error) {
+    byId("ai-chat-answer").textContent = error.message === "batch_running"
+      ? "Một tác vụ AI đang chạy cho phiên này." : "Không thể bắt đầu quét hồ sơ.";
+  }
+});
+
+byId("ai-chat-scan-cancel").addEventListener("click", async () => {
+  if (!aiChatScanJobId) return;
+  await json(`/api/ui/ai/batch/${aiChatScanJobId}/cancel`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+  });
+  byId("ai-chat-scan-progress-text").textContent += " · đang hủy";
+});
+
 async function askAiChat(retryCodes = null) {
   const question = byId("ai-chat-question").value.trim();
   if (!question) return;
@@ -2093,6 +2172,7 @@ async function askAiChat(retryCodes = null) {
     byId("ai-chat-consent").hidden = true;
     aiChatHistory.push(question);
     aiChatHistory = aiChatHistory.slice(-3);
+    aiChatLastQuestion = question;
     renderAiChatAnswer(answer);
   } catch (error) {
     if (error.message === "invalid_scope") {

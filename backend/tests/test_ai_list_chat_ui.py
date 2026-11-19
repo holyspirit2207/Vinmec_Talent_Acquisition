@@ -66,3 +66,16 @@ def test_panel_is_hidden_until_ai_config_allows_it_and_is_responsive():
     assert 'byId("ai-list-chat").hidden = !aiBatchEnabled || demoMode' in JS
     assert "@media (max-width: 600px)" in CSS
     assert ".ai-list-chat" in CSS and "min-width: 0" in CSS
+
+
+def test_full_scan_controls_progress_confirmation_and_merge_are_present():
+    parser = Tags()
+    parser.feed(HTML)
+    ids = {attrs.get("id"): (tag, attrs) for tag, attrs in parser.tags if attrs.get("id")}
+    assert ids["ai-chat-scan"][0] in {"button", "input"}
+    assert ids["ai-chat-scan-progress"][1]["role"] == "status"
+    assert "Quét toàn bộ hồ sơ" in HTML and "Hủy" in HTML
+    for marker in ("confirm(", "lượt gọi AI", "/api/ui/ai/list-chat/scan",
+            "mergeAiScanResults", "aiChatScanCodes", "unknown", "no_notes"):
+        assert marker in JS
+    assert "aiChatScanCodes.length" in JS
