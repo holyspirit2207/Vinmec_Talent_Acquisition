@@ -47,6 +47,9 @@ class Store:
     def ai_sources(self, _session, code):
         return None, None, {"candidate_code": code, "full_name": "Nguyễn Văn Giả"}
 
+    def claim_ai_question(self, _session, _limit):
+        return True
+
 
 class Client:
     def __init__(self, outputs=None):

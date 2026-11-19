@@ -16,6 +16,8 @@ class BatchJob:
     running: bool = True
     cancel_requested: bool = False
     statuses: dict[str, dict[str, str]] = field(default_factory=dict)
+    results: dict[str, dict] = field(default_factory=dict)
+    collect_results: bool = False
 
 
 class BatchError(Exception):
@@ -31,14 +33,15 @@ class BatchManager:
         self.lock = threading.Lock()
         self.jobs: dict[str, BatchJob] = {}
 
-    def start(self, session_id: str, codes: tuple[str, ...], analyze, store: UploadStore) -> BatchJob:
+    def start(self, session_id: str, codes: tuple[str, ...], analyze, store: UploadStore,
+            *, collect_results: bool = False, on_complete=None) -> BatchJob:
         with self.lock:
             self.jobs = {key: value for key, value in self.jobs.items() if value.running}
             if any(job.running and job.session_id == session_id for job in self.jobs.values()):
                 raise BatchError("batch_running")
-            job = BatchJob(uuid4().hex, session_id, codes)
+            job = BatchJob(uuid4().hex, session_id, codes, collect_results=collect_results)
             self.jobs[job.job_id] = job
-        threading.Thread(target=self._run, args=(job, analyze, store), daemon=True).start()
+        threading.Thread(target=self._run, args=(job, analyze, store, on_complete), daemon=True).start()
         return job
 
     def get(self, job_id: str, store: UploadStore) -> BatchJob:
@@ -68,7 +71,7 @@ class BatchManager:
             job.cancel_requested = True
         return job
 
-    def _run(self, job: BatchJob, analyze, store: UploadStore) -> None:
+    def _run(self, job: BatchJob, analyze, store: UploadStore, on_complete=None) -> None:
         for index, code in enumerate(job.codes):
             with self.lock:
                 if job.cancel_requested:
@@ -89,8 +92,13 @@ class BatchManager:
             except UploadError:
                 break
             except Exception:
-                status = "internal_error"
+                status = "provider_error" if job.collect_results else "internal_error"
             with self.lock:
+                if job.collect_results:
+                    result = status if type(status) is dict else {
+                        "verdict": "unknown", "reason": status, "quotes": []}
+                    job.results[code] = result
+                    status = "ok" if result.get("verdict") in {"match", "no_match", "unknown"} else "internal_error"
                 job.statuses[code] = ({"status": "ok"} if status == "ok" else
                     {"status": "failed", "reason": status})
                 cancelled = job.cancel_requested
@@ -100,11 +108,23 @@ class BatchManager:
                 self.pause(self.pause_seconds)
         with self.lock:
             job.running = False
+        if on_complete is not None:
+            try:
+                on_complete(job)
+            except Exception:
+                pass
 
     @staticmethod
     def view(job: BatchJob) -> dict:
         statuses = dict(job.statuses)
         ok = sum(item["status"] == "ok" for item in statuses.values())
-        return {"job_id": job.job_id, "total": len(job.codes), "done": len(statuses),
+        view = {"job_id": job.job_id, "total": len(job.codes), "done": len(statuses),
             "ok": ok, "failed": len(statuses) - ok, "running": job.running,
             "statuses": statuses}
+        if job.collect_results:
+            results = dict(job.results)
+            if not job.running:
+                results.update({code: {"verdict": "unknown", "reason": "cancelled", "quotes": []}
+                    for code in job.codes if code not in results})
+            view["results"] = results
+        return view
