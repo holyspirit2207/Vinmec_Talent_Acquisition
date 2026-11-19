@@ -395,7 +395,7 @@ h1 {
 
 .detail-layout {
   display: grid;
-  grid-template-columns: minmax(360px, 0.9fr) minmax(480px, 1.1fr);
+  grid-template-columns: minmax(0, 1.3fr) minmax(360px, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -405,6 +405,33 @@ h1 {
   grid-template-columns: minmax(0, 1fr);
   display: grid; gap: 14px;
 }
+
+.detail-summary-tabs {
+  margin-top: 0;
+}
+
+.detail-summary-tabs .tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.detail-tab-panel > section + section {
+  padding-top: 18px;
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.detail-score > div {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.detail-score strong { font-size: 30px; }
+.detail-score progress { width: 100%; height: 10px; accent-color: var(--primary); }
 
 .detail-actions {
   display: flex; flex-wrap: wrap; gap: 8px;
@@ -575,7 +602,7 @@ h1 {
 .ai-notes section { min-width: 0; }
 .ai-notes ul { padding-left: 20px; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .ai-notes { grid-template-columns: minmax(0, 1fr); } }
-.document-card { position: sticky; top: 14px; }
+.document-card { position: sticky; top: 14px; min-width: 0; }
 
 button:focus-visible,
 .button-link:focus-visible,
@@ -1659,6 +1686,15 @@ tbody tr[tabindex] {
     scroll-behavior: auto !important;
     transition: none !important;
   }
+}
+
+@media (max-width: 1100px) {
+  .detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .detail-summary { order: -1; }
+  .document-card { position: static; }
 }
 
 @media (max-width: 860px) {
