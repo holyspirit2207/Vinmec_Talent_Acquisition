@@ -1190,6 +1190,8 @@ function renderFit(fit) {
   byId("detail-fit-summary").textContent = value.percent === null ? reason
     : `${value.percent}% · ${value.met}/${value.known} tiêu chí đã biết`
       + (value.unknown ? ` · ${value.unknown} chưa rõ` : "");
+  byId("detail-fit-percent").textContent = value.percent === null ? "—" : `${value.percent}%`;
+  byId("detail-fit-progress").value = value.percent === null ? 0 : value.percent;
   const list = byId("detail-fit");
   list.replaceChildren();
   for (const item of value.criteria || []) {
@@ -1231,6 +1233,31 @@ function renderFacts(item) {
     education && item.highest_degree ? "Đối chiếu thủ công" : "Cần xem thủ công", "neutral");
   addFact("Vị trí", detailValue(item.position), `Khoa / phòng: ${detailValue(item.department)}`,
     item.position && item.department ? "Đã cập nhật" : "Cần xem thủ công", "neutral");
+  byId("detail-form-tab-count").textContent = String(byId("detail-facts").children.length);
+}
+
+function selectDetailSummaryTab(selectedTab) {
+  const tabs = [...byId("detail-summary-tabs").querySelectorAll('[role="tab"]')];
+  for (const tab of tabs) {
+    const selected = tab === selectedTab;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    byId(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+
+for (const tab of byId("detail-summary-tabs").querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => selectDetailSummaryTab(tab));
+  tab.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...byId("detail-summary-tabs").querySelectorAll('[role="tab"]')];
+    const index = tabs.indexOf(tab);
+    const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[tabs.length - 1]
+      : tabs[(index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    selectDetailSummaryTab(next);
+    next.focus();
+  });
 }
 
 function updateCandidateNavigation(code) {
@@ -1248,6 +1275,7 @@ function updateCandidateNavigation(code) {
 }
 
 function renderDetail(item) {
+  selectDetailSummaryTab(byId("detail-overview-tab"));
   byId("detail-crumb").href = `#${listHash()}`;
   byId("detail-crumb-name").textContent = item.name;
   byId("detail-name").textContent = item.name;
@@ -1961,6 +1989,8 @@ function initializeAiConsent(item) {
   byId("ai-fit-coverage").textContent = "";
   byId("ai-fit-criteria").replaceChildren();
   byId("ai-notes").replaceChildren();
+  byId("detail-ai-estimate").hidden = true;
+  byId("detail-ai-estimate").textContent = "";
   byId("ai-state-message").textContent = "Hãy tạo bản xem trước đã che trước khi xác nhận.";
   updateAiControls();
 }
@@ -1973,6 +2003,10 @@ function renderAiResult(result) {
     : `Kết quả AI lúc ${hour}:${minute}`;
   byId("ai-summary").textContent = String(result.summary || "");
   const fit = result.fit;
+  const estimate = byId("detail-ai-estimate");
+  estimate.hidden = !fit;
+  estimate.textContent = fit
+    ? `AI ước tính: ${fit.percent === null ? "Chưa đủ dữ liệu" : `${fit.percent}%`}` : "";
   byId("ai-fit-card").hidden = !fit;
   if (fit) {
     byId("ai-fit-percent").textContent = fit.percent === null ? "Chưa đủ dữ liệu" : `${fit.percent}%`;

@@ -351,70 +351,6 @@
           </div>
         </header>
         <div class="detail-layout">
-          <div class="detail-summary">
-            <section class="card detail-card" aria-labelledby="fit-heading">
-              <h2 id="fit-heading">Tiêu chí cơ bản</h2>
-              <p id="detail-fit-summary" class="fit-advisory"></p>
-              <ul id="detail-fit" class="detail-checklist"></ul>
-            </section>
-            <section class="card detail-card" aria-labelledby="checklist-heading">
-              <h2 id="checklist-heading"></h2>
-              <ul id="detail-checklist" class="detail-checklist"></ul>
-            </section>
-            <section class="card detail-card" aria-labelledby="facts-heading">
-              <h2 id="facts-heading">Thông tin so với yêu cầu vị trí</h2>
-              <dl id="detail-facts" class="detail-facts"></dl>
-              <p class="src">Thông tin chỉ hỗ trợ đọc nhanh. Người xem hồ sơ quyết định.</p>
-            </section>
-            <section class="card detail-card evaluation-panel" aria-labelledby="evaluation-heading">
-              <h2 id="evaluation-heading">Đánh giá của nhân sự</h2>
-              <div id="detail-evaluation-editor"></div>
-              <div id="detail-evaluation"></div>
-              <p class="src">Nguồn: Smartsheet · chỉ đọc</p>
-            </section>
-            <section class="card detail-card ai-panel" aria-labelledby="ai-heading">
-              <div class="ai-title">
-                <h2 id="ai-heading">AI hỗ trợ <span class="chip neutral">Chỉ tư vấn</span></h2>
-              </div>
-              <p class="notice ai-advisory" role="note">
-                Kết quả AI chỉ mang tính tham khảo. Con người phải kiểm tra bằng chứng và quyết định tuyển dụng.
-              </p>
-              <p class="notice warn" role="note">
-                Cảnh báo thiên lệch: AI có thể tạo kết quả sai hoặc không công bằng với ứng viên.
-              </p>
-              <p class="notice gateway" role="note">
-                Cổng AI của bên thứ ba chưa được Vinmec xác minh. Chỉ gửi bản đã che thông tin nhạy cảm.
-              </p>
-              <span id="ai-preview-control"></span>
-              <div id="ai-redaction-preview" class="redaction-preview" aria-labelledby="redaction-heading" hidden>
-                <h3 id="redaction-heading">Xem trước dữ liệu đã che</h3>
-                <ul id="ai-redaction-sample"></ul>
-                <p id="ai-redaction-counts"></p>
-                <textarea id="ai-redaction-text" readonly tabindex="0" aria-label="Toàn bộ hồ sơ đã che"></textarea>
-                <p>Chỉ dữ liệu trong bản xem trước này được dùng cho lần tư vấn của ứng viên hiện tại.</p>
-              </div>
-              <fieldset class="ai-consent">
-                <legend>Xác nhận riêng cho ứng viên này</legend>
-                <label><input id="ai-opt-in" type="checkbox"> Tôi đồng ý dùng AI cho ứng viên này.</label>
-                <label><input id="ai-confirm" type="checkbox" disabled> Tôi đã kiểm tra bản che và xác nhận gửi.</label>
-              </fieldset>
-              <span id="ai-send-control"></span>
-              <p id="ai-state-message" class="notice" role="status" aria-live="polite"></p>
-              <section id="ai-result" class="ai-result" aria-labelledby="ai-result-heading" hidden>
-                <h3 id="ai-result-heading">Tóm tắt tư vấn của AI</h3>
-                <p id="ai-result-time" class="muted"></p>
-                <p id="ai-summary"></p>
-                <div id="ai-fit-card" class="ai-fit-card" hidden>
-                  <p id="ai-fit-percent" class="ai-fit-percent"></p>
-                  <p id="ai-fit-coverage"></p>
-                  <ul id="ai-fit-criteria" class="ai-fit-criteria"></ul>
-                  <p class="fit-disclaimer">Ước tính tham khảo, không phải quyết định tuyển dụng</p>
-                </div>
-                <div id="ai-notes" class="ai-notes"></div>
-                <p><strong>Quyết định cuối cùng thuộc về người phụ trách tuyển dụng.</strong></p>
-              </section>
-            </section>
-          </div>
           <section class="card detail-card document-card" aria-label="Tài liệu">
             <h2>Tài liệu</h2>
             <div id="document-tabs" class="tabs" role="tablist" aria-label="Loại tài liệu"></div>
@@ -426,6 +362,99 @@
               <div class="page"><iframe id="pdf-frame" title="Xem tài liệu PDF"></iframe></div>
             </div>
           </section>
+          <div class="detail-summary">
+            <section class="card detail-card detail-tabs-card" aria-label="Tóm tắt hồ sơ">
+              <div id="detail-summary-tabs" class="tabs detail-summary-tabs" role="tablist"
+                aria-label="Nội dung hồ sơ">
+                <span id="detail-overview-tab" class="tab" role="tab" tabindex="0"
+                  aria-selected="true" aria-controls="detail-overview-panel">Tổng quan</span>
+                <span id="detail-form-tab" class="tab" role="tab" tabindex="-1"
+                  aria-selected="false" aria-controls="detail-form-panel">
+                  Biểu mẫu (<span id="detail-form-tab-count">0</span> trường)
+                </span>
+                <span id="detail-ai-tab" class="tab" role="tab" tabindex="-1"
+                  aria-selected="false" aria-controls="detail-ai-panel">AI hỗ trợ</span>
+              </div>
+              <div id="detail-overview-panel" class="detail-tab-panel" role="tabpanel"
+                aria-labelledby="detail-overview-tab" tabindex="0">
+                <section class="detail-score" aria-label="Mức đáp ứng tiêu chí cơ bản">
+                  <div><strong id="detail-fit-percent">—</strong><span>Mức đáp ứng cơ bản</span></div>
+                  <progress id="detail-fit-progress" max="100" value="0"></progress>
+                  <p id="detail-ai-estimate" class="fit-advisory" hidden></p>
+                </section>
+                <section aria-labelledby="fit-heading">
+                  <h2 id="fit-heading">Tiêu chí cơ bản</h2>
+                  <p id="detail-fit-summary" class="fit-advisory"></p>
+                  <ul id="detail-fit" class="detail-checklist"></ul>
+                </section>
+                <section aria-labelledby="checklist-heading">
+                  <h2 id="checklist-heading"></h2>
+                  <ul id="detail-checklist" class="detail-checklist"></ul>
+                </section>
+              </div>
+              <div id="detail-form-panel" class="detail-tab-panel" role="tabpanel"
+                aria-labelledby="detail-form-tab" tabindex="0" hidden>
+                <section aria-labelledby="facts-heading">
+                  <h2 id="facts-heading">Thông tin so với yêu cầu vị trí</h2>
+                  <dl id="detail-facts" class="detail-facts"></dl>
+                  <p class="src">Thông tin chỉ hỗ trợ đọc nhanh. Người xem hồ sơ quyết định.</p>
+                </section>
+              </div>
+              <div id="detail-ai-panel" class="detail-tab-panel" role="tabpanel"
+                aria-labelledby="detail-ai-tab" tabindex="0" hidden>
+                <section class="ai-panel" aria-labelledby="ai-heading">
+                  <div class="ai-title">
+                    <h2 id="ai-heading">AI hỗ trợ <span class="chip neutral">Chỉ tư vấn</span></h2>
+                  </div>
+                  <p class="notice ai-advisory" role="note">
+                    Kết quả AI chỉ mang tính tham khảo. Con người phải kiểm tra bằng chứng và quyết định tuyển dụng.
+                  </p>
+                  <p class="notice warn" role="note">
+                    Cảnh báo thiên lệch: AI có thể tạo kết quả sai hoặc không công bằng với ứng viên.
+                  </p>
+                  <p class="notice gateway" role="note">
+                    Cổng AI của bên thứ ba chưa được Vinmec xác minh. Chỉ gửi bản đã che thông tin nhạy cảm.
+                  </p>
+                  <span id="ai-preview-control"></span>
+                  <div id="ai-redaction-preview" class="redaction-preview" aria-labelledby="redaction-heading" hidden>
+                    <h3 id="redaction-heading">Xem trước dữ liệu đã che</h3>
+                    <ul id="ai-redaction-sample"></ul>
+                    <p id="ai-redaction-counts"></p>
+                    <textarea id="ai-redaction-text" readonly tabindex="0" aria-label="Toàn bộ hồ sơ đã che"></textarea>
+                    <p>Chỉ dữ liệu trong bản xem trước này được dùng cho lần tư vấn của ứng viên hiện tại.</p>
+                  </div>
+                  <fieldset class="ai-consent">
+                    <legend>Xác nhận riêng cho ứng viên này</legend>
+                    <label><input id="ai-opt-in" type="checkbox"> Tôi đồng ý dùng AI cho ứng viên này.</label>
+                    <label><input id="ai-confirm" type="checkbox" disabled>
+                      Tôi đã kiểm tra bản che và xác nhận gửi.
+                    </label>
+                  </fieldset>
+                  <span id="ai-send-control"></span>
+                  <p id="ai-state-message" class="notice" role="status" aria-live="polite"></p>
+                  <section id="ai-result" class="ai-result" aria-labelledby="ai-result-heading" hidden>
+                    <h3 id="ai-result-heading">Tóm tắt tư vấn của AI</h3>
+                    <p id="ai-result-time" class="muted"></p>
+                    <p id="ai-summary"></p>
+                    <div id="ai-fit-card" class="ai-fit-card" hidden>
+                      <p id="ai-fit-percent" class="ai-fit-percent"></p>
+                      <p id="ai-fit-coverage"></p>
+                      <ul id="ai-fit-criteria" class="ai-fit-criteria"></ul>
+                      <p class="fit-disclaimer">Ước tính tham khảo, không phải quyết định tuyển dụng</p>
+                    </div>
+                    <div id="ai-notes" class="ai-notes"></div>
+                    <p><strong>Quyết định cuối cùng thuộc về người phụ trách tuyển dụng.</strong></p>
+                  </section>
+                </section>
+              </div>
+            </section>
+            <section class="card detail-card evaluation-panel" aria-labelledby="evaluation-heading">
+              <h2 id="evaluation-heading">Đánh giá của nhân sự</h2>
+              <div id="detail-evaluation-editor"></div>
+              <div id="detail-evaluation"></div>
+              <p class="src">Nguồn: Smartsheet · chỉ đọc</p>
+            </section>
+          </div>
         </div>
       </div>
 

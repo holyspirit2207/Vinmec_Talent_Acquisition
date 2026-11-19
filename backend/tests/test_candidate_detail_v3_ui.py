@@ -89,9 +89,10 @@ def test_navigation_is_labelled_keyboard_native_and_visibly_focused():
 
 
 def test_wide_layout_and_narrow_stack_are_explicit():
-    assert "grid-template-columns: minmax(360px, 0.9fr) minmax(480px, 1.1fr)" in STYLE
-    narrow = STYLE[STYLE.index("@media (max-width: 860px)"):]
-    assert ".detail-layout" in narrow and "grid-template-columns: 1fr" in narrow
+    assert "grid-template-columns: minmax(0, 1.3fr) minmax(360px, 1fr)" in STYLE
+    narrow = STYLE[STYLE.index("@media (max-width: 1100px)"):]
+    assert ".detail-layout" in narrow and "grid-template-columns: minmax(0, 1fr)" in narrow
+    assert ".detail-summary { order: -1; }" in narrow
 
 
 def test_evaluation_ai_and_security_banner_contracts_remain():

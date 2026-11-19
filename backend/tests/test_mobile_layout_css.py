@@ -7,8 +7,7 @@ Verifies:
 3. Forcing constraints: Descendants forcing min-content width (long unbroken strings,
    textareas, tables, pre/code, buttons, cards) are constrained with max-width: 100%,
    overflow-wrap: anywhere, and table-layout: fixed.
-4. Desktop unchanged: Desktop layout rules remain exactly original, including 360px/480px
-   minima and 240px sidebar.
+4. Desktop detail layout uses the R5 wider document column while retaining the 240px sidebar.
 """
 
 from pathlib import Path
@@ -96,7 +95,7 @@ def test_desktop_layout_rules_remain_unchanged():
     desktop = _get_desktop_block()
 
     assert "grid-template-columns: 240px minmax(0, 1fr)" in desktop
-    assert "grid-template-columns: minmax(360px, 0.9fr) minmax(480px, 1.1fr)" in desktop
+    assert "grid-template-columns: minmax(0, 1.3fr) minmax(360px, 1fr)" in desktop
     assert ".detail-summary" in desktop
     assert "display: grid; gap: 14px;" in desktop
 
