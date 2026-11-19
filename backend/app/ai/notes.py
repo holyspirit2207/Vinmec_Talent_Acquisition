@@ -117,7 +117,9 @@ def _forbidden_key(value: object) -> bool:
 
 
 def _contains_protected(text: str) -> bool:
-    return any(re.search(rf"(?<!\w){re.escape(term)}\w*", text) for term in PROTECTED_TERMS)
+    workplace_safe = re.sub(r"(?<!\w)benh\s+vien(?!\w)", "", text)
+    return any(re.search(rf"(?<!\w){re.escape(term)}\w*", workplace_safe)
+        for term in PROTECTED_TERMS)
 
 
 def validate_notes(model_output: str, dossier_text: str) -> NotesResult:

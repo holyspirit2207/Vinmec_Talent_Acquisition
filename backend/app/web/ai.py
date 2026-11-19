@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.ai.client import AIClientError, create_client
 from app.ai.batch import BatchError, BatchManager
 from app.ai.fit_estimate import calculate_fit_estimate
+from app.ai.list_chat import MAX_APPLICANTS, answer_question
 from app.ai.notes import run_notes
 from app.ai.pipeline import prepare_dossier, run_prepared
 from app.config import env_source
@@ -189,6 +190,42 @@ def analyze(body: AIAnalyzeRequest, request: Request):
     except UploadError as exc:
         return _error(exc.code, 404)
     return _analyze_response(status, payload)
+
+
+@router.post("/list-chat")
+def list_chat(body: dict, request: Request):
+    if request.app.state.settings.demo_mode:
+        return _error("chat_unavailable_demo", 403)
+    if type(body) is not dict or body.get("confirmed") is not True:
+        return _error("confirmation_required")
+    session_id = body.get("session_id")
+    question = body.get("question")
+    history = body.get("history", [])
+    scope = body.get("scope")
+    if (type(session_id) is not str or type(question) is not str
+            or type(history) is not list or any(type(item) is not str for item in history)
+            or (scope is not None and (type(scope) is not list
+                or any(type(code) is not str for code in scope)))):
+        return _error("invalid_request", 422)
+    state = _state(request)
+    if state:
+        return _error(state)
+    store = UploadStore(request.app.state.settings.data_dir)
+    try:
+        all_codes = store.ai_candidate_codes(session_id)
+        selected = tuple(scope) if scope is not None else all_codes
+        if len(set(selected)) != len(selected) or any(code not in all_codes for code in selected):
+            return _error("invalid_scope", 422)
+        if len(selected) > MAX_APPLICANTS:
+            return _error("too_many_applicants", 422)
+        return answer_question(session_id, question, tuple(history), selected, store,
+            request.app.state.ai_budget, _client(request))
+    except UploadError as exc:
+        return _error(exc.code, 404)
+    except ValueError as exc:
+        if str(exc) == "invalid_scope":
+            return _error("invalid_scope", 422)
+        return _error("invalid_request", 422)
 
 
 @router.post("/batch/preview")

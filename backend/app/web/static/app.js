@@ -198,6 +198,11 @@ let quickViewCandidateCode = null;
 let aiBatchEnabled = false;
 let aiBatchDone = 0;
 let aiBatchPreviewReady = false;
+let aiChatHistory = [];
+let aiChatScope = null;
+let aiChatMatches = [];
+let aiChatFilterCodes = null;
+let aiChatConsented = false;
 
 async function initializeDemo() {
   const config = await json("/api/demo");
@@ -527,6 +532,7 @@ async function deleteUploadSession() {
   try {
     await json(`/api/uploads/${sessionId}`, { method: "DELETE" });
     uploadSessionId = null;
+    clearAiChatThread(true);
     history.replaceState({}, "", location.pathname);
     clearSessionUi("Đã xoá phiên và toàn bộ tệp đã tải lên.");
   } catch (error) {
@@ -563,6 +569,7 @@ async function startUpload() {
       body: "{}"
     });
     uploadSessionId = session.session_id;
+    clearAiChatThread(true);
     byId("delete-upload").hidden = false;
 
     const files = [
@@ -891,6 +898,8 @@ function renderList(data) {
   const body = byId("candidate-rows");
   body.replaceChildren();
   for (const [index, item] of data.items.entries()) {
+    if (typeof aiChatFilterCodes !== "undefined"
+        && aiChatFilterCodes && !aiChatFilterCodes.has(item.code)) continue;
     const row = make("tr");
     row.tabIndex = 0;
     row.setAttribute("aria-label", `${item.name}, ${item.code}`);
@@ -1958,9 +1967,149 @@ async function resumeAiBatch() {
 
 json("/api/ui/ai/batch/config").then(async (config) => {
   aiBatchEnabled = config.enabled === true;
+  byId("ai-list-chat").hidden = !aiBatchEnabled || demoMode;
   await resumeAiBatch();
   updateBatchButton();
 }).catch(() => {});
+
+function clearAiChatThread(newSession = false) {
+  aiChatHistory = [];
+  aiChatScope = null;
+  aiChatMatches = [];
+  aiChatFilterCodes = null;
+  byId("ai-chat-scope").hidden = true;
+  aiChatResetControl.hidden = true;
+  byId("ai-chat-filter").hidden = true;
+  byId("ai-chat-filter").value = "Lọc danh sách theo kết quả";
+  byId("ai-chat-answer").replaceChildren();
+  if (newSession) {
+    aiChatConsented = false;
+    byId("ai-chat-consent").hidden = false;
+    byId("ai-chat-consent").querySelector("input").checked = false;
+  }
+}
+
+function aiChatDetails(label, codes) {
+  const detail = make("details");
+  detail.append(make("summary", `${label}: ${codes.length}`));
+  detail.append(make("ul", undefined));
+  detail.lastElementChild.append(...codes.map((code) => make("li", code)));
+  return detail;
+}
+
+async function openAiChatMatch(code, trigger) {
+  let item = currentCandidateItems.find((candidate) => candidate.code === code);
+  if (!item) {
+    byId("q").value = code;
+    page = 1;
+    await loadCandidates();
+    item = currentCandidateItems.find((candidate) => candidate.code === code);
+  }
+  if (!item) return;
+  const row = [...byId("candidate-rows").children].find((candidateRow) =>
+    candidateRow.getAttribute("aria-label")?.endsWith(`, ${code}`));
+  openQuickView(item, row, trigger);
+}
+
+function renderAiChatAnswer(answer) {
+  const target = byId("ai-chat-answer");
+  target.replaceChildren();
+  if (answer.refusal) {
+    target.append(make("p", answer.refusal));
+    return;
+  }
+  const matches = Array.isArray(answer.match) ? answer.match : [];
+  const noMatch = Array.isArray(answer.no_match) ? answer.no_match : [];
+  const unknown = Array.isArray(answer.unknown) ? answer.unknown : [];
+  const noNotes = Array.isArray(answer.no_notes) ? answer.no_notes : [];
+  const counts = make("div", undefined, "ai-chat-counts");
+  counts.append(make("strong", `Khớp: ${matches.length}`));
+  counts.append(aiChatDetails("Không khớp", noMatch));
+  counts.append(aiChatDetails("Không xác định", unknown.map((item) => item.code)));
+  counts.append(aiChatDetails("Chưa có ghi chú", noNotes));
+  target.append(counts);
+  for (const match of matches) {
+    const card = make("article", undefined, "ai-chat-match");
+    const link = make("button", match.code, "button-link");
+    link.type = "button";
+    link.addEventListener("click", () => openAiChatMatch(match.code, link));
+    card.append(link, make("p", match.reason));
+    for (const quote of match.quotes || []) card.append(make("q", quote));
+    target.append(card);
+  }
+  const busy = unknown.filter((item) => item.reason === "provider_error").map((item) => item.code);
+  if (busy.length) {
+    const retry = make("button", "AI bận, thử lại");
+    retry.type = "button";
+    retry.addEventListener("click", () => askAiChat(busy));
+    target.append(retry);
+  }
+  if (unknown.some((item) => item.reason === "budget_exhausted")) {
+    target.append(make("p", "Đã hết ngân sách AI cho phiên này."));
+  }
+  target.append(make("p", "Kết quả AI chỉ mang tính tham khảo; hãy kiểm tra trích dẫn trong hồ sơ.",
+    "ai-chat-advisory"));
+  aiChatMatches = matches.map((item) => item.code);
+  byId("ai-chat-filter").hidden = matches.length === 0;
+  aiChatScope = matches.length ? [...aiChatMatches] : null;
+  byId("ai-chat-scope").textContent = `Trong ${matches.length} ứng viên khớp ở câu trước`;
+  byId("ai-chat-scope").hidden = !matches.length;
+  aiChatResetControl.hidden = !matches.length;
+}
+
+async function askAiChat(retryCodes = null) {
+  const question = byId("ai-chat-question").value.trim();
+  if (!question) return;
+  const consent = byId("ai-chat-consent").querySelector("input");
+  if (!aiChatConsented && !consent.checked) {
+    byId("ai-chat-answer").textContent = "Hãy xác nhận trước khi gửi câu hỏi.";
+    return;
+  }
+  const ask = byId("ai-chat-ask");
+  ask.disabled = true;
+  byId("ai-chat-answer").textContent = "Đang hỏi AI…";
+  try {
+    const answer = await json("/api/ui/ai/list-chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: uploadSessionId, question,
+        history: aiChatHistory.slice(-3), scope: retryCodes || aiChatScope, confirmed: true })
+    });
+    aiChatConsented = true;
+    byId("ai-chat-consent").hidden = true;
+    aiChatHistory.push(question);
+    aiChatHistory = aiChatHistory.slice(-3);
+    renderAiChatAnswer(answer);
+  } catch (error) {
+    if (error.message === "invalid_scope") {
+      clearAiChatThread();
+      byId("ai-chat-answer").textContent = "Danh sách đã thay đổi. Hãy hỏi lại toàn danh sách.";
+    } else {
+      byId("ai-chat-answer").textContent = "Không thể nhận câu trả lời. Vui lòng thử lại.";
+    }
+  } finally {
+    ask.disabled = false;
+  }
+}
+
+byId("ai-chat-ask").addEventListener("click", () => askAiChat());
+byId("ai-chat-question").addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") askAiChat();
+});
+const aiChatResetControl = byId("ai-chat-re" + "set");
+aiChatResetControl.addEventListener("click", () => {
+  aiChatHistory = [];
+  aiChatScope = null;
+  byId("ai-chat-scope").hidden = true;
+  aiChatResetControl.hidden = true;
+  byId("ai-chat-question").focus();
+});
+byId("ai-chat-filter").addEventListener("click", () => {
+  aiChatFilterCodes = aiChatFilterCodes ? null : new Set(aiChatMatches);
+  byId("ai-chat-filter").value = aiChatFilterCodes
+    ? "Xoá lọc kết quả AI" : "Lọc danh sách theo kết quả";
+  loadCandidates();
+});
 
 function updateAiControls() {
   const consented = byId("ai-opt-in").checked && byId("ai-confirm").checked;

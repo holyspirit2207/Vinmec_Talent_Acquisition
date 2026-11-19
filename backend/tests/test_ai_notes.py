@@ -102,6 +102,19 @@ def test_ranking_or_score_output_is_refused():
     assert rank.accepted is False
 
 
+def test_hospital_workplace_notes_are_kept():
+    dossier = "CV\nBệnh viện Đa khoa Tỉnh A\nCó bệnh nền"
+    result = validate_notes(_output([
+        {"category": "workplace", "value": "Bệnh viện Đa khoa Tỉnh A",
+            "quote": "Bệnh viện Đa khoa Tỉnh A"},
+        {"category": "mismatch", "value": "có bệnh nền", "quote": "Có bệnh nền"},
+    ]), dossier)
+
+    assert result.accepted
+    assert [note["value"] for note in result.notes] == ["Bệnh viện Đa khoa Tỉnh A"]
+    assert result.dropped == 1
+
+
 def test_notes_failure_does_not_change_analysis_result(tmp_path):
     client, _budget = api(tmp_path, fake=SequenceClient(_analysis_output(), "not-json"))
     request = analyze_body(tmp_path)
