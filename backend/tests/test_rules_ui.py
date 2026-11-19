@@ -28,9 +28,10 @@ def test_all_document_types_offer_the_three_vietnamese_levels():
     for kind in ("cv", "degree", "practising_certificate", "health_certificate",
                  "recommendation_letter"):
         assert f'["{kind}",' in JS
-    for label in ("Bắt buộc", "Tùy chọn", "Không yêu cầu"):
-        assert label in JS
-    assert 'select.setAttribute("aria-label", `Mức yêu cầu cho ${label}`)' in JS
+    for value, label in (("required", "Bắt buộc"), ("optional", "Tùy chọn")):
+        assert f'["{value}", "{label}"]' in JS
+    assert 'chip.setAttribute("aria-label", `${label}: ${text}`)' in JS
+    assert 'chip.getAttribute("aria-pressed") === "true" ? "none" : value' in JS
 
 
 def test_experience_and_education_controls_match_api_contract():
