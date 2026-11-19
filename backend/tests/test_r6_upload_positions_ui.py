@@ -88,6 +88,7 @@ def test_individual_selection_feedback_bounds_names_and_clears_only_its_picker()
 
 def test_document_chips_have_exclusive_pressed_state_and_preserve_rule_arrays():
     assert 'row.setAttribute("role", "group")' in JS
+    assert 'querySelectorAll("input, select, textarea, .document-rule button")' in JS
     assert 'chip.setAttribute("aria-pressed", String(chip.value === level))' in JS
     assert 'chip.getAttribute("aria-pressed") === "true" ? "none" : value' in JS
     assert 'setDocumentLevel(byId(`rule-${kind}`), level)' in JS

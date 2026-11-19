@@ -1554,7 +1554,7 @@ async function loadRulesScreen() {
     ]);
     renderPositions();
     const readOnly = Boolean(rulesData.read_only);
-    byId("rule-editor").querySelectorAll("input, select, textarea").forEach((control) => {
+    byId("rule-editor").querySelectorAll("input, select, textarea, .document-rule button").forEach((control) => {
       control.disabled = readOnly;
     });
     byId("rules-actions").hidden = readOnly;
