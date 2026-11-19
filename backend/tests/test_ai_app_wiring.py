@@ -245,7 +245,7 @@ def test_budget_store_on_0700_perm_still_works(tmp_path):
     analyze = route.post("/api/ui/ai/analyze", json=analyze_body(tmp_path)).json()
     assert analyze["status"] == "ok"
     assert analyze["result"] is not None
-    assert len(fake.calls) == 2
+    assert len(fake.calls) == 3
 
 
 def test_dotenv_ai_values_reach_create_client(monkeypatch, tmp_path):

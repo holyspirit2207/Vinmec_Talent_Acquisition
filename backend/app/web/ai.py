@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.ai.client import AIClientError, create_client
 from app.ai.batch import BatchError, BatchManager
 from app.ai.fit_estimate import calculate_fit_estimate
+from app.ai.notes import run_notes
 from app.ai.pipeline import prepare_dossier, run_prepared
 from app.config import env_source
 from app.contracts import (
@@ -146,7 +147,14 @@ def _analyze_candidate(upload_id, candidate_id, settings, budget_store, client_s
         fit = calculate_fit_estimate(criteria, payload["criteria"])
         payload = {**payload, "fit": fit}
         store.save_ai_fit(upload_id, candidate_id, fit)
-    return "ok", store.save_ai_result(upload_id, candidate_id, payload)
+    saved = store.save_ai_result(upload_id, candidate_id, payload)
+    try:
+        notes = run_notes(prepared, candidate_id, upload_id, budget, client)
+        if notes.accepted:
+            store.save_ai_notes(upload_id, candidate_id, list(notes.notes))
+    except Exception:
+        pass
+    return "ok", saved
 
 
 @router.post("/preview", response_model=AIPreviewResponse)

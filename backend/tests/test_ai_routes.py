@@ -152,7 +152,7 @@ def test_uv_00003_fit_end_to_end_stores_session_only_and_budget_includes_output(
     assert next(item for item in body["result"]["fit"]["criteria"]
         if item["id"] == "cv_consistency")["rating"] == "partly"
     assert "8 năm" in body["result"]["notes"]["verify"][0]
-    assert len(fake.calls) == 1
+    assert len(fake.calls) == 2
     store = UploadStore(tmp_path / "data")
     _session, meta = store.get_session(request["upload_id"], touch=False)
     assert meta["ai_fits"]["UV-00003"]["percent"] == 85
@@ -291,7 +291,7 @@ def test_success_and_connection_outputs_are_allow_listed_and_consume_budget(tmp_
     assert response.json() == {"status": "ok", "model_category": "injected_fake",
         "latency_bucket": "fast"}
     assert set(response.json()) == {"status", "model_category", "latency_bucket"}
-    assert len(fake.calls) == 2 and fake.calls[-1] == "Reply with the single word OK."
+    assert len(fake.calls) == 3 and fake.calls[-1] == "Reply with the single word OK."
     with sqlite3.connect(tmp_path / "data" / STATE_FILENAME) as connection:
         audit = connection.execute(
             "SELECT status, token_count, latency_bucket FROM audit ORDER BY rowid"

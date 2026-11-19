@@ -110,7 +110,7 @@ def test_synthetic_summary_uses_one_request_through_pipeline(tmp_path, monkeypat
     route, _ = api(tmp_path)
     response = route.post("/api/ui/ai/analyze", json=analyze_body(tmp_path)).json()
     assert response["status"] == "ok"
-    assert len(transport.requests) == 1
+    assert len(transport.requests) == 2
     assert set(json.loads(transport.requests[0].body)) == {
         "messages", "temperature", "max_tokens", "model", "response_format"
     }
