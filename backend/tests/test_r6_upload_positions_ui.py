@@ -37,3 +37,40 @@ def test_positions_keep_editor_controls_and_show_configured_state():
     assert 'totalElement.textContent = `Tổng: ${total}% / 100%`' in JS
     assert 'button("Lưu", "save-rules", saveRules, "primary")' in JS
     assert "@media (min-width: 1100px)" in CSS
+
+
+def test_upload_footer_precedes_smartsheet_and_follows_limits():
+    assert HTML.index("10 MB/tệp") < HTML.index('class="actions upload-footer"')
+    assert HTML.index('id="upload-actions"') < HTML.index("<summary>Kết nối Smartsheet</summary>")
+    assert '<details class="way">' in HTML
+
+
+def test_upload_pickers_have_visible_vietnamese_buttons_and_no_native_tab_stop():
+    assert 'id="sheet-file" type="file" accept=".xlsx" hidden' in HTML
+    assert 'id="attachment-files" type="file" accept=".pdf,.docx" multiple hidden' in HTML
+    assert 'id="attachment-folder" type="file" accept=".pdf,.docx" multiple webkitdirectory hidden' in HTML
+    for control, picker, field, label in (
+        ("sheetPicker", "pick-sheet", "sheet-file", "Chọn tệp"),
+        ("attachmentPicker", "pick-attachments", "attachment-files", "Chọn tệp hồ sơ"),
+    ):
+        assert f'const {control} = byId("{field}")' in JS
+        assert f'{control}.after(button("{label}", "{picker}", () => {control}.click()))' in JS
+    assert 'button("Chọn thư mục", "add-folder", () => byId("attachment-folder").click())' in JS
+    assert 'requestAnimationFrame(() => byId("pick-sheet").focus())' in JS
+    assert '!element.disabled && !element.hidden' in JS
+    assert 'element.closest("details:not([open])")' in JS
+
+
+def test_selection_status_updates_only_while_idle_and_clears_when_ready():
+    selection = JS.split("function updateUploadSelection() {")[1].split("function addSelectedFolder()")[0]
+    assert 'const uploading = byId("start-upload").disabled' in selection
+    assert "if (!uploading) clearUploadError()" in selection
+    assert 'if (!uploading) {\n    const status = byId("upload-status")' in selection
+    assert 'if (!sheet && !files.length) status.textContent = "Chưa chọn tệp để tải lên."' in selection
+    assert "else if (!validSheet || !queued)" in selection
+    assert 'else status.textContent = ""' in selection
+
+
+def test_criteria_labels_align_above_wider_name_fields():
+    assert "grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 108px 44px" in CSS
+    assert ".fit-criterion label {\n  display: grid;" in CSS

@@ -513,24 +513,28 @@
       <section class="way upload-step" aria-labelledby="upload-sheet-step">
         <h3 id="upload-sheet-step">1 · Bảng tính (.xlsx)</h3>
         <label for="sheet-file">Bảng tính ứng viên (.xlsx)</label>
-        <input id="sheet-file" type="file" accept=".xlsx">
+        <input id="sheet-file" type="file" accept=".xlsx" hidden>
         <p id="selected-sheet" class="upload-chosen" role="status" aria-live="polite" hidden></p>
       </section>
       <section class="way upload-step" aria-labelledby="upload-folder-step">
         <h3 id="upload-folder-step">2 · Thư mục hồ sơ</h3>
         <label for="attachment-files">Hồ sơ đính kèm (.pdf hoặc .docx)</label>
-        <input id="attachment-files" type="file" accept=".pdf,.docx" multiple>
-        <label for="attachment-folder">Chọn thư mục hồ sơ</label>
-        <input id="attachment-folder" type="file" accept=".pdf,.docx" multiple webkitdirectory>
+        <input id="attachment-files" type="file" accept=".pdf,.docx" multiple hidden>
+        <label for="attachment-folder">Thêm thư mục hồ sơ</label>
+        <input id="attachment-folder" type="file" accept=".pdf,.docx" multiple webkitdirectory hidden>
         <div id="upload-selection-actions" class="actions"></div>
         <ul id="selected-folders" aria-label="Thư mục đã chọn"></ul>
       </section>
       <p id="upload-selection-summary" role="status" aria-live="polite">Sẽ tải 0 tệp · bỏ qua 0 tệp</p>
       <p class="fine">Tối đa 500 tệp đính kèm · 10 MB/tệp</p>
+      <footer class="actions upload-footer">
+        <div id="dialog-actions" class="actions"></div>
+        <div id="upload-actions" class="actions"></div>
+      </footer>
       <p id="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p>
       <p id="upload-error" role="alert" hidden></p>
-      <section class="way">
-        <h3>Kết nối Smartsheet</h3>
+      <details class="way">
+        <summary>Kết nối Smartsheet</summary>
         <label for="smartsheet-token">Mã truy cập Smartsheet</label>
         <input id="smartsheet-token" type="password" autocomplete="off" maxlength="200">
         <label for="smartsheet-sheet-id">ID bảng tính</label>
@@ -546,12 +550,8 @@
           <p><strong>Số cột khớp biểu mẫu:</strong> <span id="smartsheet-columns"></span></p>
         </div>
         <div id="smartsheet-actions" class="actions"></div>
-      </section>
+      </details>
       <p class="fine">Dữ liệu chỉ được xử lý trên máy này và tự xoá sau 60 phút không sử dụng.</p>
-      <footer class="actions upload-footer">
-        <div id="dialog-actions" class="actions"></div>
-        <div id="upload-actions" class="actions"></div>
-      </footer>
     </div>
   </div>
   <div id="ai-batch-modal" class="modal" role="dialog" aria-modal="true"

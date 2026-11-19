@@ -286,7 +286,8 @@ function selectedAttachments() {
 }
 
 function updateUploadSelection() {
-  clearUploadError();
+  const uploading = byId("start-upload").disabled;
+  if (!uploading) clearUploadError();
   const files = [...byId("attachment-files").files, ...selectedFolderFiles.values()];
   const queued = files.filter(supportedAttachment).length;
   const skipped = files.length - queued;
@@ -294,9 +295,16 @@ function updateUploadSelection() {
   const sheetSelection = byId("selected-sheet");
   sheetSelection.textContent = sheet ? `✓ ${sheet.name}` : "";
   sheetSelection.hidden = !sheet;
-  const total = queued + Number(Boolean(sheet?.name.toLowerCase().endsWith(".xlsx")));
+  const validSheet = Boolean(sheet?.name.toLowerCase().endsWith(".xlsx"));
+  const total = queued + Number(validSheet);
   const skipSummary = skipped ? `bỏ qua ${skipped} tệp không phải PDF/DOCX` : "bỏ qua 0 tệp";
   byId("upload-selection-summary").textContent = `Sẽ tải ${total} tệp · ${skipSummary}`;
+  if (!uploading) {
+    const status = byId("upload-status");
+    if (!sheet && !files.length) status.textContent = "Chưa chọn tệp để tải lên.";
+    else if (!validSheet || !queued) status.textContent = "Cần một bảng tính XLSX và ít nhất một hồ sơ PDF hoặc DOCX.";
+    else status.textContent = "";
+  }
   const list = byId("selected-folders");
   list.replaceChildren();
   for (const [folder, paths] of selectedFolders) {
@@ -486,8 +494,10 @@ function clearSessionUi(statusMessage) {
   byId("attachment-empty").hidden = false;
   byId("unmatched-section").hidden = true;
   byId("attachment-view").hidden = true;
-  byId("upload-badge").textContent = "Chưa có phiên";
-  byId("upload-status").textContent = statusMessage;
+  if (!byId("start-upload").disabled) {
+    byId("upload-badge").textContent = "Chưa có phiên";
+    byId("upload-status").textContent = statusMessage;
+  }
   byId("delete-upload").hidden = true;
   clearUploadError();
   resetCandidateFilters();
@@ -566,6 +576,7 @@ async function startUpload() {
     await loadCandidates();
     closeDialog();
   } catch (error) {
+    byId("upload-status").textContent = "";
     uploadError(uploadMessages[error.message] || "Không thể hoàn thành tải lên. Vui lòng thử lại.");
   } finally {
     startButton.disabled = false;
@@ -1318,7 +1329,7 @@ function renderFitCriteria(criteria) {
     label.append(labelInput);
     const description = make("label", "Mô tả");
     const descriptionInput = make("textarea");
-    descriptionInput.value = criterion.description || ""; descriptionInput.maxLength = 300; descriptionInput.rows = 2;
+    descriptionInput.value = criterion.description || ""; descriptionInput.maxLength = 300; descriptionInput.rows = 1;
     description.append(descriptionInput);
     const weight = make("label", "Trọng số (%)");
     const weightInput = make("input");
@@ -1642,8 +1653,9 @@ async function loadCandidates(preserveQuickView = false) {
 }
 
 function dialogFocusables() {
-  return [...byId("import-modal").querySelectorAll("button, input:not([disabled]), a[href]")]
-    .filter((element) => !element.hidden && !element.disabled);
+  return [...byId("import-modal").querySelectorAll("button, input, summary, a[href]")]
+    .filter((element) => !element.disabled && !element.hidden
+      && (!element.closest("details:not([open])") || element.matches("summary")));
 }
 
 function trapDialogFocus(event) {
@@ -1669,7 +1681,7 @@ function openDialog() {
   restoreFocus = document.activeElement;
   byId("import-modal").hidden = false;
   document.addEventListener("keydown", trapDialogFocus);
-  requestAnimationFrame(() => byId("sheet-file").focus());
+  requestAnimationFrame(() => byId("pick-sheet").focus());
 }
 
 function closeDialog() {
@@ -2075,9 +2087,13 @@ byId("source-actions").append(
 byId("delete-upload").hidden = !uploadSessionId;
 byId("upload-actions").append(button("Tải lên", "start-upload", startUpload, "primary"));
 byId("upload-selection-actions").append(
-  button("Thêm thư mục", "add-folder", () => byId("attachment-folder").click()),
+  button("Chọn thư mục", "add-folder", () => byId("attachment-folder").click()),
   button("Xoá lựa chọn", "clear-upload-selection", clearUploadSelection)
 );
+const sheetPicker = byId("sheet-file");
+sheetPicker.after(button("Chọn tệp", "pick-sheet", () => sheetPicker.click()));
+const attachmentPicker = byId("attachment-files");
+attachmentPicker.after(button("Chọn tệp hồ sơ", "pick-attachments", () => attachmentPicker.click()));
 byId("attachment-folder").addEventListener("change", addSelectedFolder);
 byId("attachment-files").addEventListener("change", updateUploadSelection);
 byId("sheet-file").addEventListener("change", updateUploadSelection);
