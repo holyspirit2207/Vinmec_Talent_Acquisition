@@ -78,6 +78,26 @@
         <div id="source-actions" class="actions"></div>
       </section>
 
+      <section id="ai-list-chat" class="card ai-list-chat list-view" aria-labelledby="ai-chat-title" hidden>
+        <div class="ai-chat-head">
+          <div><p class="eyebrow">Tìm trong ghi chú đã che</p><h2 id="ai-chat-title">Hỏi AI về danh sách</h2></div>
+          <div id="ai-chat-scope" class="chip" hidden></div>
+        </div>
+        <label for="ai-chat-question">Câu hỏi về ứng viên</label>
+        <textarea id="ai-chat-question" maxlength="300" rows="3"
+          placeholder="Ví dụ: Ai từng làm Khoa Hồi sức tích cực?"></textarea>
+        <label id="ai-chat-consent" class="ai-chat-consent">
+          <input type="checkbox"> Tôi đồng ý gửi câu hỏi và ghi chú đã che cho AI; không gửi toàn bộ hồ sơ.
+          Kết quả chỉ mang tính tham khảo.
+        </label>
+        <div class="actions">
+          <input id="ai-chat-ask" type="button" class="primary" value="Hỏi">
+          <input id="ai-chat-reset" type="button" value="Hỏi lại toàn danh sách" hidden>
+        </div>
+        <div id="ai-chat-answer" aria-live="polite"></div>
+        <input id="ai-chat-filter" type="button" value="Lọc danh sách theo kết quả" hidden>
+      </section>
+
       <section class="card tools list-view" aria-label="Tìm kiếm và bộ lọc">
         <label for="q">
           Tìm tên hoặc mã ứng viên
