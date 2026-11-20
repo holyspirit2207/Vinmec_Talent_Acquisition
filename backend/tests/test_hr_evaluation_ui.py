@@ -31,3 +31,9 @@ def test_editor_uses_text_nodes_and_disables_demo_writes():
     assert "Bản demo chỉ đọc." in demo_block and "return;" in demo_block
     assert 'reset.hidden = source !== "saved"' in EDITOR
     assert "await loadCandidates(true)" in EDITOR
+
+
+def test_hr_evaluation_note_matches_storage():
+    assert "Nguồn: Smartsheet · chỉ đọc" not in HTML
+    assert "Lưu trên máy này · chưa đồng bộ lên Smartsheet" in HTML
+    assert 'byId("hr-evaluation-storage-note").hidden = demoMode' in EDITOR

@@ -99,6 +99,13 @@
           <input id="ai-chat-filter" type="button" value="Lọc danh sách theo kết quả" hidden>
           <input id="ai-chat-scan" type="button" value="Quét toàn bộ hồ sơ (0 ứng viên)" hidden>
         </div>
+        <div id="ai-chat-scan-confirm" role="group" aria-live="polite" hidden>
+          <p id="ai-chat-scan-confirm-text"></p>
+          <div class="actions">
+            <input id="ai-chat-scan-go" type="button" class="primary" value="Quét">
+            <input id="ai-chat-scan-cancel-confirm" type="button" value="Hủy">
+          </div>
+        </div>
         <div id="ai-chat-scan-progress" role="status" hidden>
           <span id="ai-chat-scan-progress-text"></span>
           <input id="ai-chat-scan-cancel" type="button" value="Hủy">
@@ -479,7 +486,7 @@
               <h2 id="evaluation-heading">Đánh giá của nhân sự</h2>
               <div id="detail-evaluation-editor"></div>
               <div id="detail-evaluation"></div>
-              <p class="src">Nguồn: Smartsheet · chỉ đọc</p>
+              <p id="hr-evaluation-storage-note" class="src">Lưu trên máy này · chưa đồng bộ lên Smartsheet</p>
             </section>
           </div>
         </div>

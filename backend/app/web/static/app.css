@@ -1171,6 +1171,9 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
 .ai-chat-counts details { padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .ai-chat-counts ul { padding-left: 20px; overflow-wrap: anywhere; }
 .ai-chat-advisory { color: var(--ink-2); }
+#ai-chat-scan-confirm { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+#ai-chat-scan-confirm[hidden] { display: none; }
+#ai-chat-scan-confirm p { margin-top: 0; }
 #ai-chat-scan-progress { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 #ai-chat-scan-progress[hidden] { display: none; }
 #ai-chat-scan-progress-text { overflow-wrap: anywhere; }
