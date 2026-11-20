@@ -50,8 +50,10 @@ def test_banners_and_source_strip_are_permanent():
 def test_safe_dom_rendering_and_no_sensitive_fields():
     assert "innerHTML" not in JS
     assert "textContent" in JS and "createElement" in JS
+    outside_profile = JS[:JS.index("const formAnswerGroups")] + JS[
+        JS.index("function selectDetailSummaryTab"):]
     for field in ("phone", "email", "address", "date_of_birth", "identity"):
-        assert field not in JS.lower()
+        assert field not in outside_profile.lower()
 
 
 def test_dialog_accessibility_and_existing_upload_routes():

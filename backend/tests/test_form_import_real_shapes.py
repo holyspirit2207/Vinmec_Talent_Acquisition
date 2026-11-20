@@ -195,7 +195,8 @@ def test_licence_presence_discards_value_and_recognizes_negative_variants(raw, e
     })])[0]
     assert record.licence_present is expected
     serialized = form_mapping.serialize_records([record])[0]
-    assert "licence_number" not in serialized and "Số giấy phép hành nghề:" not in serialized
+    assert "licence_number" not in serialized
+    assert serialized["form_answers"]["Số giấy phép hành nghề:"] == raw
 
 
 def test_36_column_layout_and_legacy_values_remain_unchanged():

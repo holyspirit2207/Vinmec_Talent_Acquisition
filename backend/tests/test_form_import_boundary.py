@@ -113,17 +113,17 @@ def test_missing_required_header_is_coded_and_names_only_header(missing):
     assert str(caught.value) == missing and "SECRET-CELL" not in str(caught.value)
 
 
-def test_candidate_record_has_no_sensitive_source_fields():
+def test_candidate_record_keeps_sensitive_answers_only_in_profile_mapping():
     names = {field.name for field in fields(CandidateRecord)}
     assert not {"licence_number", "email", "phone", "address", "birth_date",
         "identity_number", "current_income", "desired_income", "employee_info"} & names
     assert len(SENSITIVE_HEADERS) == 10
-    assert len(names) == 23
+    assert len(names) == 24
     assert names - {"candidate_code", "full_name", "hospital", "block", "position",
         "department", "licence_present", "experience_years", "highest_degree",
         "practising_certificate", "consent"} == {"cv_evaluation", "interview_result",
         "submitted_date", "experience_summary", "school", "major", "channel",
-        "work_type", "available_from", "gender", "area", "distance_km"}
+        "work_type", "available_from", "gender", "area", "distance_km", "form_answers"}
 
 
 @pytest.mark.parametrize(("header", "attribute"), [
@@ -172,14 +172,14 @@ def test_approved_evaluations_do_not_reach_mapping_errors_or_logs(caplog):
     assert secret not in caplog.text
 
 
-def test_sensitive_values_are_dropped_and_licence_becomes_presence():
+def test_sensitive_values_are_profile_answers_and_licence_becomes_presence():
     sensitive = {header: f"SECRET-{number}" for number, header in enumerate(SENSITIVE_HEADERS)}
     values = {**sensitive, "Họ tên Anh/Chị:": "Synthetic Person",
         "Vị trí ứng tuyển thuộc Khối:": "Chuyên môn"}
     record = map_form_rows(EXPECTED_HEADERS, [_row(**values)])[0]
-    serialised = json.dumps(asdict(record), ensure_ascii=False)
     assert record.licence_present is True
-    assert not any(value in serialised for value in sensitive.values())
+    assert record.form_answers | sensitive == record.form_answers
+    assert all(record.form_answers[header] == value for header, value in sensitive.items())
 
 
 @pytest.mark.parametrize(("raw", "expected"), [
@@ -278,7 +278,7 @@ def test_synthetic_form_upload_stores_only_records(tmp_path, count):
     assert meta["files"] == {} and list((session / "sheet").iterdir()) == []
 
 
-def test_store_and_api_contain_no_synthetic_sensitive_values(tmp_path):
+def test_sensitive_values_are_session_only_and_absent_from_upload_api(tmp_path):
     workbook = generate_vinmec_form(tmp_path / "form.xlsx", row_count=3)
     data_dir = tmp_path / "data"; api = _client(data_dir); session_id = _session(api)
     assert _upload(api, session_id, workbook).status_code == 200
@@ -286,7 +286,7 @@ def test_store_and_api_contain_no_synthetic_sensitive_values(tmp_path):
     assert response.status_code == 200 and len(response.json()["candidates"]) == 3
     stored = b"".join(path.read_bytes() for path in data_dir.rglob("*") if path.is_file())
     for marker in (b"@example.invalid", b"SYN-", b"0000000001", b"CBNV"):
-        assert marker not in stored and marker not in response.content
+        assert marker in stored and marker not in response.content
 
 
 def test_missing_header_upload_returns_code_only_and_logs_no_values(tmp_path, caplog):

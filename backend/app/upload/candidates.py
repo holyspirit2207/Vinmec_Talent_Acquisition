@@ -19,7 +19,8 @@ def listing_from_records(records: list[dict], meta: dict) -> dict:
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
     codes = [record["candidate_code"] for record in records]
-    candidates = [{**record, "attachments": [item for item in attachments
+    candidates = [{**{key: value for key, value in record.items() if key != "form_answers"},
+        "attachments": [item for item in attachments
         if attachment_owner(item, codes) == record["candidate_code"]]} for record in records]
     return {"candidates": candidates, "unmatched_attachments": [item for item in attachments
         if attachment_owner(item, codes) is None]}

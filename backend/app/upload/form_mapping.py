@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 import re
 import unicodedata
@@ -56,7 +56,7 @@ AVAILABLE_FROM = "Thời gian có thể nhận việc:"
 GENDER = "Giới tính:"
 ADDRESS = "Địa chỉ hiện tại:"
 
-# These source columns are intentionally never represented by CandidateRecord.
+# These source columns are retained only in form_answers for the single-applicant profile.
 SENSITIVE_HEADERS = frozenset({
     LICENCE, "EMAIL của Anh/Chị thường sử dụng:", "Số điện thoại Anh/Chị:",
     "Địa chỉ hiện tại:", "Ngày tháng năm sinh:", "Số CMT/ CCCD:",
@@ -111,6 +111,7 @@ class CandidateRecord:
     gender: str = "Không rõ"
     area: str = "Không xác định"
     distance_km: int | None = None
+    form_answers: dict[str, str] = field(default_factory=dict)
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -210,7 +211,7 @@ def _date(value: str) -> str:
 
 
 def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRecord]:
-    """Drop unapproved columns and return import-order candidate records."""
+    """Return import-order candidate records with profile-only form answers."""
     columns = recognized_headers(headers)
     for required in (NAME, BLOCK):
         if required not in columns:
@@ -252,6 +253,8 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
             gender=value(row, GENDER) or "Không rõ",
             area=area_distance[0] if area_distance else "Không xác định",
             distance_km=area_distance[1] if area_distance else None,
+            form_answers={header: unchanged(row, header) for header in FORM_HEADERS
+                if header not in {"Primary Column", CV_EVALUATION, INTERVIEW_RESULT}},
         ))
     return records
 

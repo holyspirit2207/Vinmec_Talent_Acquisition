@@ -15,6 +15,7 @@ DETAIL_KEYS = {"code", "name", "khoi", "position", "department", "years_experien
     "highest_degree", "specialty", "practising_certificate", "licence_present",
     "licence_issue_date", "cme_cne", "availability", "submitted_date",
     "experience_summary", "previously_applied", "channel", "doc_status",
+    "hospital", "school", "major", "work_type", "form_answers",
     "cv_evaluation", "evaluation_source", "interview_result", "files", "experience", "checklist", "requirements",
     "fit", "ai_fit", "ai_result"}
 
