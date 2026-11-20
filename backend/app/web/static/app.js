@@ -1259,10 +1259,10 @@ const formAnswerGroups = [
   ["Ứng tuyển", [
     ["Bệnh viện mong muốn làm việc:", "Bệnh viện mong muốn"],
     ["Vị trí ứng tuyển thuộc Khối:", "Khối"],
-    ["(Khối Chuyên môn) Vị trí ứng tuyển:", "Vị trí"],
-    ["Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Vị trí"],
-    ["(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển", "Khoa / phòng"],
-    ["(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:", "Khoa / phòng"],
+    ["(Khối Chuyên môn) Vị trí ứng tuyển:", "Vị trí (Khối Chuyên môn)", undefined, true],
+    ["Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Vị trí (Khối Hỗ trợ)", undefined, true],
+    ["(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển", "Khoa (Khối Chuyên môn)", undefined, true],
+    ["(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:", "Phòng ban (Khối Hỗ trợ)", undefined, true],
     ["Hình thức làm việc Anh/Chị mong muốn:", "Hình thức làm việc"],
     ["Thời gian có thể nhận việc:", "Thời gian có thể nhận việc"],
     ["Ngày nộp CV", "Ngày nộp CV"],
@@ -1305,7 +1305,8 @@ function renderFormAnswers(answers = {}) {
     const entries = heading === "Khác" ? [...fields,
       ...Object.keys(answers).filter((header) => !formAnswerGroups.some(([, group]) =>
         group.some(([known]) => known === header))).map((header) => [header, header])] : fields;
-    for (const [header, label, className] of entries) {
+    for (const [header, label, className, omitWhenEmpty] of entries) {
+      if (omitWhenEmpty && !answers[header]) continue;
       const row = make("div");
       row.append(make("dt", label), make("dd", answers[header] || "Không trả lời", className));
       facts.append(row);

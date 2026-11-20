@@ -124,7 +124,9 @@ def test_form_answers_tab_markup_and_render():
             "Kinh nghiệm", "Thu nhập", "Khác"):
         assert f'["{group}",' in script
     for label in ("Giới tính", "Ngày sinh", "Số CMT/CCCD", "Email", "Số điện thoại",
-            "Địa chỉ hiện tại", "Bệnh viện mong muốn", "Khối", "Vị trí", "Khoa / phòng",
+            "Địa chỉ hiện tại", "Bệnh viện mong muốn", "Khối",
+            "Vị trí (Khối Chuyên môn)", "Vị trí (Khối Hỗ trợ)",
+            "Khoa (Khối Chuyên môn)", "Phòng ban (Khối Hỗ trợ)",
             "Hình thức làm việc", "Thời gian có thể nhận việc", "Ngày nộp CV",
             "Kênh biết tin tuyển dụng", "Đã từng ứng tuyển Vinmec", "Bằng cấp cao nhất",
             "Tên trường", "Chuyên ngành", "Chứng chỉ hành nghề", "Số giấy phép hành nghề",
@@ -135,6 +137,14 @@ def test_form_answers_tab_markup_and_render():
         assert f'"{label}"' in script
     renderer = script[script.index("function renderFormAnswers"):script.index(
         "function selectDetailSummaryTab")]
+    for field in (
+            '["(Khối Chuyên môn) Vị trí ứng tuyển:", "Vị trí (Khối Chuyên môn)", undefined, true]',
+            '["Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Vị trí (Khối Hỗ trợ)", undefined, true]',
+            '["(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển", "Khoa (Khối Chuyên môn)", undefined, true]',
+            '["(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:", "Phòng ban (Khối Hỗ trợ)", undefined, true]',
+    ):
+        assert field in script
+    assert "if (omitWhenEmpty && !answers[header]) continue;" in renderer
     assert 'answers[header] || "Không trả lời"' in renderer
     assert "Object.keys(answers)" in renderer and ".textContent" not in renderer
     assert "make(\"dd\", answers[header]" in renderer and ".innerHTML" not in renderer
