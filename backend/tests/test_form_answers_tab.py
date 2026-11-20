@@ -1,6 +1,8 @@
 import hashlib
 import hmac
+import json
 from pathlib import Path
+import subprocess
 
 from fastapi.testclient import TestClient
 
@@ -137,14 +139,8 @@ def test_form_answers_tab_markup_and_render():
         assert f'"{label}"' in script
     renderer = script[script.index("function renderFormAnswers"):script.index(
         "function selectDetailSummaryTab")]
-    for field in (
-            '["(Khối Chuyên môn) Vị trí ứng tuyển:", "Vị trí (Khối Chuyên môn)", undefined, true]',
-            '["Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Vị trí (Khối Hỗ trợ)", undefined, true]',
-            '["(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển", "Khoa (Khối Chuyên môn)", undefined, true]',
-            '["(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:", "Phòng ban (Khối Hỗ trợ)", undefined, true]',
-    ):
-        assert field in script
-    assert "if (omitWhenEmpty && !answers[header]) continue;" in renderer
+    assert '"position", "Vị trí"' in script and '"department", "Khoa / phòng"' in script
+    assert "const pairEmpty" in renderer and "pairEmpty ? fallbackLabel : label" in renderer
     assert 'answers[header] || "Không trả lời"' in renderer
     assert "Object.keys(answers)" in renderer and ".textContent" not in renderer
     assert "make(\"dd\", answers[header]" in renderer and ".innerHTML" not in renderer
@@ -152,3 +148,55 @@ def test_form_answers_tab_markup_and_render():
     assert "Thông tin cá nhân chỉ hiển thị trong hồ sơ này; không gửi cho AI và không xuất ra danh sách." \
         in " ".join(html.split())
     assert 'querySelectorAll(\'[role="tab"]\')' in script
+
+
+def test_block_specific_pairs_render_one_neither_and_both():
+    static = Path(__file__).parents[1] / "app" / "web" / "static"
+    script = (static / "app.js").read_text()
+    renderer = script[script.index("const formAnswerGroups"):script.index(
+        "function selectDetailSummaryTab")]
+    harness = r'''
+class Element {
+  constructor(tag, text) { this.tag = tag; this.textContent = text; this.children = []; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = [...children]; }
+}
+const elements = {"detail-answers": new Element("div")};
+const byId = (id) => elements[id];
+const make = (tag, text) => new Element(tag, text);
+''' + renderer + r'''
+renderFormAnswers(JSON.parse(process.argv[1]));
+const application = elements["detail-answers"].children.find(
+  (section) => section.children[0].textContent === "Ứng tuyển");
+const rows = application.children[1].children.map(
+  (row) => row.children.map((cell) => cell.textContent));
+console.log(JSON.stringify(rows));
+'''
+    professional_position = "(Khối Chuyên môn) Vị trí ứng tuyển:"
+    support_position = "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:"
+    professional_department = "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển"
+    support_department = "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:"
+    pair_labels = {"Vị trí", "Vị trí (Khối Chuyên môn)", "Vị trí (Khối Hỗ trợ)",
+        "Khoa / phòng", "Khoa (Khối Chuyên môn)", "Phòng ban (Khối Hỗ trợ)"}
+
+    def pair_rows(answers):
+        result = subprocess.run(["node", "-e", harness, json.dumps(answers, ensure_ascii=False)],
+            check=True, capture_output=True, text=True)
+        rows = json.loads(result.stdout)
+        assert ["Bệnh viện mong muốn", "Không trả lời"] in rows
+        return [row for row in rows if row[0] in pair_labels]
+
+    assert pair_rows({professional_position: "Bác sĩ", support_department: "Phòng Nhân sự"}) == [
+        ["Vị trí (Khối Chuyên môn)", "Bác sĩ"],
+        ["Phòng ban (Khối Hỗ trợ)", "Phòng Nhân sự"],
+    ]
+    assert pair_rows({}) == [
+        ["Vị trí", "Không trả lời"], ["Khoa / phòng", "Không trả lời"],
+    ]
+    assert pair_rows({professional_position: "Bác sĩ", support_position: "Điều phối",
+            professional_department: "Khoa Nội", support_department: "Phòng Nhân sự"}) == [
+        ["Vị trí (Khối Chuyên môn)", "Bác sĩ"],
+        ["Vị trí (Khối Hỗ trợ)", "Điều phối"],
+        ["Khoa (Khối Chuyên môn)", "Khoa Nội"],
+        ["Phòng ban (Khối Hỗ trợ)", "Phòng Nhân sự"],
+    ]
