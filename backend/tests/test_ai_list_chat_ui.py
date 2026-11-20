@@ -1,3 +1,4 @@
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -102,6 +103,13 @@ def test_scan_confirmation_cancel_paths_do_not_send_request():
 def test_masked_placeholders_display_neutral_words():
     helper = JS[JS.index("function displayAiChatText"):JS.index("async function openAiChatMatch")]
     render = JS[JS.index("function renderAiChatAnswer"):JS.index("function mergeAiScanResults")]
+    pattern = re.search(r"replace\(/(.+?)/g", helper).group(1)
+    display = lambda value: re.sub(pattern,
+        lambda match: "ứng viên" if match.group(1) == "NAME" else "(đã ẩn)", value)
+    reason = "[[NATIONAL_ID_0001]] · [[NAME_10000]]"
+    quote = "[[NAME_10000]] · [[NATIONAL_ID_0001]]"
+    assert display(reason) == "(đã ẩn) · ứng viên"
+    assert display(quote) == "ứng viên · (đã ẩn)"
     assert 'type === "NAME" ? "ứng viên" : "(đã ẩn)"' in helper
     assert "displayAiChatText(match.reason)" in render
     assert "displayAiChatText(quote)" in render

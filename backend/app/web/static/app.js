@@ -2024,7 +2024,7 @@ function aiChatDetails(label, codes) {
 }
 
 function displayAiChatText(value) {
-  return String(value || "").replace(/\[\[([A-Z]+)_\d{4}\]\]/g,
+  return String(value || "").replace(/\[\[([A-Z]+(?:_[A-Z]+)*)_\d{4,}\]\]/g,
     (_placeholder, type) => type === "NAME" ? "ứng viên" : "(đã ẩn)");
 }
 
