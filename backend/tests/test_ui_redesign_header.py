@@ -88,5 +88,7 @@ def test_notice_script_preserves_real_data_condition_and_keyboard_close():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert 'byId("real-data-banner").hidden = true' in js
     assert 'textContent = "Chỉ trên máy này"' in js
+    assert 'noticeToggle.closest(".notice-wrap")' in js
+    assert 'noticeWrap.addEventListener("keydown"' in js
     assert 'event.key === "Escape"' in js
     assert "noticeToggle.focus()" in js

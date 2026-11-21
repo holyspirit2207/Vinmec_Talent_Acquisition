@@ -1791,6 +1791,7 @@ byId("sync").disabled = true;
 byId("sync").title = "Sắp có";
 const noticeToggle = byId("safety-notice-toggle");
 const noticePanel = byId("safety-notice-panel");
+const noticeWrap = noticeToggle.closest(".notice-wrap");
 function closeSafetyNotice() {
   noticePanel.hidden = true;
   noticeToggle.setAttribute("aria-expanded", "false");
@@ -1800,7 +1801,7 @@ noticeToggle.addEventListener("click", () => {
   noticePanel.hidden = !opening;
   noticeToggle.setAttribute("aria-expanded", String(opening));
 });
-noticePanel.addEventListener("keydown", (event) => {
+noticeWrap.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeSafetyNotice();
     noticeToggle.focus();
