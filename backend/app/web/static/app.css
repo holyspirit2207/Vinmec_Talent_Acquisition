@@ -349,16 +349,24 @@ h1 {
 
 .detail-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(360px, 1fr);
+  grid-template-columns: minmax(280px, 300px) minmax(600px, 1fr) minmax(360px, 420px);
   gap: 14px;
   align-items: start;
 }
 
-.detail-summary {
+.detail-criteria,
+.detail-right {
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
   display: grid; gap: 14px;
 }
+
+.detail-summary {
+  min-width: 0;
+  display: grid; gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.detail-criteria { align-content: start; }
 
 .detail-summary-tabs {
   margin-top: 0;
@@ -372,7 +380,8 @@ h1 {
   cursor: pointer;
 }
 
-.detail-tab-panel > section + section {
+.detail-overview-content > section + section,
+.detail-form-content > section {
   padding-top: 18px;
   margin-top: 18px;
   border-top: 1px solid var(--line);
@@ -561,6 +570,16 @@ h1 {
 @media (max-width: 600px) { .ai-notes { grid-template-columns: minmax(0, 1fr); } }
 .document-card { position: sticky; top: 14px; min-width: 0; }
 
+.document-card .page {
+  min-height: 600px;
+  min-height: max(600px, calc(100vh - 220px));
+}
+
+.document-card #pdf-frame {
+  min-height: 560px;
+  min-height: calc(100vh - 260px);
+}
+
 button:focus-visible,
 .button-link:focus-visible,
 .detail-checklist li[role="button"]:focus-visible {
@@ -586,6 +605,9 @@ button:focus-visible,
 }
 
 .evaluation-panel {
+  position: sticky;
+  bottom: 14px;
+  z-index: 1;
   padding: 16px;
   margin-top: 0;
   background: var(--ground);
@@ -1663,8 +1685,17 @@ tbody tr[tabindex] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .detail-summary { order: -1; }
   .document-card { position: static; }
+}
+
+@media (min-width: 1101px) and (max-width: 1279px) {
+  .detail-layout {
+    grid-template-columns: minmax(260px, 300px) minmax(0, 1fr);
+  }
+
+  .detail-right {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 860px) {

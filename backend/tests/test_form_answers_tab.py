@@ -116,12 +116,12 @@ def test_form_answers_tab_markup_and_render():
     script = (static / "app.js").read_text()
     style = (static / "app.css").read_text()
 
-    assert html.index('id="detail-form-tab"') < html.index('id="detail-answers-tab"') \
-        < html.index('id="detail-ai-tab"')
-    assert 'id="detail-answers-tab" class="tab" role="tab" tabindex="-1"' in html
+    assert 'id="detail-answers-tab" class="tab" role="tab" tabindex="0"' in html
+    assert 'id="detail-form-tab"' not in html
+    assert 'id="detail-overview-tab"' not in html
     assert 'aria-controls="detail-answers-panel">Câu trả lời trong form' in html
     assert 'id="detail-answers-panel" class="detail-tab-panel" role="tabpanel"' in html
-    assert 'aria-labelledby="detail-answers-tab" tabindex="0" hidden' in html
+    assert 'aria-labelledby="detail-answers-tab" tabindex="0">' in html
     for group in ("Thông tin cá nhân", "Ứng tuyển", "Học vấn", "Hành nghề",
             "Kinh nghiệm", "Thu nhập", "Khác"):
         assert f'["{group}",' in script
