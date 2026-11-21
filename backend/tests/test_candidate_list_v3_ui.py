@@ -98,8 +98,8 @@ def test_quick_filters_use_existing_doc_status_filter():
 
 
 def test_quick_filter_active_state_is_announced():
-    assert 'control.setAttribute("aria-pressed"' in JS
-    assert '.quick-filters button[aria-pressed="true"]' in CSS
+    assert 'control.setAttribute("aria-selected"' in JS
+    assert '.quick-filters button[aria-selected="true"]' in CSS
 
 
 def test_existing_search_paging_and_order_are_preserved():

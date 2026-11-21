@@ -68,7 +68,7 @@ def test_filters_paging_and_empty_action():
 def test_advanced_filters_are_accessible_collapsed_and_vietnamese():
     assert 'id="advanced-filter-panel" class="card advanced-filter-panel" hidden' in HTML
     assert 'aria-controls="advanced-filter-panel"' in HTML
-    for marker in ("Bộ lọc nâng cao (0)", "Xoá bộ lọc", "Trường học", "Chuyên ngành",
+    for marker in ("Thêm bộ lọc (0)", "Xoá bộ lọc", "Trường học", "Chuyên ngành",
             "Bằng cấp", "Bệnh viện", "Kênh tuyển dụng", "Hình thức làm việc",
             "Chứng chỉ hành nghề", "Số năm kinh nghiệm", "Có thể nhận việc trước ngày"):
         assert marker in HTML
@@ -199,11 +199,8 @@ def test_skip_link_reduced_motion_and_full_tab_path():
 def test_delete_session_restores_complete_upload_and_session_state():
     assert 'for (const id of ["sheet-file", "attachment-files", "attachment-folder"])' in JS
     for marker in (
-        'byId("candidate-attachments").replaceChildren()',
         'byId("unmatched-attachments").replaceChildren()',
-        'byId("attachment-count").textContent = "0 tệp"',
         'byId("unmatched-section").hidden = true',
-        'byId("attachment-view").hidden = true',
         'byId("upload-badge").textContent = "Chưa có phiên"',
         'byId("delete-upload").hidden = true',
         "clearUploadError()",
@@ -229,8 +226,6 @@ def test_upload_attachment_and_export_continuity():
         "webkitdirectory",
         "renderUploadResult",
         "unmatched_attachments",
-        'fileLink(uploadSessionId, file, "preview", "Xem PDF")',
-        'fileLink(uploadSessionId, file, "download", "Tải xuống")',
         'start("/api/ui/jobs")',
         "setTimeout(poll, 1000)",
         "/retry",
@@ -255,7 +250,7 @@ def test_legacy_export_safe_fields_remain():
         'body: path.endsWith("/jobs")',
     ):
         assert marker in JS
-    assert 'id="attachment-view"' in HTML
+    assert 'id="unmatched-section"' in HTML
 
 
 def test_static_sources_are_conventionally_formatted():

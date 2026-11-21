@@ -22,12 +22,12 @@ def test_list_chat_panel_has_fixed_controls_and_copy():
     parser = Tags()
     parser.feed(HTML)
     ids = {attrs.get("id"): (tag, attrs) for tag, attrs in parser.tags if attrs.get("id")}
-    for item in ("ai-list-chat", "ai-chat-question", "ai-chat-ask", "ai-chat-consent",
+    for item in ("ai-list-chat", "ai-chat-question", "ai-chat-ask", "ai-chat-consent-confirm",
             "ai-chat-scope", "ai-chat-reset", "ai-chat-answer", "ai-chat-filter"):
         assert item in ids
     assert ids["ai-chat-question"][1]["maxlength"] == "300"
     assert ids["ai-chat-answer"][1]["aria-live"] == "polite"
-    for text in ("Hỏi AI về danh sách", "Hỏi", "Hỏi lại toàn danh sách",
+    for text in ("Hỏi AI về danh sách", "Hỏi AI", "Hỏi lại toàn danh sách",
             "Lọc danh sách theo kết quả"):
         assert text in HTML
 
