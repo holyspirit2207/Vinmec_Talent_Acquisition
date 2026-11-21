@@ -244,7 +244,7 @@ def test_ui_contains_demo_accessibility_contract():
     css = (root / "backend/app/web/static/app.css").read_text()
     assert "BẢN DEMO · DỮ LIỆU GIẢ" in html and "Đăng xuất" in html
     assert 'label for="password"' in login_html and 'type="password"' in login_html
-    assert "min(100%, 24rem)" in css and "Không khả dụng trong bản demo" in (
+    assert "grid-template-columns: minmax(0, 1fr)" in css and "Không khả dụng trong bản demo" in (
         root / "backend/app/web/static/app.js").read_text()
 
 

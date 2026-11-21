@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from .config import Settings, get_settings
 from .web.guard import LoopbackGuardMiddleware
 from .web.demo_mode import DemoAuthMiddleware, DemoReadOnlyMiddleware, preload_demo
+from .web.staff_auth import StaffAuthMiddleware
 from .web.jobs import JobManager
 from .web.page import router as page_router
 from .web.routes import router
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
     app.add_middleware(LoopbackGuardMiddleware)
     app.add_middleware(DemoReadOnlyMiddleware)
     app.add_middleware(DemoAuthMiddleware)
+    app.add_middleware(StaffAuthMiddleware)
     app.include_router(page_router)
     app.include_router(router)
     app.include_router(upload_router)

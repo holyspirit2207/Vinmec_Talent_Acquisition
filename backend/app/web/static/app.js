@@ -115,6 +115,18 @@ async function initializeDemo() {
   routeDetail();
 }
 
+async function initializeStaffAuth() {
+  const config = await json("/api/auth");
+  if (!config.staff_auth) return;
+  const form = make("form", undefined, "staff-logout");
+  form.method = "post";
+  form.setAttribute("action", "/logout");
+  const submit = make("button", "Đăng xuất");
+  submit.type = "submit";
+  form.append(submit);
+  byId("header-actions").append(form);
+}
+
 const smartsheetMessages = {
   real_data_disabled: "Kết nối dữ liệu thật chưa được bật. Cách 1 (tải tệp lên) vẫn hoạt động.",
   confirmation_required: "Bạn cần xác nhận dữ liệu thật. Cách 1 (tải tệp lên) vẫn hoạt động.",
@@ -2774,3 +2786,4 @@ if (uploadSessionId) {
   routeDetail();
 }
 initializeDemo().catch(() => {});
+initializeStaffAuth().catch(() => {});
