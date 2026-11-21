@@ -60,11 +60,19 @@ def test_detail_ids_are_unique_and_navigation_has_position_fallback():
 def test_three_column_minimum_fits_before_three_column_breakpoint():
     assert '<a id="detail-crumb" href="#">Danh sách ứng viên</a>' in DETAIL
     assert "@media (min-width: 1101px) and (max-width: 1323px)" in CSS
-    # 280 + 600 + 360 tracks, two 14px gaps, and 28px main padding per side.
-    minimum_viewport = 280 + 600 + 360 + (2 * 14) + (2 * 28)
+    grid = "grid-template-columns: minmax(0, 300px) minmax(420px, 1fr) minmax(0, 420px)"
+    assert grid in CSS
+    # Zero-based side tracks cannot force overflow; the document stays >=420px.
+    minimum_track_width = 420
+    gaps = 2 * 14
+    page_padding = 2 * 28
+    scrollbar_allowance = 20
+    minimum_viewport = minimum_track_width + gaps + page_padding + scrollbar_allowance
     three_column_breakpoint = 1324
     assert minimum_viewport <= three_column_breakpoint
     for width in (1100, 1180, 1280, 1323):
         assert width < three_column_breakpoint
     for width in (1324, 1366, 1440):
         assert width >= three_column_breakpoint
+        client_width = width - scrollbar_allowance
+        assert client_width - page_padding >= minimum_track_width + gaps

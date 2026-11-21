@@ -23,7 +23,7 @@ def test_criteria_precedes_document_and_right_column_stacks_below_desktop():
     layout = DETAIL[DETAIL.index('<div class="detail-layout">'):]
     assert layout.index('class="card detail-card detail-criteria"') < layout.index('class="card detail-card document-card"')
     assert layout.index('class="card detail-card document-card"') < layout.index('class="detail-right detail-summary"')
-    assert "grid-template-columns: minmax(280px, 300px) minmax(600px, 1fr) minmax(360px, 420px)" in CSS
+    assert "grid-template-columns: minmax(0, 300px) minmax(420px, 1fr) minmax(0, 420px)" in CSS
     responsive = CSS.split("@media (max-width: 1100px)", 1)[1].split("@media (max-width: 860px)", 1)[0]
     assert "grid-template-columns: minmax(0, 1fr)" in responsive
     assert ".document-card { position: static; }" in responsive
