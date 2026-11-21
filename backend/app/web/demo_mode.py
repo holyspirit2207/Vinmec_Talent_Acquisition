@@ -17,7 +17,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
 from app.upload.store import UploadStore
-from app.web.staff_auth import allowed_font_path, login_response
+from app.web.staff_auth import FailureLimiter, allowed_font_path, login_response
 
 COOKIE = "vinmec_demo_session"
 MAX_FAILURES = 10
@@ -56,8 +56,7 @@ def _api(path: str) -> bool:
 class DemoAuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
         super().__init__(app)
-        self.failures: dict[str, list[float]] = {}
-        self.lock = threading.Lock()
+        self.limiter = FailureLimiter()
 
     async def dispatch(self, request: Request, call_next):
         settings = request.app.state.settings
@@ -82,21 +81,20 @@ class DemoAuthMiddleware(BaseHTTPMiddleware):
     async def _login(self, request: Request):
         now = time.monotonic()
         peer = request.client.host if request.client else ""
-        with self.lock:
-            recent = [value for value in self.failures.get(peer, [])
-                if now - value < FAILURE_WINDOW]
-            self.failures[peer] = recent
-            if len(recent) >= MAX_FAILURES:
-                return _login_error(429)
-        body = await request.body()
-        password = parse_qs(body.decode("utf-8", "replace")).get("password", [""])[0]
-        expected = request.app.state.settings.demo_password.get_secret_value()
-        if not hmac.compare_digest(password.encode(), expected.encode()):
-            with self.lock:
-                self.failures.setdefault(peer, []).append(now)
+        if not self.limiter.reserve(peer, now):
+            return _login_error(429)
+        try:
+            body = await request.body()
+            password = parse_qs(body.decode("utf-8", "replace")).get("password", [""])[0]
+            expected = request.app.state.settings.demo_password.get_secret_value()
+            matches = hmac.compare_digest(password.encode(), expected.encode())
+        except BaseException:
+            self.limiter.release(peer)
+            raise
+        if not matches:
+            self.limiter.failed(peer, now)
             return _login_error(401)
-        with self.lock:
-            self.failures.pop(peer, None)
+        self.limiter.succeeded(peer)
         response = RedirectResponse("/ui", status_code=303)
         response.set_cookie(COOKIE, _token(request.app.state.settings, int(time.time())),
             max_age=SESSION_SECONDS, secure=True, httponly=True, samesite="lax", path="/")

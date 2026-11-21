@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 from pathlib import Path
+import threading
 import time
 import traceback
 
@@ -11,6 +13,7 @@ from pydantic import SecretStr, ValidationError
 
 from app.config import Settings
 from app.main import create_app
+import app.web.staff_auth as staff_auth
 from app.web.staff_auth import COOKIE, _token
 
 PASSWORD = "throwaway-staff-password"
@@ -38,6 +41,40 @@ def client(tmp_path: Path, *, https: bool = False) -> tuple[TestClient, Settings
 
 def login(api: TestClient, password: str = PASSWORD):
     return api.post("/login", data={"password": password}, follow_redirects=False)
+
+
+def concurrent_login_results(api, path, monkeypatch, module, password):
+    gate = threading.Event()
+    condition = threading.Condition()
+    comparisons = [0]
+    original = module.hmac.compare_digest
+
+    def blocked_compare(supplied, expected):
+        with condition:
+            comparisons[0] += 1
+            condition.notify_all()
+        assert gate.wait(5)
+        return original(supplied, expected)
+
+    def completed(_future):
+        with condition:
+            condition.notify_all()
+
+    monkeypatch.setattr(module.hmac, "compare_digest", blocked_compare)
+    with ThreadPoolExecutor(max_workers=30) as pool:
+        futures = [pool.submit(api.post, path, data={"password": password},
+            follow_redirects=False) for _ in range(30)]
+        for future in futures:
+            future.add_done_callback(completed)
+        with condition:
+            ready = condition.wait_for(
+                lambda: comparisons[0] > 10 or sum(future.done() for future in futures) >= 20,
+                timeout=5,
+            )
+        gate.set()
+        assert ready
+        statuses = [future.result().status_code for future in futures]
+    return statuses, comparisons[0]
 
 
 def test_protects_pages_and_multiple_api_boundaries(tmp_path):
@@ -104,6 +141,34 @@ def test_eleventh_failure_is_rate_limited_and_never_echoes_input(tmp_path):
     assert response.status_code == 429
     assert "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau 10 phút." in response.text
     assert wrong not in response.text
+
+
+def test_concurrent_failures_reserve_only_ten_evaluations(tmp_path, monkeypatch):
+    api, _ = client(tmp_path)
+    statuses, comparisons = concurrent_login_results(
+        api, "/login", monkeypatch, staff_auth, "throwaway-concurrent-wrong",
+    )
+    assert len(statuses) == 30
+    assert statuses.count(401) <= 10
+    assert statuses.count(429) == 30 - statuses.count(401)
+    assert comparisons == statuses.count(401)
+    assert login(api).status_code == 429
+
+
+def test_failed_comparison_releases_reserved_slot(tmp_path, monkeypatch):
+    api, _ = client(tmp_path)
+    original = staff_auth.hmac.compare_digest
+
+    def broken_compare(_supplied, _expected):
+        raise RuntimeError("throwaway comparison failure")
+
+    monkeypatch.setattr(staff_auth.hmac, "compare_digest", broken_compare)
+    with pytest.raises(RuntimeError, match="throwaway comparison failure"):
+        login(api, "throwaway-exception-password")
+    monkeypatch.setattr(staff_auth.hmac, "compare_digest", original)
+    for _ in range(10):
+        assert login(api, "throwaway-wrong-password").status_code == 401
+    assert login(api).status_code == 429
 
 
 def test_success_clears_failure_counter(tmp_path):

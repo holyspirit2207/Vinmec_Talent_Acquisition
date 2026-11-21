@@ -26,6 +26,44 @@ FONT_NAME = re.compile(
 CSP = "default-src 'self'; frame-ancestors 'none'"
 
 
+class FailureLimiter:
+    def __init__(self):
+        self.failures: dict[str, list[float]] = {}
+        self.in_flight: dict[str, int] = {}
+        self.lock = threading.Lock()
+
+    def reserve(self, peer: str, now: float) -> bool:
+        with self.lock:
+            recent = [value for value in self.failures.get(peer, [])
+                if now - value < FAILURE_WINDOW]
+            self.failures[peer] = recent
+            if len(recent) + self.in_flight.get(peer, 0) >= MAX_FAILURES:
+                return False
+            self.in_flight[peer] = self.in_flight.get(peer, 0) + 1
+            return True
+
+    def failed(self, peer: str, now: float) -> None:
+        with self.lock:
+            self._release(peer)
+            self.failures.setdefault(peer, []).append(now)
+
+    def succeeded(self, peer: str) -> None:
+        with self.lock:
+            self._release(peer)
+            self.failures.pop(peer, None)
+
+    def release(self, peer: str) -> None:
+        with self.lock:
+            self._release(peer)
+
+    def _release(self, peer: str) -> None:
+        count = self.in_flight.get(peer, 0)
+        if count <= 1:
+            self.in_flight.pop(peer, None)
+        else:
+            self.in_flight[peer] = count - 1
+
+
 def allowed_font_path(path: str) -> bool:
     prefix = "/ui/fonts/"
     return path.startswith(prefix) and FONT_NAME.fullmatch(path.removeprefix(prefix)) is not None
@@ -78,8 +116,7 @@ def _same_origin(request: Request) -> bool:
 class StaffAuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
         super().__init__(app)
-        self.failures: dict[str, list[float]] = {}
-        self.lock = threading.Lock()
+        self.limiter = FailureLimiter()
 
     async def dispatch(self, request: Request, call_next):
         settings = request.app.state.settings
@@ -110,24 +147,23 @@ class StaffAuthMiddleware(BaseHTTPMiddleware):
     async def _login(self, request: Request):
         now = time.monotonic()
         peer = request.client.host if request.client else ""
-        with self.lock:
-            recent = [value for value in self.failures.get(peer, [])
-                if now - value < FAILURE_WINDOW]
-            self.failures[peer] = recent
-            if len(recent) >= MAX_FAILURES:
-                return login_response(
-                    error="Bạn đã thử quá nhiều lần. Vui lòng thử lại sau 10 phút.",
-                    status_code=429,
-                )
-        body = await request.body()
-        password = parse_qs(body.decode("utf-8", "replace")).get("password", [""])[0]
-        expected = request.app.state.settings.staff_password.get_secret_value()
-        if not hmac.compare_digest(password.encode(), expected.encode()):
-            with self.lock:
-                self.failures.setdefault(peer, []).append(now)
+        if not self.limiter.reserve(peer, now):
+            return login_response(
+                error="Bạn đã thử quá nhiều lần. Vui lòng thử lại sau 10 phút.",
+                status_code=429,
+            )
+        try:
+            body = await request.body()
+            password = parse_qs(body.decode("utf-8", "replace")).get("password", [""])[0]
+            expected = request.app.state.settings.staff_password.get_secret_value()
+            matches = hmac.compare_digest(password.encode(), expected.encode())
+        except BaseException:
+            self.limiter.release(peer)
+            raise
+        if not matches:
+            self.limiter.failed(peer, now)
             return login_response(error="Mật khẩu không đúng.", status_code=401)
-        with self.lock:
-            self.failures.pop(peer, None)
+        self.limiter.succeeded(peer)
         response = RedirectResponse("/ui", status_code=303)
         response.set_cookie(COOKIE, _token(request.app.state.settings, int(time.time())),
             max_age=SESSION_SECONDS, secure=request.url.scheme == "https", httponly=True,
