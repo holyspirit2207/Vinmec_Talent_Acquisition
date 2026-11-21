@@ -19,16 +19,11 @@ class Tags(HTMLParser):
 
 
 def test_candidate_shell_and_exact_navigation_copy():
-    for text in ("Hồ sơ ứng viên", "Ứng viên", "Vị trí tuyển dụng", "Đồng bộ", "Cài đặt", "Sắp có"):
+    for text in ("Vinmec Talent Acquisition", "Ứng viên", "Vị trí tuyển dụng"):
         assert text in HTML
     assert 'aria-current="page"' in HTML
-    assert HTML.count('aria-disabled="true"') >= 3
-
-    parser = Tags()
-    parser.feed(HTML)
-    disabled = [attrs for tag, attrs in parser.tags if tag == "a" and attrs.get("aria-disabled") == "true"]
-    assert len(disabled) == 3
-    assert all("href" not in attrs and attrs.get("tabindex") == "0" for attrs in disabled)
+    nav = HTML[HTML.index('<nav id="primary-nav"'):HTML.index("</nav>")]
+    assert "Sắp có" not in nav and 'aria-disabled="true"' not in nav
 
 
 def test_table_has_approved_fit_column_and_no_row_menu():
@@ -176,11 +171,11 @@ def contrast(foreground, background):
 
 def test_required_primary_and_chip_pairs_have_computed_contrast():
     pairs = (
-        ("#ffffff", "#0b5cad"),
+        ("#ffffff", "#0a5f6b"),
         ("#0b6e63", "#e3f6f3"),
-        ("#8a5200", "#fdf1dd"),
-        ("#435369", "#eef2f6"),
-        ("#094e94", "#eaf2fc"),
+        ("#7a4200", "#fcebd3"),
+        ("#4f5d60", "#eef2f6"),
+        ("#073f47", "#e3f0f1"),
     )
     for foreground, background in pairs:
         assert (foreground in CSS.lower() or foreground == "#ffffff" and "#fff" in CSS.lower())
@@ -195,8 +190,8 @@ def test_skip_link_reduced_motion_and_full_tab_path():
     assert 'lang="vi"' in HTML and ":focus-visible" in CSS
     assert "prefers-reduced-motion" in CSS
     assert HTML.count('tabindex="0"') >= 5
-    assert 'document.querySelector(".no-auth").tabIndex = 0' in JS
-    assert 'class="real-data" role="alert" tabindex="0"' in HTML
+    assert 'id="safety-notice-toggle"' in HTML and 'event.key === "Escape"' in JS
+    assert 'class="real-data" role="note"' in HTML
     assert "row.tabIndex = 0" in JS and 'row.setAttribute("aria-label"' in JS
     assert "#pager button" in CSS and "selectRow(row)" in JS
 

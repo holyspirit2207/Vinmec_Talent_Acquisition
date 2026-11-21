@@ -81,7 +81,8 @@ def test_dynamic_content_uses_safe_dom_apis_only():
 
 def test_accessibility_keeps_banners_labels_focus_and_keyboard_path():
     assert 'class="no-auth" role="note"' in HTML
-    assert 'class="real-data" role="alert" tabindex="0"' in HTML
+    assert 'class="real-data" role="note"' in HTML
+    assert 'id="safety-notice-toggle"' in HTML
     for target in ("copy-position", "min-experience", "min-education", "alias-name"):
         assert f'for="{target}"' in HTML
     assert ":focus-visible" in CSS and "outline: 3px solid var(--focus)" in CSS

@@ -9,123 +9,6 @@ function make(tag, text, className) {
   return element;
 }
 
-const RAIL_STORAGE_KEY = "vinmec.rail";
-
-function getStoredRailChoice() {
-  try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const val = window.localStorage.getItem(RAIL_STORAGE_KEY);
-      if (val === "collapsed" || val === "expanded") {
-        return val;
-      }
-    }
-  } catch (_e) {
-    // storage absence or disabled
-  }
-  return null;
-}
-
-function setStoredRailChoice(choice) {
-  try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      if (choice === "collapsed" || choice === "expanded") {
-        window.localStorage.setItem(RAIL_STORAGE_KEY, choice);
-      }
-    }
-  } catch (_e) {
-    // storage absence or quota exception
-  }
-}
-
-function setRailState(collapsed, persist = false) {
-  const shell = document.querySelector(".shell");
-  const toggleBtn = byId("rail-toggle");
-  if (shell) {
-    shell.classList.toggle("rail-collapsed", collapsed);
-  }
-  if (toggleBtn) {
-    toggleBtn.setAttribute("aria-expanded", String(!collapsed));
-    const label = collapsed ? "Mở rộng menu" : "Thu gọn menu";
-    toggleBtn.setAttribute("aria-label", label);
-    toggleBtn.setAttribute("title", label);
-    const path = toggleBtn.querySelector(".rail-toggle-path");
-    if (path) {
-      path.setAttribute("d", collapsed ? "M9 6l6 6-6 6" : "M15 6l-6 6 6 6");
-    }
-  }
-  if (persist) {
-    setStoredRailChoice(collapsed ? "collapsed" : "expanded");
-  }
-}
-
-function createRailToggleButton() {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = "rail-toggle";
-  button.className = "rail-toggle";
-  button.setAttribute("aria-controls", "primary-nav");
-  button.setAttribute("aria-expanded", "true");
-  button.setAttribute("aria-label", "Thu gọn menu");
-  button.setAttribute("title", "Thu gọn menu");
-
-  const svgNs = ["http", "://www.w3.org/2000/svg"].join("");
-  const svg = document.createElementNS(svgNs, "svg");
-  svg.setAttribute("width", "18");
-  svg.setAttribute("height", "18");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-
-  const path = document.createElementNS(svgNs, "path");
-  path.setAttribute("class", "rail-toggle-path");
-  path.setAttribute("d", "M15 6l-6 6 6 6");
-  svg.appendChild(path);
-  button.appendChild(svg);
-  return button;
-}
-
-function initSidebarRail() {
-  let toggleBtn = byId("rail-toggle");
-  if (!toggleBtn) {
-    const sideHead = document.querySelector(".side-head");
-    if (sideHead) {
-      toggleBtn = createRailToggleButton();
-      sideHead.appendChild(toggleBtn);
-    } else {
-      const side = document.querySelector(".side");
-      const nav = byId("primary-nav");
-      if (side) {
-        toggleBtn = createRailToggleButton();
-        side.insertBefore(toggleBtn, nav || side.firstChild);
-      }
-    }
-  }
-  if (!toggleBtn) return;
-
-  const stored = getStoredRailChoice();
-  let initialCollapsed;
-  if (stored !== null) {
-    initialCollapsed = stored === "collapsed";
-  } else {
-    initialCollapsed = typeof window !== "undefined" &&
-      typeof window.innerWidth === "number" &&
-      window.innerWidth <= 1380;
-  }
-  setRailState(initialCollapsed, false);
-
-  toggleBtn.addEventListener("click", () => {
-    const shell = document.querySelector(".shell");
-    const isCurrentlyCollapsed = shell ? shell.classList.contains("rail-collapsed") : false;
-    setRailState(!isCurrentlyCollapsed, true);
-  });
-}
-
-initSidebarRail();
-
 const uploadMessages = {
   real_data_disabled: "Tính năng tải dữ liệu thật chưa được bật.",
   unsafe_data_dir: "Không thể sử dụng thư mục dữ liệu đã cấu hình.",
@@ -214,8 +97,8 @@ async function initializeDemo() {
   demoMode = true;
   uploadSessionId = config.session_id;
   byId("demo-banner").hidden = false;
-  document.querySelector(".no-auth").hidden = true;
   byId("real-data-banner").hidden = true;
+  byId("safety-notice-toggle").textContent = "Chỉ trên máy này";
   for (const id of ["open-import", "reload-data", "delete-upload", "show-export",
     "save-rules", "smartsheet-connect", "smartsheet-disconnect"]) {
     const control = byId(id);
@@ -1906,7 +1789,24 @@ byId("header-actions").append(
 );
 byId("sync").disabled = true;
 byId("sync").title = "Sắp có";
-document.querySelector(".no-auth").tabIndex = 0;
+const noticeToggle = byId("safety-notice-toggle");
+const noticePanel = byId("safety-notice-panel");
+const noticeWrap = noticeToggle.closest(".notice-wrap");
+function closeSafetyNotice() {
+  noticePanel.hidden = true;
+  noticeToggle.setAttribute("aria-expanded", "false");
+}
+noticeToggle.addEventListener("click", () => {
+  const opening = noticePanel.hidden;
+  noticePanel.hidden = !opening;
+  noticeToggle.setAttribute("aria-expanded", String(opening));
+});
+noticeWrap.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeSafetyNotice();
+    noticeToggle.focus();
+  }
+});
 const previousCandidate = button("‹ Ứng viên trước", "previous-candidate", () => {});
 previousCandidate.setAttribute("aria-label", "Ứng viên trước");
 const nextCandidate = button("Ứng viên sau ›", "next-candidate", () => {});

@@ -1,6 +1,7 @@
 """Serve the three fixed, dependency-free UI files."""
 
 from pathlib import Path
+import re
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
@@ -47,6 +48,20 @@ def stylesheet():
 @router.get("/ui/app.js", include_in_schema=False)
 def script():
     return asset("app.js", "text/javascript; charset=utf-8")
+
+
+FONT_NAME = re.compile(
+    r"be-vietnam-pro-(latin|latin-ext|vietnamese)-(400|600|700)-normal\.woff2"
+)
+
+
+@router.get("/ui/fonts/{name}", include_in_schema=False)
+def font(name: str):
+    if name == "OFL.txt":
+        return asset("fonts/OFL.txt", "text/plain; charset=utf-8")
+    if FONT_NAME.fullmatch(name):
+        return asset(f"fonts/{name}", "font/woff2")
+    raise HTTPException(status_code=404)
 
 
 @router.get("/ui/{path:path}", include_in_schema=False)

@@ -369,9 +369,9 @@ def test_chip_contrast_wcag_aa():
     # Chip color pairs: (foreground, background)
     chip_pairs = [
         ("#0b6e63", "#e3f6f3", "ok tint (mint)"),
-        ("#8a5200", "#fdf1dd", "warn tint (amber)"),
+        ("#7a4200", "#fcebd3", "warn tint (amber)"),
         ("#a3292c", "#fce9e9", "coral tint (coral)"),
-        ("#435369", "#eef2f6", "neutral tint (neutral ink)"),
+        ("#4f5d60", "#eef2f6", "neutral tint (neutral ink)"),
     ]
 
     for fg, bg, label in chip_pairs:
@@ -522,7 +522,7 @@ for (let i = 0; i < rows.length; i++) {
     # Verify CSS constraints preventing horizontal overflow
     assert "overflow-x: clip" in CSS
     assert "@media (max-width: 1270px)" in CSS
-    assert "rail-collapsed" in CSS and "rail-collapsed" in JS
+    assert ".app-header" in CSS and 'class="app-header"' in HTML
 
 
 def test_mobile_layout_preserved_under_860():

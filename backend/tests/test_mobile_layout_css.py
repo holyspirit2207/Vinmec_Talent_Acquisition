@@ -7,7 +7,7 @@ Verifies:
 3. Forcing constraints: Descendants forcing min-content width (long unbroken strings,
    textareas, tables, pre/code, buttons, cards) are constrained with max-width: 100%,
    overflow-wrap: anywhere, and table-layout: fixed.
-4. Desktop detail layout uses the R5 wider document column while retaining the 240px sidebar.
+4. Desktop uses the wrapping app header and the R5 wider document column.
 """
 
 from pathlib import Path
@@ -90,11 +90,13 @@ def test_mobile_forcing_descendants_constrained():
     assert ".detail-checklist li" in mobile
 
 
-def test_desktop_layout_rules_remain_unchanged():
-    """Assert desktop layout retains original track minima and definitions."""
+def test_desktop_layout_keeps_header_and_detail_constraints():
+    """Assert the new desktop header and existing detail tracks retain their constraints."""
     desktop = _get_desktop_block()
 
-    assert "grid-template-columns: 240px minmax(0, 1fr)" in desktop
+    assert ".app-header" in STYLE
+    assert "display: flex; flex-wrap: wrap" in STYLE
+    assert ".shell { display: block; min-height: 100vh; }" in STYLE
     assert "grid-template-columns: minmax(0, 1.3fr) minmax(360px, 1fr)" in desktop
     assert ".detail-summary" in desktop
     assert "display: grid; gap: 14px;" in desktop
