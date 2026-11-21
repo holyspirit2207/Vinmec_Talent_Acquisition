@@ -1688,7 +1688,7 @@ tbody tr[tabindex] {
   .document-card { position: static; }
 }
 
-@media (min-width: 1101px) and (max-width: 1279px) {
+@media (min-width: 1101px) and (max-width: 1323px) {
   .detail-layout {
     grid-template-columns: minmax(260px, 300px) minmax(0, 1fr);
   }

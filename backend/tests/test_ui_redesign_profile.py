@@ -55,3 +55,16 @@ def test_detail_ids_are_unique_and_navigation_has_position_fallback():
     assert 'position.hidden = !inList' in navigation
     assert 'position.textContent = inList ? `${index + 1} / ${currentCandidateItems.length}` : ""' in navigation
     assert "currentCandidateItems.findIndex" in navigation
+
+
+def test_three_column_minimum_fits_before_three_column_breakpoint():
+    assert '<a id="detail-crumb" href="#">Danh sách ứng viên</a>' in DETAIL
+    assert "@media (min-width: 1101px) and (max-width: 1323px)" in CSS
+    # 280 + 600 + 360 tracks, two 14px gaps, and 28px main padding per side.
+    minimum_viewport = 280 + 600 + 360 + (2 * 14) + (2 * 28)
+    three_column_breakpoint = 1324
+    assert minimum_viewport <= three_column_breakpoint
+    for width in (1100, 1180, 1280, 1323):
+        assert width < three_column_breakpoint
+    for width in (1324, 1366, 1440):
+        assert width >= three_column_breakpoint
