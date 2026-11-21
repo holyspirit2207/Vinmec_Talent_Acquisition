@@ -406,6 +406,8 @@
                   aria-selected="false" aria-controls="detail-form-panel">
                   So với yêu cầu (<span id="detail-form-tab-count">0</span>)
                 </span>
+                <span id="detail-answers-tab" class="tab" role="tab" tabindex="-1"
+                  aria-selected="false" aria-controls="detail-answers-panel">Câu trả lời trong form</span>
                 <span id="detail-ai-tab" class="tab" role="tab" tabindex="-1"
                   aria-selected="false" aria-controls="detail-ai-panel">AI hỗ trợ</span>
               </div>
@@ -433,6 +435,12 @@
                   <dl id="detail-facts" class="detail-facts"></dl>
                   <p class="src">Thông tin chỉ hỗ trợ đọc nhanh. Người xem hồ sơ quyết định.</p>
                 </section>
+              </div>
+              <div id="detail-answers-panel" class="detail-tab-panel" role="tabpanel"
+                aria-labelledby="detail-answers-tab" tabindex="0" hidden>
+                <div id="detail-answers"></div>
+                <p class="src">Thông tin cá nhân chỉ hiển thị trong hồ sơ này; không gửi cho AI và không xuất ra
+                  danh sách.</p>
               </div>
               <div id="detail-ai-panel" class="detail-tab-panel" role="tabpanel"
                 aria-labelledby="detail-ai-tab" tabindex="0" hidden>

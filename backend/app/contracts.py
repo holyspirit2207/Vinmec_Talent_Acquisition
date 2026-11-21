@@ -174,6 +174,11 @@ class CandidateDetail(FrozenModel):
     experience_summary: str
     previously_applied: str
     channel: str
+    hospital: str = ""
+    school: str = ""
+    major: str = ""
+    work_type: str = ""
+    form_answers: dict[str, str] = Field(default_factory=dict)
     doc_status: str
     cv_evaluation: str | None
     evaluation_source: Literal["saved", "sheet"] = "sheet"

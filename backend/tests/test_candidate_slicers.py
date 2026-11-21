@@ -37,7 +37,7 @@ def _get(api, session_id, **params):
     return api.get("/api/candidates", params={"session_id": session_id, **params})
 
 
-def test_record_maps_exact_approved_trimmed_fields_without_sensitive_columns():
+def test_record_maps_exact_approved_fields_with_profile_only_answers():
     values = {"Họ tên Anh/Chị:": " Test ", "Vị trí ứng tuyển thuộc Khối:": " Hỗ trợ ",
         "Tên trường học:": "  Đại học Y  ", "Chuyên ngành đào tạo:": "  Nội khoa ",
         "Anh/Chị biết đến tin tuyển dụng qua kênh nào?": "  Website  ",
@@ -48,7 +48,8 @@ def test_record_maps_exact_approved_trimmed_fields_without_sensitive_columns():
     assert (record.school, record.major, record.channel, record.work_type, record.available_from) == (
         "Đại học Y", "Nội khoa", "Website", "Toàn thời gian",
         "Bất cứ khi nào có thể nhận việc")
-    assert not ({field.name for field in fields(CandidateRecord)} & SENSITIVE_HEADERS)
+    assert {field.name for field in fields(CandidateRecord)} >= {"form_answers"}
+    assert set(record.form_answers) >= SENSITIVE_HEADERS
     empty = map_form_rows(list(FORM_HEADERS), [["" for _ in FORM_HEADERS]])[0]
     assert (empty.school, empty.major, empty.channel, empty.work_type, empty.available_from) == (
         "", "", "", "", "")

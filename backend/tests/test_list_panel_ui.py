@@ -62,7 +62,7 @@ def test_panel_uses_encoded_detail_get_and_ignores_stale_responses():
     open_panel = _function("openQuickView")
     assert "const generation = ++quickViewGeneration" in open_panel
     assert "const code = encodeURIComponent(item.code)" in open_panel
-    assert 'json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`)' in open_panel
+    assert 'json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}&quick_view=true`)' in open_panel
     assert open_panel.count("generation !== quickViewGeneration") == 2
     assert "quick-view-status" in open_panel and "Không thể tải xem nhanh" in open_panel
 

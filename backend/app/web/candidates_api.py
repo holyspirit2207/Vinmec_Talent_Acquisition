@@ -285,7 +285,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
 
 
 @router.get("/{code}", response_model=CandidateDetailWithExperience)
-def candidate_detail(request: Request, code: str, session_id: str):
+def candidate_detail(request: Request, code: str, session_id: str, quick_view: bool = False):
     try:
         if not valid_id(session_id):
             raise UploadError(404, "upload_not_found", "")
@@ -337,16 +337,21 @@ def candidate_detail(request: Request, code: str, session_id: str):
 
     evaluations = EvaluationStore(request.app.state.settings.data_dir).snapshot()
     cv_evaluation, evaluation_source = EvaluationStore.effective(record, evaluations)
-    return CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
+    detail = CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
         khoi=record["block"], position=record["position"], department=record["department"],
         years_experience=record.get("experience_years"), highest_degree=text("highest_degree"),
         specialty=text("specialty"), practising_certificate=record.get("practising_certificate"),
         licence_present=bool(record.get("licence_present")), licence_issue_date=text("licence_issue_date"),
-        cme_cne=text("cme_cne"), availability=text("availability"),
+        cme_cne=text("cme_cne"), availability=text("available_from"),
         submitted_date=text("submitted_date"), experience_summary=text("experience_summary"),
         previously_applied=text("previously_applied"), channel=text("channel"),
+        hospital=text("hospital"), school=text("school"), major=text("major"),
+        work_type=text("work_type"), form_answers=record.get("form_answers", {}),
         doc_status=status, cv_evaluation=cv_evaluation, evaluation_source=evaluation_source,
         interview_result=evaluation("interview_result"), files=_detail_files(session, attachments),
         experience=experience, checklist=checklist, requirements=requirements,
         fit=_fit_detail(fit), ai_fit=meta.get("ai_fits", {}).get(code),
         ai_result=meta.get("ai_results", {}).get(code))
+    if quick_view:
+        return JSONResponse(detail.model_dump(mode="json", exclude={"form_answers"}))
+    return detail

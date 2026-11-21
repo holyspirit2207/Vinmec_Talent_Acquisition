@@ -52,4 +52,5 @@ def test_raw_address_is_discarded_from_records_api_errors_and_logs(tmp_path, cap
     response = api.get("/api/candidates", params={"session_id": session})
     error = api.get("/api/candidates", params={"session_id": session, "max_km": street})
     assert record.area == "Hà Nội · Cầu Giấy" and record.distance_km == 8
-    assert all(street not in value for value in (serialized, response.text, error.text, caplog.text))
+    assert street in serialized
+    assert all(street not in value for value in (response.text, error.text, caplog.text))

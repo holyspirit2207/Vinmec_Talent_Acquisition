@@ -825,7 +825,7 @@ async function openQuickView(item, row, trigger) {
   byId("quick-view-status").textContent = "Đang tải…";
   try {
     const code = encodeURIComponent(item.code);
-    const detail = await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}`);
+    const detail = await json(`/api/candidates/${code}?session_id=${uploadSessionId || ""}&quick_view=true`);
     if (generation !== quickViewGeneration) return;
     renderQuickView(detail);
     byId("quick-view-content").hidden = false;
@@ -1250,6 +1250,77 @@ function renderFacts(item) {
   byId("detail-form-tab-count").textContent = String(byId("detail-facts").children.length);
 }
 
+const formAnswerGroups = [
+  ["Thông tin cá nhân", [
+    ["Giới tính:", "Giới tính"], ["Ngày tháng năm sinh:", "Ngày sinh"],
+    ["Số CMT/ CCCD:", "Số CMT/CCCD"], ["EMAIL của Anh/Chị thường sử dụng:", "Email"],
+    ["Số điện thoại Anh/Chị:", "Số điện thoại"], ["Địa chỉ hiện tại:", "Địa chỉ hiện tại"],
+  ]],
+  ["Ứng tuyển", [
+    ["Bệnh viện mong muốn làm việc:", "Bệnh viện mong muốn"],
+    ["Vị trí ứng tuyển thuộc Khối:", "Khối"],
+    ["(Khối Chuyên môn) Vị trí ứng tuyển:", "Vị trí (Khối Chuyên môn)", undefined, "position", "Vị trí"],
+    ["Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:", "Vị trí (Khối Hỗ trợ)", undefined, "position"],
+    ["(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển", "Khoa (Khối Chuyên môn)",
+      undefined, "department", "Khoa / phòng"],
+    ["(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:", "Phòng ban (Khối Hỗ trợ)",
+      undefined, "department"],
+    ["Hình thức làm việc Anh/Chị mong muốn:", "Hình thức làm việc"],
+    ["Thời gian có thể nhận việc:", "Thời gian có thể nhận việc"],
+    ["Ngày nộp CV", "Ngày nộp CV"],
+    ["Anh/Chị biết đến tin tuyển dụng qua kênh nào?", "Kênh biết tin tuyển dụng"],
+    ["Anh/Chị đã từng ứng tuyển vào Vinmec chưa?", "Đã từng ứng tuyển Vinmec"],
+  ]],
+  ["Học vấn", [
+    ["Bằng cấp cao nhất:", "Bằng cấp cao nhất"], ["Tên trường học:", "Tên trường"],
+    ["Chuyên ngành đào tạo:", "Chuyên ngành"],
+  ]],
+  ["Hành nghề", [
+    ["Anh/Chị đã có Chứng chỉ hành nghề chưa?", "Chứng chỉ hành nghề"],
+    ["Số giấy phép hành nghề:", "Số giấy phép hành nghề"],
+    ["Ngày cấp giấy phép hành nghề:", "Ngày cấp giấy phép"],
+    ["Thời gian dự kiến hoàn thiện Chứng chỉ hành nghề:", "Dự kiến hoàn thiện CCHN"],
+    ["CME/CNE/SPECIALIST CERTIFICATE:", "CME/CNE/Specialist"],
+  ]],
+  ["Kinh nghiệm", [
+    ["Số năm kinh nghiệm tại vị trí Anh/Chị ứng tuyển:", "Số năm kinh nghiệm đã khai"],
+    ["Tóm tắt về kinh nghiệm của Anh/Chị:", "Tóm tắt kinh nghiệm", "detail-answer-summary"],
+  ]],
+  ["Thu nhập", [
+    ["Thu nhập hiện tại của Anh/Chị? (Triệu)", "Hiện tại (triệu)"],
+    ["Thu nhập mong muốn của Anh/Chị? (Triệu)", "Mong muốn (triệu)"],
+  ]],
+  ["Khác", [
+    ["Nơi làm việc của CBNV:", "Nơi làm việc của CBNV"],
+    ["Thông tin CBNV:", "Thông tin CBNV"],
+    ["BẢO VỆ DỮ LIỆU CÁ NHÂN", "Đồng ý bảo vệ dữ liệu cá nhân"],
+  ]],
+];
+
+function renderFormAnswers(answers = {}) {
+  const container = byId("detail-answers");
+  container.replaceChildren();
+  for (const [heading, fields] of formAnswerGroups) {
+    const section = make("section", undefined, "detail-answer-group");
+    section.append(make("h2", heading));
+    const facts = make("dl", undefined, "detail-facts");
+    const entries = heading === "Khác" ? [...fields,
+      ...Object.keys(answers).filter((header) => !formAnswerGroups.some(([, group]) =>
+        group.some(([known]) => known === header))).map((header) => [header, header])] : fields;
+    for (const [header, label, className, pair, fallbackLabel] of entries) {
+      const pairFields = pair ? fields.filter(([, , , fieldPair]) => fieldPair === pair) : [];
+      const pairEmpty = pair && !pairFields.some(([fieldHeader]) => answers[fieldHeader]);
+      if (pair && !answers[header] && (!pairEmpty || !fallbackLabel)) continue;
+      const row = make("div");
+      row.append(make("dt", pairEmpty ? fallbackLabel : label),
+        make("dd", answers[header] || "Không trả lời", className));
+      facts.append(row);
+    }
+    section.append(facts);
+    container.append(section);
+  }
+}
+
 function selectDetailSummaryTab(selectedTab) {
   const tabs = [...byId("detail-summary-tabs").querySelectorAll('[role="tab"]')];
   for (const tab of tabs) {
@@ -1300,6 +1371,7 @@ function renderDetail(item) {
   renderChecklist(item.checklist || [], item.position);
   renderFit(item.fit);
   renderFacts(item);
+  renderFormAnswers(item.form_answers);
   const evaluation = byId("detail-evaluation");
   evaluation.replaceChildren();
   renderEvaluationEditor("detail-evaluation-editor", item);

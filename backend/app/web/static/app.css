@@ -424,6 +424,9 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
+.detail-answer-group + .detail-answer-group { margin-top: 18px; }
+.detail-answer-summary { white-space: pre-line; overflow-wrap: anywhere; }
+
 .detail-score > div {
   display: flex;
   gap: 10px;
