@@ -44,6 +44,7 @@ def login(api: TestClient, password: str = PASSWORD):
 
 
 def concurrent_login_results(api, path, monkeypatch, module, password):
+    start = threading.Barrier(31)
     gate = threading.Event()
     condition = threading.Condition()
     comparisons = [0]
@@ -60,12 +61,16 @@ def concurrent_login_results(api, path, monkeypatch, module, password):
         with condition:
             condition.notify_all()
 
+    def request():
+        start.wait()
+        return api.post(path, data={"password": password}, follow_redirects=False)
+
     monkeypatch.setattr(module.hmac, "compare_digest", blocked_compare)
     with ThreadPoolExecutor(max_workers=30) as pool:
-        futures = [pool.submit(api.post, path, data={"password": password},
-            follow_redirects=False) for _ in range(30)]
+        futures = [pool.submit(request) for _ in range(30)]
         for future in futures:
             future.add_done_callback(completed)
+        start.wait()
         with condition:
             ready = condition.wait_for(
                 lambda: comparisons[0] > 10 or sum(future.done() for future in futures) >= 20,
@@ -74,7 +79,7 @@ def concurrent_login_results(api, path, monkeypatch, module, password):
         gate.set()
         assert ready
         statuses = [future.result().status_code for future in futures]
-    return statuses, comparisons[0]
+    return statuses, comparisons
 
 
 def test_protects_pages_and_multiple_api_boundaries(tmp_path):
@@ -149,10 +154,11 @@ def test_concurrent_failures_reserve_only_ten_evaluations(tmp_path, monkeypatch)
         api, "/login", monkeypatch, staff_auth, "throwaway-concurrent-wrong",
     )
     assert len(statuses) == 30
-    assert statuses.count(401) <= 10
-    assert statuses.count(429) == 30 - statuses.count(401)
-    assert comparisons == statuses.count(401)
+    assert statuses.count(401) == 10
+    assert statuses.count(429) == 20
+    assert comparisons[0] == 10
     assert login(api).status_code == 429
+    assert comparisons[0] == 10
 
 
 def test_failed_comparison_releases_reserved_slot(tmp_path, monkeypatch):

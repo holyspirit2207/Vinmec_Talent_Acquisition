@@ -114,6 +114,7 @@ def test_login_rate_limit_after_ten_failures(tmp_path):
 
 def test_demo_concurrent_failures_share_atomic_limiter(tmp_path, monkeypatch):
     api, _ = client(tmp_path)
+    start = threading.Barrier(31)
     gate = threading.Event()
     condition = threading.Condition()
     comparisons = [0]
@@ -130,11 +131,16 @@ def test_demo_concurrent_failures_share_atomic_limiter(tmp_path, monkeypatch):
         with condition:
             condition.notify_all()
 
+    def request():
+        start.wait()
+        return login(api, "throwaway-demo-wrong")
+
     monkeypatch.setattr(demo_mode.hmac, "compare_digest", blocked_compare)
     with ThreadPoolExecutor(max_workers=30) as pool:
-        futures = [pool.submit(login, api, "throwaway-demo-wrong") for _ in range(30)]
+        futures = [pool.submit(request) for _ in range(30)]
         for future in futures:
             future.add_done_callback(completed)
+        start.wait()
         with condition:
             ready = condition.wait_for(
                 lambda: comparisons[0] > 10 or sum(future.done() for future in futures) >= 20,
@@ -144,10 +150,11 @@ def test_demo_concurrent_failures_share_atomic_limiter(tmp_path, monkeypatch):
         assert ready
         statuses = [future.result().status_code for future in futures]
     assert len(statuses) == 30
-    assert statuses.count(401) <= 10
-    assert statuses.count(429) == 30 - statuses.count(401)
-    assert comparisons[0] == statuses.count(401)
+    assert statuses.count(401) == 10
+    assert statuses.count(429) == 20
+    assert comparisons[0] == 10
     assert login(api).status_code == 429
+    assert comparisons[0] == 10
 
 
 def test_pages_redirect_and_api_returns_coded_401(tmp_path):
