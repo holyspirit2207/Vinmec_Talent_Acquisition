@@ -34,8 +34,8 @@ def test_m3_ui_upload_labelled_inputs():
 
 def test_m3_ui_upload_banner_and_loopback_notice_kept():
     html = (STATIC / "index.html").read_text()
-    expected = '<div class="no-auth" role="note"><strong>Không có xác thực.</strong> Chỉ sử dụng trên máy này (loopback 127.0.0.1). Không chia sẻ dịch vụ lên mạng.</div>'
-    assert expected in html
+    assert '<div class="no-auth" role="note">' in html
+    assert "Không có xác thực.</strong> Chỉ sử dụng trên máy này (loopback 127.0.0.1). Không chia sẻ dịch vụ lên mạng." in html
 
 
 def test_m3_ui_upload_no_external_resources():

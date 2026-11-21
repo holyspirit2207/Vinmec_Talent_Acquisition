@@ -46,7 +46,7 @@ def test_fixed_ui_routes_and_csp(tmp_path):
 
 
 def test_page_has_no_external_resources_framework_or_inner_html():
-    combined = "\n".join(path.read_text() for path in STATIC.iterdir())
+    combined = "\n".join(path.read_text() for path in STATIC.iterdir() if path.is_file())
     assert not re.search(r"https?://|//cdn\.|innerHTML", combined)
     assert not re.search(r"react|vue|angular|bootstrap|jquery", combined, re.I)
 
@@ -62,7 +62,7 @@ def test_accessible_html_structure():
         assert any(tag == required for tag, _ in tags)
     assert all(attrs.get("scope") == "col" for tag, attrs in tags if tag == "th")
     assert any(attrs.get("aria-live") == "polite" for _, attrs in tags)
-    assert len([1 for tag, _ in tags if tag == "button"]) == 2
+    assert len([1 for tag, _ in tags if tag == "button"]) == 3
     assert any(tag == "input" and attrs.get("value") == "demo" and "autofocus" in attrs for tag, attrs in tags)
 
 
