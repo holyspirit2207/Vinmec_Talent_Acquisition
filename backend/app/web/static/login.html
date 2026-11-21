@@ -3,18 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Đăng nhập bản demo</title>
+  <title>Đăng nhập nhân sự</title>
   <link rel="stylesheet" href="/ui/app.css">
 </head>
 <body class="login-page">
-  <main class="login">
-    <p class="eyebrow">BẢN DEMO · DỮ LIỆU GIẢ</p>
-    <h1>Đăng nhập bản demo</h1>
-    <form method="post" action="/demo/login">
-      <label for="password">Mật khẩu</label>
-      <input id="password" name="password" type="password" required autofocus autocomplete="current-password">
-      <button type="submit">Đăng nhập</button>
-    </form>
+  <main class="login-shell">
+    <section class="login-brand" aria-labelledby="login-brand-name">
+      <div class="login-brand-name" id="login-brand-name">
+        <span class="login-mark" aria-hidden="true">V</span>
+        <strong>Vinmec Talent Acquisition</strong>
+      </div>
+      <div class="login-criteria" role="img" aria-label="Sáu bước kiểm tra hồ sơ tuyển dụng">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <p>Mỗi hồ sơ đủ giấy tờ trước khi đến bàn phỏng vấn.</p>
+    </section>
+    <section class="login-panel" aria-labelledby="login-heading">
+      <div class="login-card">
+        <p class="login-demo-notice" hidden>BẢN DEMO · DỮ LIỆU GIẢ</p>
+        <h1 id="login-heading">Đăng nhập nhân sự</h1>
+        <!-- LOGIN_ERROR -->
+        <form method="post" action="/login">
+          <label for="password">Mật khẩu</label>
+          <input id="password" name="password" type="password" required autofocus
+            autocomplete="current-password">
+          <button type="submit">Đăng nhập</button>
+        </form>
+        <p class="login-help">Quên mật khẩu: liên hệ quản trị hệ thống.</p>
+      </div>
+    </section>
   </main>
 </body>
 </html>

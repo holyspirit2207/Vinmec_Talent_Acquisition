@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from urllib.request import urlopen
@@ -25,6 +27,7 @@ from app.filesource.xlsx import read_xlsx
 from app.main import create_app
 from app.upload.store import UploadStore
 from app.web.demo_mode import COOKIE, _token
+import app.web.demo_mode as demo_mode
 
 PASSWORD = "demo-password"
 SECRET = "s" * 32
@@ -107,6 +110,51 @@ def test_login_rate_limit_after_ten_failures(tmp_path):
     for _ in range(10):
         assert login(api, "wrong-password").status_code == 401
     assert login(api, "wrong-password").status_code == 429
+
+
+def test_demo_concurrent_failures_share_atomic_limiter(tmp_path, monkeypatch):
+    api, _ = client(tmp_path)
+    start = threading.Barrier(31)
+    gate = threading.Event()
+    condition = threading.Condition()
+    comparisons = [0]
+    original = demo_mode.hmac.compare_digest
+
+    def blocked_compare(supplied, expected):
+        with condition:
+            comparisons[0] += 1
+            condition.notify_all()
+        assert gate.wait(5)
+        return original(supplied, expected)
+
+    def completed(_future):
+        with condition:
+            condition.notify_all()
+
+    def request():
+        start.wait()
+        return login(api, "throwaway-demo-wrong")
+
+    monkeypatch.setattr(demo_mode.hmac, "compare_digest", blocked_compare)
+    with ThreadPoolExecutor(max_workers=30) as pool:
+        futures = [pool.submit(request) for _ in range(30)]
+        for future in futures:
+            future.add_done_callback(completed)
+        start.wait()
+        with condition:
+            ready = condition.wait_for(
+                lambda: comparisons[0] > 10 or sum(future.done() for future in futures) >= 20,
+                timeout=5,
+            )
+        gate.set()
+        assert ready
+        statuses = [future.result().status_code for future in futures]
+    assert len(statuses) == 30
+    assert statuses.count(401) == 10
+    assert statuses.count(429) == 20
+    assert comparisons[0] == 10
+    assert login(api).status_code == 429
+    assert comparisons[0] == 10
 
 
 def test_pages_redirect_and_api_returns_coded_401(tmp_path):
@@ -244,7 +292,7 @@ def test_ui_contains_demo_accessibility_contract():
     css = (root / "backend/app/web/static/app.css").read_text()
     assert "BẢN DEMO · DỮ LIỆU GIẢ" in html and "Đăng xuất" in html
     assert 'label for="password"' in login_html and 'type="password"' in login_html
-    assert "min(100%, 24rem)" in css and "Không khả dụng trong bản demo" in (
+    assert "grid-template-columns: minmax(0, 1fr)" in css and "Không khả dụng trong bản demo" in (
         root / "backend/app/web/static/app.js").read_text()
 
 

@@ -55,6 +55,28 @@ class Settings(BaseModel):
     demo_password: SecretStr | None = Field(default=None, exclude=True, repr=False)
     demo_secret: SecretStr | None = Field(default=None, exclude=True, repr=False)
     demo_session_id: str | None = Field(default=None, exclude=True, repr=False)
+    staff_password: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    staff_secret: SecretStr | None = Field(default=None, exclude=True, repr=False)
+
+    @property
+    def staff_auth_enabled(self) -> bool:
+        return not self.demo_mode and self.staff_password is not None and self.staff_secret is not None
+
+    @model_validator(mode="after")
+    def validate_staff(self) -> "Settings":
+        if self.demo_mode:
+            return self
+        password_set = self.staff_password is not None
+        secret_set = self.staff_secret is not None
+        if password_set != secret_set:
+            raise ValueError("staff_auth_incomplete")
+        if not password_set:
+            return self
+        if len(self.staff_password.get_secret_value()) < 12:
+            raise ValueError("staff_password_invalid")
+        if len(self.staff_secret.get_secret_value()) < 32:
+            raise ValueError("staff_secret_invalid")
+        return self
 
     @model_validator(mode="after")
     def validate_demo(self) -> "Settings":
@@ -113,6 +135,8 @@ class Settings(BaseModel):
                 demo_mode=demo_mode,
                 demo_password=source.get("DEMO_PASSWORD") or None,
                 demo_secret=source.get("DEMO_SECRET") or None,
+                staff_password=source.get("STAFF_PASSWORD") or None,
+                staff_secret=source.get("STAFF_SECRET") or None,
             )
         except ValidationError as exc:
             codes = []
@@ -120,7 +144,9 @@ class Settings(BaseModel):
                 if error["loc"]:
                     codes.append(str(error["loc"][0]))
                 elif error["msg"] in {
-                    "Value error, demo_password_invalid", "Value error, demo_secret_invalid"
+                    "Value error, demo_password_invalid", "Value error, demo_secret_invalid",
+                    "Value error, staff_auth_incomplete", "Value error, staff_password_invalid",
+                    "Value error, staff_secret_invalid",
                 }:
                     codes.append(error["msg"].removeprefix("Value error, "))
                 else:

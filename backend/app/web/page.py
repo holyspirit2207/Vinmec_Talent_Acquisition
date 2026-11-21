@@ -6,6 +6,8 @@ import re
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
+from .staff_auth import login_response
+
 router = APIRouter()
 STATIC = Path(__file__).with_name("static")
 CSP = "default-src 'self'; frame-ancestors 'none'"
@@ -31,13 +33,23 @@ def page():
 
 @router.get("/demo/login", include_in_schema=False)
 def login_page():
-    return asset("login.html", "text/html; charset=utf-8")
+    return login_response(demo=True)
+
+
+@router.get("/login", include_in_schema=False)
+def staff_login_page():
+    return login_response()
 
 
 @router.get("/api/demo", include_in_schema=False)
 def demo_config(request: Request):
     settings = request.app.state.settings
     return {"enabled": settings.demo_mode, "session_id": settings.demo_session_id}
+
+
+@router.get("/api/auth", include_in_schema=False)
+def auth_config(request: Request):
+    return {"staff_auth": request.app.state.settings.staff_auth_enabled}
 
 
 @router.get("/ui/app.css", include_in_schema=False)
