@@ -1198,18 +1198,24 @@ function updateCandidateNavigation(code) {
   const index = currentCandidateItems.findIndex((item) => item.code === code);
   const previous = byId("previous-candidate");
   const next = byId("next-candidate");
+  const position = byId("candidate-position");
+  const inList = index >= 0;
+  position.hidden = !inList;
+  position.textContent = inList ? `${index + 1} / ${currentCandidateItems.length}` : "";
   previous.disabled = index <= 0;
   next.disabled = index < 0 || index >= currentCandidateItems.length - 1;
   previous.onclick = () => {
-    location.hash = candidateHash(currentCandidateItems[index - 1].code);
+    if (index > 0) location.hash = candidateHash(currentCandidateItems[index - 1].code);
   };
   next.onclick = () => {
-    location.hash = candidateHash(currentCandidateItems[index + 1].code);
+    if (index >= 0 && index < currentCandidateItems.length - 1) {
+      location.hash = candidateHash(currentCandidateItems[index + 1].code);
+    }
   };
 }
 
 function renderDetail(item) {
-  selectDetailSummaryTab(byId("detail-overview-tab"));
+  selectDetailSummaryTab(byId("detail-answers-tab"));
   byId("detail-crumb").href = `#${listHash()}`;
   byId("detail-crumb-name").textContent = item.name;
   byId("detail-name").textContent = item.name;
@@ -1777,7 +1783,7 @@ const previousCandidate = button("‹ Ứng viên trước", "previous-candidate
 previousCandidate.setAttribute("aria-label", "Ứng viên trước");
 const nextCandidate = button("Ứng viên sau ›", "next-candidate", () => {});
 nextCandidate.setAttribute("aria-label", "Ứng viên sau");
-byId("candidate-step-actions").append(previousCandidate, nextCandidate);
+byId("candidate-step-actions").append(previousCandidate, byId("candidate-position"), nextCandidate);
 const aiStateMessages = {
   off: "AI đang tắt. Không có dữ liệu nào được gửi.",
   not_wired: "AI chưa được kết nối. Không có dữ liệu nào được gửi ra ngoài.",

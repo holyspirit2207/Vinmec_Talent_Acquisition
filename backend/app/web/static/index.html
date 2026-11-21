@@ -341,16 +341,47 @@
       <div id="detail-view" hidden>
         <header class="head detail-head">
           <div>
-            <p class="crumb"><a id="detail-crumb" href="#">Ứng viên</a> / <span id="detail-crumb-name"></span></p>
+            <p class="crumb">
+              <a id="detail-crumb" href="#">Danh sách ứng viên</a> /
+              <span id="detail-crumb-name"></span>
+            </p>
             <h1><span id="detail-name"></span> <span id="detail-status"></span></h1>
             <p id="detail-meta" class="meta"></p>
           </div>
           <div class="detail-actions" aria-label="Điều hướng ứng viên">
             <a class="button-link" href="#">← Quay lại danh sách</a>
-            <span id="candidate-step-actions"></span>
+            <span id="candidate-step-actions">
+              <span id="candidate-position" aria-live="polite" hidden></span>
+            </span>
           </div>
         </header>
         <div class="detail-layout">
+          <section class="card detail-card detail-criteria" aria-label="Tiêu chí và yêu cầu vị trí">
+            <div id="detail-overview-panel" class="detail-overview-content">
+              <section class="detail-score" aria-label="Mức đáp ứng tiêu chí cơ bản">
+                <div><strong id="detail-fit-percent">—</strong><span>Mức đáp ứng cơ bản</span></div>
+                <progress id="detail-fit-progress" max="100" value="0"></progress>
+                <p id="detail-ai-estimate" class="fit-advisory" hidden></p>
+              </section>
+              <section aria-labelledby="fit-heading">
+                <h2 id="fit-heading">Tiêu chí cơ bản</h2>
+                <p id="detail-fit-summary" class="fit-advisory"></p>
+                <ul id="detail-fit" class="detail-checklist"></ul>
+              </section>
+              <section aria-labelledby="checklist-heading">
+                <h2 id="checklist-heading"></h2>
+                <ul id="detail-checklist" class="detail-checklist"></ul>
+              </section>
+            </div>
+            <div id="detail-form-panel" class="detail-form-content">
+              <section aria-labelledby="facts-heading">
+                <h2 id="facts-heading">So với yêu cầu vị trí</h2>
+                <span id="detail-form-tab-count" hidden>0</span>
+                <dl id="detail-facts" class="detail-facts"></dl>
+                <p class="src">Thông tin chỉ hỗ trợ đọc nhanh. Người xem hồ sơ quyết định.</p>
+              </section>
+            </div>
+          </section>
           <section class="card detail-card document-card" aria-label="Tài liệu">
             <h2>Tài liệu</h2>
             <div id="document-tabs" class="tabs" role="tablist" aria-label="Loại tài liệu"></div>
@@ -362,48 +393,17 @@
               <div class="page"><iframe id="pdf-frame" title="Xem tài liệu PDF"></iframe></div>
             </div>
           </section>
-          <div class="detail-summary">
+          <aside class="detail-right detail-summary" aria-label="Câu trả lời và hỗ trợ AI">
             <section class="card detail-card detail-tabs-card" aria-label="Tóm tắt hồ sơ">
               <div id="detail-summary-tabs" class="tabs detail-summary-tabs" role="tablist"
                 aria-label="Nội dung hồ sơ">
-                <span id="detail-overview-tab" class="tab" role="tab" tabindex="0"
-                  aria-selected="true" aria-controls="detail-overview-panel">Tổng quan</span>
-                <span id="detail-form-tab" class="tab" role="tab" tabindex="-1"
-                  aria-selected="false" aria-controls="detail-form-panel">
-                  So với yêu cầu (<span id="detail-form-tab-count">0</span>)
-                </span>
-                <span id="detail-answers-tab" class="tab" role="tab" tabindex="-1"
-                  aria-selected="false" aria-controls="detail-answers-panel">Câu trả lời trong form</span>
+                <span id="detail-answers-tab" class="tab" role="tab" tabindex="0"
+                  aria-selected="true" aria-controls="detail-answers-panel">Câu trả lời trong form</span>
                 <span id="detail-ai-tab" class="tab" role="tab" tabindex="-1"
                   aria-selected="false" aria-controls="detail-ai-panel">AI hỗ trợ</span>
               </div>
-              <div id="detail-overview-panel" class="detail-tab-panel" role="tabpanel"
-                aria-labelledby="detail-overview-tab" tabindex="0">
-                <section class="detail-score" aria-label="Mức đáp ứng tiêu chí cơ bản">
-                  <div><strong id="detail-fit-percent">—</strong><span>Mức đáp ứng cơ bản</span></div>
-                  <progress id="detail-fit-progress" max="100" value="0"></progress>
-                  <p id="detail-ai-estimate" class="fit-advisory" hidden></p>
-                </section>
-                <section aria-labelledby="fit-heading">
-                  <h2 id="fit-heading">Tiêu chí cơ bản</h2>
-                  <p id="detail-fit-summary" class="fit-advisory"></p>
-                  <ul id="detail-fit" class="detail-checklist"></ul>
-                </section>
-                <section aria-labelledby="checklist-heading">
-                  <h2 id="checklist-heading"></h2>
-                  <ul id="detail-checklist" class="detail-checklist"></ul>
-                </section>
-              </div>
-              <div id="detail-form-panel" class="detail-tab-panel" role="tabpanel"
-                aria-labelledby="detail-form-tab" tabindex="0" hidden>
-                <section aria-labelledby="facts-heading">
-                  <h2 id="facts-heading">Thông tin so với yêu cầu vị trí</h2>
-                  <dl id="detail-facts" class="detail-facts"></dl>
-                  <p class="src">Thông tin chỉ hỗ trợ đọc nhanh. Người xem hồ sơ quyết định.</p>
-                </section>
-              </div>
               <div id="detail-answers-panel" class="detail-tab-panel" role="tabpanel"
-                aria-labelledby="detail-answers-tab" tabindex="0" hidden>
+                aria-labelledby="detail-answers-tab" tabindex="0">
                 <div id="detail-answers"></div>
                 <p class="src">Thông tin cá nhân chỉ hiển thị trong hồ sơ này; không gửi cho AI và không xuất ra
                   danh sách.</p>
@@ -462,7 +462,7 @@
               <div id="detail-evaluation"></div>
               <p id="hr-evaluation-storage-note" class="src">Lưu trên máy này · chưa đồng bộ lên Smartsheet</p>
             </section>
-          </div>
+          </aside>
         </div>
       </div>
 
