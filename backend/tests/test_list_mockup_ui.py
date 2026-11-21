@@ -24,9 +24,9 @@ def test_evaluation_tabs_have_counts_pressed_state_and_select_sync():
 
 def test_sort_headers_toggle_and_sync_with_existing_select():
     assert '<th scope="col">Kinh nghiệm</th>' in HTML
-    assert '<th scope="col">% đáp ứng</th>' in HTML
+    assert '<th scope="col">Tiêu chí</th>' in HTML
     assert '[2, "years", "Kinh nghiệm"]' in JS
-    assert '[4, "fit", "% đáp ứng"]' in JS
+    assert '[4, "fit", "Tiêu chí"]' in JS
     assert 'value="years_desc"' in HTML and 'value="years_asc"' in HTML
     assert 'heading.setAttribute("aria-sort", direction)' in JS
     assert 'byId("fit-sort").value === `${field}_desc`' in JS
@@ -43,13 +43,14 @@ def test_row_criteria_strip_and_caption_legend_have_text_alternatives():
         assert label in HTML[caption_start:table_start]
     assert 'fitStrip.setAttribute("role", "img")' in JS
     assert 'fitStrip.setAttribute("aria-label"' in JS
-    assert '[["met", fit.met], ["not_met", notMet], ["unknown", fit.unknown]]' in JS
+    assert "for (const criterion of criteria)" in JS
+    assert 'block.setAttribute("title", `${criterion.label}: ${state}`)' in JS
 
 
 def test_panel_open_table_fits_and_keeps_action_column_visible():
     desktop = CSS[CSS.index("@media (min-width: 1181px)"):CSS.index("@media (min-width: 861px)")]
     assert "table-layout: fixed" in desktop and "overflow-x: hidden" in desktop
-    assert "th:nth-child(8)" not in desktop and "td:nth-child(8)" not in desktop
+    assert "th:nth-child(8)" in desktop and "td:nth-child(8)" in desktop
     assert "th:nth-child(4)" in desktop and 'td[data-label="Khoảng cách"]' in desktop
     hidden_rules = desktop[desktop.index("/* Legacy test markers"):desktop.index("display: none")]
     assert ".panel-open th:nth-child(3)" not in hidden_rules

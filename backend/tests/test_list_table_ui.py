@@ -1,13 +1,12 @@
 """Acceptance tests for compact candidate table redesign P-R3-TABLE (Part of #127).
 
 Verifies:
-1. Compact rows: cell padding about 8px 12px; unchanged 9 columns in the exact approved
+1. Compact rows: cell padding about 8px 12px; 8 columns in the approved
    order; row click/open-candidate behavior preserved.
 2. Sticky header: position: sticky; top: 0 on th inside .table-scroll; scroll box has max-height;
    page-level sideways scroll avoided.
-3. Status chips: % đáp ứng and AI ước tính render as text-bearing chips (>=80% ok, 60-79% warn,
-   <60% coral, unknown/— neutral); Hồ sơ column renders as badge with equivalent complete/missing/no-rule tints;
-   status is never conveyed by color alone; every chip text/background pair has computed contrast >= 4.5.
+3. Criteria strips expose ordered states without relying on colour; AI ước tính remains a text-bearing
+   chip and the merged Hồ sơ column retains complete/missing/no-rule text.
 4. Width bounds at 1270px: rail collapses, table fits without sideways scroll;
    mobile card layout preserved at <= 860px.
 """
@@ -58,8 +57,8 @@ def _mobile_css() -> str:
     return CSS[start:next_media] if next_media != -1 else CSS[start:]
 
 
-def test_nine_columns_preserved_in_order_and_row_interactions():
-    """Preserve exactly the nine approved columns in the same order with click/enter behavior."""
+def test_eight_columns_preserved_in_order_and_row_interactions():
+    """Preserve exactly the eight approved columns in the same order with click/enter behavior."""
     # Find candidate table headers in index.html
     table_start = HTML.index('class="table-scroll"')
     table_end = HTML.index('</table>', table_start)
@@ -71,7 +70,7 @@ def test_nine_columns_preserved_in_order_and_row_interactions():
     th_headers = [
         (tag, attrs) for tag, attrs in parser.tags if tag == "th"
     ]
-    assert len(th_headers) == 9, f"Expected 9 columns in candidate table, found {len(th_headers)}"
+    assert len(th_headers) == 8, f"Expected 8 columns in candidate table, found {len(th_headers)}"
     for _, attrs in th_headers:
         assert attrs.get("scope") == "col"
 
@@ -81,10 +80,9 @@ def test_nine_columns_preserved_in_order_and_row_interactions():
         "Vị trí",
         "Kinh nghiệm",
         "Khoảng cách",
-        "% đáp ứng",
+        "Tiêu chí",
         "AI ước tính",
         "Hồ sơ",
-        "Cần làm",
         "Đánh giá",
     ]
     for col in column_names:
@@ -146,8 +144,8 @@ def test_sticky_header_and_scroll_box():
     )
 
 
-def test_fit_and_ai_fit_chip_classes_and_thresholds_in_render_list():
-    """Render % đáp ứng and AI ước tính as chips with proper threshold tints; document column badges."""
+def test_criteria_strip_ai_fit_and_merged_dossier_in_render_list():
+    """Render ordered criteria, AI estimate chips, and the merged dossier states."""
     harness = """
 class Node {
   constructor(tag, text, className) {
@@ -212,7 +210,7 @@ const candidateHash = (code) => "#candidate/" + code;
 let currentCandidateItems = [];
 let page = 1;
 const loadCandidates = () => {};
-const documentLabels = new Map();
+const documentLabels = new Map([["cv", "CV"], ["degree", "Bằng tốt nghiệp"]]);
 
 function cell(row, label, content) {
   const tableCell = make("td");
@@ -244,108 +242,119 @@ function selectRow(row) {
 
     test_script = """
 const items = [
-  // 0: >= 80% ok tint for fit and ai_fit, doc complete
+  // 0: ordered met/unknown criteria, AI ok tint, dossier complete
   { name: "Candidate 1", code: "UV-001", position: "Bác sĩ", years_experience: 5,
-    fit: { percent: 85, met: 4, known: 5 }, ai_fit: { percent: 92 }, doc_done: 3, doc_total: 3 },
-  // 1: 60-79% warn tint for fit and ai_fit, doc missing
+    fit: { percent: 100, met: 1, known: 1, unknown: 1, criteria: [
+      { id: "experience", label: "Kinh nghiệm", status: "met" },
+      { id: "education", label: "Trình độ", status: "unknown" }
+    ] }, ai_fit: { percent: 92 }, doc_done: 3, doc_total: 3, needs: [] },
+  // 1: ordered not-met/met criteria, AI warn tint, missing dossier label
   { name: "Candidate 2", code: "UV-002", position: "Y tá", years_experience: 3,
-    fit: { percent: 75, met: 3, known: 4 }, ai_fit: { percent: 60 }, doc_done: 1, doc_total: 2 },
-  // 2: < 60% coral tint for fit and ai_fit, doc no rule
+    fit: { percent: 50, met: 1, known: 2, unknown: 0, criteria: [
+      { id: "experience", label: "Kinh nghiệm", status: "not_met" },
+      { id: "document_cv", label: "CV", status: "met" }
+    ] }, ai_fit: { percent: 60 }, doc_done: 1, doc_total: 2, needs: ["degree"] },
+  // 2: AI coral tint and no dossier rules
   { name: "Candidate 3", code: "UV-003", position: "Kỹ thuật viên", years_experience: 1,
-    fit: { percent: 40, met: 2, known: 5 }, ai_fit: { percent: 59 }, doc_done: 0, doc_total: 0 },
-  // 3: unknown / dash neutral for fit and ai_fit
+    fit: { percent: 0, met: 0, known: 1, unknown: 0, criteria: [
+      { id: "experience", label: "Kinh nghiệm", status: "not_met" }
+    ] }, ai_fit: { percent: 59 }, doc_done: 0, doc_total: 0, needs: [] },
+  // 3: no criteria / dash and neutral AI
   { name: "Candidate 4", code: "UV-004", position: "Dược sĩ", years_experience: 0,
-    fit: { percent: null, met: 0, known: 0 }, ai_fit: { percent: null }, doc_done: 0, doc_total: 1 }
+    fit: { percent: null, met: 0, known: 0, unknown: 0, criteria: [] },
+    ai_fit: { percent: null }, doc_done: 0, doc_total: 0, needs: [] }
 ];
 
 renderList({ items, total: 4, page: 1, page_size: 25 });
 const rows = elements["candidate-rows"].children;
 if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); process.exit(1); }
 
-// Candidate 1: >=80% ok
+// Candidate 1: criteria remain in source order and expose labels/states
 {
   const cells = rows[0].children;
-  const fitChip = cells[4].children[0];
+  const summary = cells[4].children[0];
+  const strip = summary.children[0];
   const aiChip = cells[5].children[0];
-  const docBadge = cells[6].children[0].children[1];
-  if (!fitChip.className.includes("chip ok") || !fitChip.textContent.includes("85%")) {
-    console.error("Row 0 fitChip fail:", fitChip.className, fitChip.textContent);
+  const dossier = cells[6].children[0].children[0];
+  if (strip.role !== "img" || strip.children[0].className !== "met" ||
+      strip.children[1].className !== "unknown" ||
+      strip.children[0].title !== "Kinh nghiệm: đạt" ||
+      strip["aria-label"] !== "Kinh nghiệm: đạt, Trình độ: chưa rõ" ||
+      summary.children[1].textContent !== "1/2") {
+    console.error("Row 0 criteria strip fail");
     process.exit(2);
   }
   if (!aiChip.className.includes("chip ok") || aiChip.textContent !== "92%") {
     console.error("Row 0 aiChip fail:", aiChip.className, aiChip.textContent);
     process.exit(3);
   }
-  if (!docBadge.className.includes("chip ok") || docBadge.textContent !== "Đủ") {
-    console.error("Row 0 docBadge fail:", docBadge.className, docBadge.textContent);
+  if (dossier.className !== "ok" || dossier.textContent !== "Đủ hồ sơ") {
+    console.error("Row 0 dossier fail:", dossier.className, dossier.textContent);
     process.exit(4);
   }
 }
 
-// Candidate 2: 60-79% warn
+// Candidate 2: not-met remains first and missing labels stay in the merged column
 {
   const cells = rows[1].children;
-  const fitChip = cells[4].children[0];
+  const summary = cells[4].children[0];
+  const strip = summary.children[0];
   const aiChip = cells[5].children[0];
-  const docBadge = cells[6].children[0].children[1];
-  if (!fitChip.className.includes("chip warn") || !fitChip.textContent.includes("75%")) {
-    console.error("Row 1 fitChip fail:", fitChip.className, fitChip.textContent);
+  const dossier = cells[6].children[0].children[0];
+  if (strip.children[0].className !== "not_met" || strip.children[1].className !== "met" ||
+      summary.children[1].textContent !== "1/2") {
+    console.error("Row 1 criteria order fail");
     process.exit(5);
   }
   if (!aiChip.className.includes("chip warn") || aiChip.textContent !== "60%") {
     console.error("Row 1 aiChip fail:", aiChip.className, aiChip.textContent);
     process.exit(6);
   }
-  if (!docBadge.className.includes("chip warn") || docBadge.textContent !== "Thiếu") {
-    console.error("Row 1 docBadge fail:", docBadge.className, docBadge.textContent);
+  if (dossier.className !== "warn" || dossier.textContent !== "Thiếu Bằng tốt nghiệp") {
+    console.error("Row 1 dossier fail:", dossier.className, dossier.textContent);
     process.exit(7);
   }
 }
 
-// Candidate 3: <60% coral
+// Candidate 3: AI coral and explicit no-rule dossier text
 {
   const cells = rows[2].children;
-  const fitChip = cells[4].children[0];
   const aiChip = cells[5].children[0];
-  const docBadge = cells[6].children[0].children[1];
-  if (!fitChip.className.includes("chip coral") || !fitChip.textContent.includes("40%")) {
-    console.error("Row 2 fitChip fail:", fitChip.className, fitChip.textContent);
-    process.exit(8);
-  }
+  const dossier = cells[6].children[0].children[0];
   if (!aiChip.className.includes("chip coral") || aiChip.textContent !== "59%") {
     console.error("Row 2 aiChip fail:", aiChip.className, aiChip.textContent);
-    process.exit(9);
+    process.exit(8);
   }
-  if (!docBadge.className.includes("chip neutral") || docBadge.textContent !== "Chưa có quy định") {
-    console.error("Row 2 docBadge fail:", docBadge.className, docBadge.textContent);
-    process.exit(10);
+  if (dossier.className !== "neutral" || dossier.textContent !== "Chưa có quy định") {
+    console.error("Row 2 dossier fail:", dossier.className, dossier.textContent);
+    process.exit(9);
   }
 }
 
-// Candidate 4: null neutral (dash)
+// Candidate 4: no criteria uses the existing reason as its title
 {
   const cells = rows[3].children;
-  const fitChip = cells[4].children[0];
+  const summary = cells[4].children[0];
   const aiChip = cells[5].children[0];
-  if (!fitChip.className.includes("chip neutral") || fitChip.textContent !== "—") {
-    console.error("Row 3 fitChip fail:", fitChip.className, fitChip.textContent);
-    process.exit(11);
+  if (summary.children[0].textContent !== "—" ||
+      summary.title !== "Chưa có tiêu chí cho vị trí này") {
+    console.error("Row 3 no-criteria fail");
+    process.exit(10);
   }
   if (!aiChip.className.includes("chip neutral") || aiChip.textContent !== "—") {
     console.error("Row 3 aiChip fail:", aiChip.className, aiChip.textContent);
-    process.exit(12);
+    process.exit(11);
   }
 }
 
-// Verify status is never conveyed by color alone: all chips have textContent
+// AI and dossier states keep visible text; criteria have group labels and per-cell titles.
 for (let i = 0; i < rows.length; i++) {
   const cells = rows[i].children;
-  const fitChip = cells[4].children[0];
   const aiChip = cells[5].children[0];
-  const docBadge = cells[6].children[0].children[1];
-  if (!fitChip.textContent.trim() || !aiChip.textContent.trim() || !docBadge.textContent.trim()) {
-    console.error("Row " + i + " has empty chip textContent");
-    process.exit(13);
+  const dossier = cells[6].children[0].children[0];
+  if (!aiChip.textContent.trim() || !dossier.textContent.trim()) {
+    console.error("Row " + i + " has empty visible state text");
+    process.exit(12);
   }
 }
 """
@@ -386,7 +395,7 @@ def test_chip_contrast_wcag_aa():
 
 
 def test_synthetic_20_rows_render_and_1270_bounds():
-    """At 1270px wide with 20+ synthetic rows, DOM renders compact 9-column rows and preserves bounds."""
+    """At 1270px wide with 20+ synthetic rows, DOM renders compact 8-column rows and preserves bounds."""
     harness = """
 class Node {
   constructor(tag, text, className) {
@@ -451,7 +460,7 @@ const candidateHash = (code) => "#candidate/" + code;
 let currentCandidateItems = [];
 let page = 1;
 const loadCandidates = () => {};
-const documentLabels = new Map();
+const documentLabels = new Map([["cv", "CV"]]);
 
 function cell(row, label, content) {
   const tableCell = make("td");
@@ -490,7 +499,10 @@ for (let i = 1; i <= 25; i++) {
     position: i % 2 === 0 ? "Điều dưỡng" : "Bác sĩ",
     years_experience: i % 10,
     distance_km: i * 2,
-    fit: { percent: (i * 7) % 100, met: 3, known: 5 },
+    fit: { percent: 50, met: 1, known: 2, unknown: 0, criteria: [
+      { id: "experience", label: "Kinh nghiệm", status: i % 2 ? "met" : "not_met" },
+      { id: "document_cv", label: "CV", status: i % 2 ? "not_met" : "met" }
+    ] },
     ai_fit: { percent: (i * 9) % 100 },
     doc_done: i % 4,
     doc_total: 3,
@@ -505,8 +517,8 @@ if (rows.length !== 25) {
   process.exit(1);
 }
 for (let i = 0; i < rows.length; i++) {
-  if (rows[i].children.length !== 9) {
-    console.error("Row " + i + " does not have 9 cells, got " + rows[i].children.length);
+  if (rows[i].children.length !== 8) {
+    console.error("Row " + i + " does not have 8 cells, got " + rows[i].children.length);
     process.exit(2);
   }
 }

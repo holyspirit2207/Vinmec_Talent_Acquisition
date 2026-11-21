@@ -57,21 +57,25 @@ DocumentType = Literal["cv", "degree", "practising_certificate", "health_certifi
     "recommendation_letter"]
 
 
+class CandidateFitSummaryCriterion(FrozenModel):
+    id: str
+    label: str
+    status: Literal["met", "not_met", "unknown"]
+
+
 class CandidateFitSummary(FrozenModel):
     percent: int | None = Field(default=None, ge=0, le=100)
     met: int = Field(ge=0)
     known: int = Field(ge=0)
     unknown: int = Field(ge=0)
+    criteria: tuple[CandidateFitSummaryCriterion, ...] = ()
 
 
 class CandidateAIFit(FrozenModel):
     percent: int | None = Field(default=None, ge=0, le=100)
 
 
-class CandidateFitCriterion(FrozenModel):
-    id: str
-    label: str
-    status: Literal["met", "not_met", "unknown"]
+class CandidateFitCriterion(CandidateFitSummaryCriterion):
     reason: str
 
 
