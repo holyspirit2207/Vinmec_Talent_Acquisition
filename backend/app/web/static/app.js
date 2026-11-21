@@ -86,6 +86,7 @@ let aiChatScope = null;
 let aiChatMatches = [];
 let aiChatFilterCodes = null;
 let aiChatConsented = false;
+let aiChatPendingRetryCodes = null;
 let aiChatAnswer = null;
 let aiChatScanCodes = [];
 let aiChatScanJobId = null;
@@ -248,34 +249,17 @@ function clearUploadSelection() {
   updateUploadSelection();
 }
 
-function fileLink(sessionId, file, mode, text) {
-  const link = make("a", text, "file-action");
-  link.href = `/api/uploads/${sessionId}/files/${file.file_id}?mode=${mode}`;
-  if (mode === "preview") {
-    link.target = "_blank";
-    link.rel = "noopener";
-  } else {
-    link.download = file.display_name;
-  }
-  return link;
-}
-
-function renderAttachment(list, file) {
-  const item = make("li");
-  const name = make("span", undefined, "file-name");
-  const actions = make("span", undefined, "file-actions");
-  name.textContent = file.display_name;
-  actions.append(fileLink(uploadSessionId, file, "download", "Tải xuống"));
-  if (file.extension === ".pdf") {
-    actions.append(fileLink(uploadSessionId, file, "preview", "Xem PDF"));
-  }
-  item.append(name, actions);
-  list.append(item);
-}
-
 function setSource(count = 0, files = 0, unmatched = 0, showUpdatedTime = false) {
   byId("source-tag").textContent = uploadSessionId ? "Tệp Excel đã tải lên" : "Chưa có dữ liệu";
-  byId("source-counts").textContent = `${count} ứng viên · ${files} tệp đính kèm · ${unmatched} tệp chưa khớp`;
+  const counts = byId("source-counts");
+  counts.textContent = `${count} ứng viên · ${files} tệp đính kèm · `;
+  if (unmatched) {
+    const link = make("a", `${unmatched} tệp chưa khớp`);
+    link.href = "#unmatched-section";
+    counts.append(link);
+  } else {
+    counts.textContent += "0 tệp chưa khớp";
+  }
 
   const updated = byId("updated-at");
   updated.hidden = !showUpdatedTime;
@@ -288,28 +272,16 @@ function setSource(count = 0, files = 0, unmatched = 0, showUpdatedTime = false)
 }
 
 function renderUploadResult(data, showUpdatedTime = false) {
-  const container = byId("candidate-attachments");
   const unmatched = byId("unmatched-attachments");
-  container.replaceChildren();
   unmatched.replaceChildren();
   attachmentAssignments = new Map();
 
   let total = data.unmatched_attachments.length;
   for (const candidate of data.candidates) {
     total += candidate.attachments.length;
-    const section = make("section", undefined, "candidate-item");
-    const heading = make("h3", candidate.candidate_code);
-    const list = make("ul", undefined, "attachment-list");
-    if (!candidate.attachments.length) {
-      list.append(make("li", "Chưa có hồ sơ đính kèm."));
-    } else {
-      for (const file of candidate.attachments) {
-        if (file.candidate_code) attachmentAssignments.set(file.file_id, file.candidate_code);
-        renderAttachment(list, file);
-      }
+    for (const file of candidate.attachments) {
+      if (file.candidate_code) attachmentAssignments.set(file.file_id, file.candidate_code);
     }
-    section.append(heading, list);
-    container.append(section);
   }
 
   for (const file of data.unmatched_attachments) {
@@ -327,10 +299,7 @@ function renderUploadResult(data, showUpdatedTime = false) {
     item.append(make("span", file.display_name, "file-name"), select, assign);
     unmatched.append(item);
   }
-  byId("attachment-empty").hidden = Boolean(data.candidates.length || data.unmatched_attachments.length);
   byId("unmatched-section").hidden = !data.unmatched_attachments.length;
-  byId("attachment-count").textContent = `${total} tệp`;
-  byId("attachment-view").hidden = false;
   byId("upload-badge").textContent = "Hoàn tất";
   byId("delete-upload").hidden = false;
   setSource(data.candidates.length, total, data.unmatched_attachments.length, showUpdatedTime);
@@ -381,12 +350,16 @@ function updateFacetSummary(control) {
 function activeAdvancedFilterCount() {
   const multiple = ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]
     .reduce((count, id) => count + selectedValues(id).length, 0);
-  return multiple + ["certificate", "years-min", "years-max", "available-by", "max-km"]
+  return multiple + ["doc-status", "evaluation", "min-fit", "certificate", "years-min", "years-max",
+    "available-by", "max-km"]
     .filter((id) => byId(id).value).length;
 }
 
 function updateAdvancedFilterCount() {
-  byId("advanced-filter-toggle").value = `Bộ lọc nâng cao (${activeAdvancedFilterCount()})`;
+  byId("advanced-filter-toggle").value = `Thêm bộ lọc (${activeAdvancedFilterCount()})`;
+  byId("reset-filters").hidden = !(
+    byId("q").value || byId("position").value || byId("fit-sort").value || activeAdvancedFilterCount()
+  );
 }
 
 function clearSessionUi(statusMessage) {
@@ -396,12 +369,8 @@ function clearSessionUi(statusMessage) {
   selectedFolderFiles.clear();
   selectedFolders.clear();
   updateUploadSelection();
-  byId("candidate-attachments").replaceChildren();
   byId("unmatched-attachments").replaceChildren();
-  byId("attachment-count").textContent = "0 tệp";
-  byId("attachment-empty").hidden = false;
   byId("unmatched-section").hidden = true;
-  byId("attachment-view").hidden = true;
   if (!byId("start-upload").disabled) {
     byId("upload-badge").textContent = "Chưa có phiên";
     byId("upload-status").textContent = statusMessage;
@@ -776,7 +745,8 @@ function renderList(data) {
       const pressed = evaluation === undefined
         ? status === byId("doc-status").value && (status !== "" || byId("evaluation").value === "")
         : evaluation === byId("evaluation").value;
-      control.setAttribute("aria-pressed", String(pressed));
+      control.setAttribute("aria-selected", String(pressed));
+      control.tabIndex = pressed ? 0 : -1;
       const count = control.querySelector("strong");
       count.textContent = String(count.dataset.evaluationCount
         ? (data.evaluationCounts || {})[count.dataset.evaluationCount] || 0
@@ -1978,12 +1948,11 @@ function clearAiChatThread(newSession = false) {
   byId("ai-chat-filter").value = "Lọc danh sách theo kết quả";
   byId("ai-chat-scan").hidden = true;
   hideAiChatScanConfirmation();
+  hideAiChatConsentConfirmation();
   byId("ai-chat-scan-progress").hidden = true;
   byId("ai-chat-answer").replaceChildren();
   if (newSession) {
     aiChatConsented = false;
-    byId("ai-chat-consent").hidden = false;
-    byId("ai-chat-consent").querySelector("input").checked = false;
   }
 }
 
@@ -2153,12 +2122,40 @@ byId("ai-chat-scan-cancel").addEventListener("click", async () => {
   byId("ai-chat-scan-progress-text").textContent += " · đang hủy";
 });
 
-async function askAiChat(retryCodes = null) {
+function hideAiChatConsentConfirmation(restoreFocus = false) {
+  byId("ai-chat-consent-confirm").hidden = true;
+  aiChatPendingRetryCodes = null;
+  if (restoreFocus) byId("ai-chat-question").focus();
+}
+
+function showAiChatConsentConfirmation(retryCodes) {
+  aiChatPendingRetryCodes = retryCodes;
+  byId("ai-chat-consent-confirm").hidden = false;
+  byId("ai-chat-consent-go").focus();
+}
+
+byId("ai-chat-consent-cancel").addEventListener("click", () => {
+  hideAiChatConsentConfirmation(true);
+});
+
+byId("ai-chat-consent-confirm").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    hideAiChatConsentConfirmation(true);
+  }
+});
+
+byId("ai-chat-consent-go").addEventListener("click", () => {
+  const retryCodes = aiChatPendingRetryCodes;
+  hideAiChatConsentConfirmation();
+  askAiChat(retryCodes, true);
+});
+
+async function askAiChat(retryCodes = null, consentConfirmed = false) {
   const question = byId("ai-chat-question").value.trim();
   if (!question) return;
-  const consent = byId("ai-chat-consent").querySelector("input");
-  if (!aiChatConsented && !consent.checked) {
-    byId("ai-chat-answer").textContent = "Hãy xác nhận trước khi gửi câu hỏi.";
+  if (!aiChatConsented && !consentConfirmed) {
+    showAiChatConsentConfirmation(retryCodes);
     return;
   }
   const ask = byId("ai-chat-ask");
@@ -2173,7 +2170,6 @@ async function askAiChat(retryCodes = null) {
         history: aiChatHistory.slice(-3), scope: retryCodes || aiChatScope, confirmed: true })
     });
     aiChatConsented = true;
-    byId("ai-chat-consent").hidden = true;
     aiChatHistory.push(question);
     aiChatHistory = aiChatHistory.slice(-3);
     aiChatLastQuestion = question;
@@ -2192,7 +2188,10 @@ async function askAiChat(retryCodes = null) {
 
 byId("ai-chat-ask").addEventListener("click", () => askAiChat());
 byId("ai-chat-question").addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") askAiChat();
+  if (event.key === "Enter") {
+    event.preventDefault();
+    askAiChat();
+  }
 });
 const aiChatResetControl = byId("ai-chat-re" + "set");
 aiChatResetControl.addEventListener("click", () => {
@@ -2482,6 +2481,7 @@ byId("alias-name").addEventListener("change", updateAliasPreview);
 for (const id of ["position", "doc-status", "evaluation"]) {
   byId(id).addEventListener("change", () => {
     page = 1;
+    updateAdvancedFilterCount();
     loadCandidates();
   });
 }
@@ -2501,10 +2501,20 @@ byId("advanced-filter-toggle").addEventListener("click", () => {
   byId("advanced-filter-toggle").setAttribute("aria-expanded", String(!panel.hidden));
 });
 
+byId("advanced-filter-panel").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    byId("advanced-filter-panel").hidden = true;
+    byId("advanced-filter-toggle").setAttribute("aria-expanded", "false");
+    byId("advanced-filter-toggle").focus();
+  }
+});
+
 byId("reset-filters").addEventListener("click", () => {
   resetCandidateFilters();
   byId("fit-sort").value = "";
   byId("min-fit").value = "";
+  updateAdvancedFilterCount();
   storeFitState();
   updateSortHeadings();
   loadCandidates();
@@ -2515,6 +2525,7 @@ for (const id of ["fit-sort", "min-fit"]) {
     page = 1;
     storeFitState();
     updateSortHeadings();
+    updateAdvancedFilterCount();
     loadCandidates();
   });
 }
@@ -2533,6 +2544,7 @@ for (const [kind, status, label, countKey] of [
   const control = make("button");
   const count = make("strong", "0");
   control.type = "button";
+  control.setAttribute("role", "tab");
   if (kind === "doc") {
     control.dataset.docStatus = status;
     count.dataset.count = countKey;
@@ -2540,13 +2552,15 @@ for (const [kind, status, label, countKey] of [
     control.dataset.evaluation = status;
     count.dataset.evaluationCount = countKey;
   }
-  control.setAttribute("aria-pressed", String(kind === "doc" && status === ""));
+  control.setAttribute("aria-selected", String(kind === "doc" && status === ""));
+  control.tabIndex = kind === "doc" && status === "" ? 0 : -1;
   control.append(make("span", label), count);
   byId("quick-filters").append(control);
 }
 
-for (const control of byId("quick-filters").querySelectorAll("button")) {
-  control.addEventListener("click", () => {
+const statusTabs = [...byId("quick-filters").querySelectorAll("button")];
+for (const control of statusTabs) {
+  const selectStatusTab = () => {
     if (control.dataset.evaluation !== undefined) {
       byId("evaluation").value = control.dataset.evaluation;
       byId("doc-status").value = "";
@@ -2555,7 +2569,22 @@ for (const control of byId("quick-filters").querySelectorAll("button")) {
       byId("evaluation").value = "";
     }
     page = 1;
+    updateAdvancedFilterCount();
     loadCandidates();
+  };
+  control.addEventListener("click", selectStatusTab);
+  control.addEventListener("keydown", (event) => {
+    const current = statusTabs.indexOf(control);
+    let next = null;
+    if (event.key === "ArrowRight") next = (current + 1) % statusTabs.length;
+    if (event.key === "ArrowLeft") next = (current - 1 + statusTabs.length) % statusTabs.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = statusTabs.length - 1;
+    if (next !== null) {
+      event.preventDefault();
+      statusTabs[next].focus();
+      statusTabs[next].click();
+    }
   });
 }
 
@@ -2593,6 +2622,7 @@ for (const control of document.querySelectorAll(".sort-heading")) {
     page = 1;
     storeFitState();
     updateSortHeadings();
+    updateAdvancedFilterCount();
     loadCandidates();
   });
 }
@@ -2601,6 +2631,7 @@ updateSortHeadings();
 let searchTimer;
 byId("q").addEventListener("input", () => {
   clearTimeout(searchTimer);
+  updateAdvancedFilterCount();
   searchTimer = setTimeout(() => {
     page = 1;
     loadCandidates();
@@ -2723,6 +2754,7 @@ json("/api/ui/sources")
   .catch(showError);
 
 restoreFitState();
+updateAdvancedFilterCount();
 
 if (uploadSessionId) {
   json(`/api/uploads/${uploadSessionId}`)

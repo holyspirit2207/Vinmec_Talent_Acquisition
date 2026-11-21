@@ -59,21 +59,25 @@
         <div id="source-actions" class="actions"></div>
       </section>
 
-      <section id="ai-list-chat" class="card ai-list-chat list-view" aria-labelledby="ai-chat-title" hidden>
-        <div class="ai-chat-head">
-          <div><p class="eyebrow">Tìm trong ghi chú đã che</p><h2 id="ai-chat-title">Hỏi AI về danh sách</h2></div>
+      <section id="ai-list-chat" class="card ai-list-chat list-view" aria-label="Hỏi AI về danh sách" hidden>
+        <div class="ai-chat-row">
+          <span class="ai-chat-icon" aria-hidden="true">✦</span>
+          <label class="sr-only" for="ai-chat-question">Hỏi AI về danh sách</label>
+          <input id="ai-chat-question" type="text" maxlength="300"
+            placeholder="Hỏi AI về danh sách, ví dụ: Ai từng làm Khoa Hồi sức tích cực?">
+          <input id="ai-chat-ask" type="button" class="primary" value="Hỏi AI">
           <div id="ai-chat-scope" class="chip" hidden></div>
         </div>
-        <label for="ai-chat-question">Câu hỏi về ứng viên</label>
-        <textarea id="ai-chat-question" maxlength="300" rows="3"
-          placeholder="Ví dụ: Ai từng làm Khoa Hồi sức tích cực?"></textarea>
-        <label id="ai-chat-consent" class="ai-chat-consent">
-          <input type="checkbox"> Tôi đồng ý gửi câu hỏi và ghi chú đã che cho AI; không gửi toàn bộ hồ sơ.
-          Kết quả chỉ mang tính tham khảo.
-        </label>
         <div class="actions">
-          <input id="ai-chat-ask" type="button" class="primary" value="Hỏi">
           <input id="ai-chat-reset" type="button" value="Hỏi lại toàn danh sách" hidden>
+        </div>
+        <div id="ai-chat-consent-confirm" role="group" aria-live="polite" hidden>
+          <p>Tôi đồng ý gửi câu hỏi và ghi chú đã che cho AI; không gửi toàn bộ hồ sơ.
+            Kết quả chỉ mang tính tham khảo.</p>
+          <div class="actions">
+            <input id="ai-chat-consent-go" type="button" class="primary" value="Gửi câu hỏi">
+            <input id="ai-chat-consent-cancel" type="button" value="Hủy">
+          </div>
         </div>
         <div id="ai-chat-answer" aria-live="polite"></div>
         <div class="actions">
@@ -93,36 +97,17 @@
         </div>
       </section>
 
-      <section class="card tools list-view" aria-label="Tìm kiếm và bộ lọc">
-        <label for="q">
-          Tìm tên hoặc mã ứng viên
+      <section class="filter-toolbar list-view" aria-label="Tình trạng và bộ lọc">
+        <div id="quick-filters" class="quick-filters" role="tablist"
+          aria-label="Lọc nhanh tình trạng hồ sơ"></div>
+        <div class="toolbar-filters">
+          <label class="sr-only" for="q">Tìm tên hoặc mã ứng viên</label>
           <input id="q" type="search" placeholder="Tìm tên hoặc mã ứng viên">
-        </label>
-        <label for="position">
-          Vị trí
-          <select id="position"><option value="">Tất cả vị trí</option></select>
-        </label>
-        <label for="doc-status">
-          Tình trạng hồ sơ
-          <select id="doc-status">
-            <option value="">Tất cả tình trạng</option>
-            <option value="du_ho_so">Đủ hồ sơ</option>
-            <option value="can_bo_sung">Cần bổ sung</option>
-          </select>
-        </label>
-        <label for="evaluation">
-          Đánh giá
-          <select id="evaluation">
-            <option value="">Tất cả đánh giá</option>
-            <option value="chua_danh_gia">Chưa đánh giá</option>
-            <option value="da_danh_gia">Đã đánh giá</option>
-            <option value="dat">Đạt</option>
-          </select>
-        </label>
-        <label for="fit-sort">
-          Sắp xếp mức đáp ứng
-          <select id="fit-sort">
-            <option value="">Mặc định</option>
+          <label class="sr-only" for="position">Vị trí</label>
+          <select id="position" aria-label="Vị trí"><option value="">Tất cả vị trí</option></select>
+          <label for="fit-sort" class="sr-only">Sắp xếp</label>
+          <select id="fit-sort" aria-label="Sắp xếp">
+            <option value="">Sắp xếp</option>
             <option value="years_desc">Kinh nghiệm cao → thấp</option>
             <option value="years_asc">Kinh nghiệm thấp → cao</option>
             <option value="fit_desc">% cao → thấp</option>
@@ -132,25 +117,34 @@
             <option value="distance_asc">Khoảng cách gần → xa</option>
             <option value="distance_desc">Khoảng cách xa → gần</option>
           </select>
-        </label>
-        <label for="min-fit">
-          Mức đáp ứng tối thiểu
-          <select id="min-fit">
-            <option value="">Tất cả</option>
-            <option value="50">≥ 50%</option>
-            <option value="80">≥ 80%</option>
-            <option value="100">100%</option>
-          </select>
-        </label>
-      </section>
-
-      <section class="advanced-filters list-view" aria-labelledby="advanced-filter-toggle">
-        <div class="advanced-filter-actions">
           <input id="advanced-filter-toggle" type="button" aria-expanded="false"
-            aria-controls="advanced-filter-panel" value="Bộ lọc nâng cao (0)">
-          <input id="reset-filters" type="button" value="Xoá bộ lọc">
+            aria-controls="advanced-filter-panel" value="Thêm bộ lọc (0)">
+          <input id="reset-filters" type="button" value="Xoá bộ lọc" hidden>
         </div>
         <div id="advanced-filter-panel" class="card advanced-filter-panel" hidden>
+          <label for="doc-status">Tình trạng hồ sơ
+            <select id="doc-status">
+              <option value="">Tất cả tình trạng</option>
+              <option value="du_ho_so">Đủ hồ sơ</option>
+              <option value="can_bo_sung">Cần bổ sung</option>
+            </select>
+          </label>
+          <label for="evaluation">Đánh giá
+            <select id="evaluation">
+              <option value="">Tất cả đánh giá</option>
+              <option value="chua_danh_gia">Chưa đánh giá</option>
+              <option value="da_danh_gia">Đã đánh giá</option>
+              <option value="dat">Đạt</option>
+            </select>
+          </label>
+          <label for="min-fit">Mức đáp ứng tối thiểu
+            <select id="min-fit">
+              <option value="">Tất cả</option>
+              <option value="50">≥ 50%</option>
+              <option value="80">≥ 80%</option>
+              <option value="100">100%</option>
+            </select>
+          </label>
           <div class="facet-filter" data-facet-filter>
             <span>Trường học</span><details><summary>Trường học</summary>
               <div id="school" class="facet-options" role="group" aria-label="Trường học"></div>
@@ -205,9 +199,6 @@
           </label>
         </div>
       </section>
-
-      <section id="quick-filters" class="quick-filters list-view"
-        aria-label="Lọc nhanh tình trạng hồ sơ"></section>
 
       <div class="candidate-list-layout list-view">
         <section class="card list-card" aria-labelledby="results-heading">
@@ -310,15 +301,10 @@
         </aside>
       </div>
 
-      <section id="attachment-view" class="card list-view" aria-labelledby="attachments-heading" hidden>
-        <h2 id="attachments-heading">Hồ sơ theo ứng viên</h2>
-        <span id="attachment-count" class="tag">0 tệp</span>
-        <p id="attachment-empty">Chưa có tệp đính kèm.</p>
-        <div id="candidate-attachments"></div>
-        <section id="unmatched-section" aria-labelledby="unmatched-heading" hidden>
-          <h3 id="unmatched-heading">Tệp chưa khớp ứng viên</h3>
-          <ul id="unmatched-attachments"></ul>
-        </section>
+      <section id="unmatched-section" class="card unmatched-section list-view"
+        aria-labelledby="unmatched-heading" hidden>
+        <h2 id="unmatched-heading">Tệp chưa khớp ứng viên</h2>
+        <ul id="unmatched-attachments"></ul>
       </section>
 
       <section class="legacy list-view" aria-label="Xuất hồ sơ hiện có">

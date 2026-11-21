@@ -13,7 +13,8 @@ JS = (STATIC / "app.js").read_text(encoding="utf-8")
 def test_evaluation_tabs_have_counts_pressed_state_and_select_sync():
     assert '["evaluation", "da_danh_gia", "Đã đánh giá", "da_danh_gia"]' in JS
     assert '["evaluation", "chua_danh_gia", "Chưa đánh giá", "chua_danh_gia"]' in JS
-    assert 'control.setAttribute("aria-pressed"' in JS
+    assert 'control.setAttribute("role", "tab")' in JS
+    assert 'control.setAttribute("aria-selected"' in JS
     assert 'byId("evaluation").value = control.dataset.evaluation' in JS
     assert 'evaluationParams.delete("cv_evaluation")' in JS
     assert "cv_evaluation=da_danh_gia" in JS
