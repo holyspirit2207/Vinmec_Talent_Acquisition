@@ -19,10 +19,9 @@ def test_stacked_columns_and_no_rules_presentation():
         ("th", "4"), ("td", "4"), ("th", "6"), ("td", "6"),
     ]
 
-    badge = css.split(".table-scroll .document-summary .chip {", 1)[1].split("}", 1)[0]
-    assert "max-width: 100%;" in badge
-    assert "white-space: normal;" in badge
+    assert ".document-summary .warn { color: var(--amber-dark); }" in css
     desktop = css.split("@media (max-width: 860px)", 1)[0]
     assert 'td[data-label="% đáp ứng"]' not in desktop
     assert re.search(r"\.list-fit-strip \{[^}]*flex-wrap: wrap;", css)
-    assert "if (fitCell && fitStrip.children.length) fitCell.append(fitStrip);" in js
+    assert "for (const criterion of criteria)" in js
+    assert 'fitValue.append(fitStrip, make("span", `${fit.met}/${criteria.length}`))' in js

@@ -64,9 +64,9 @@ def test_panel_is_sticky_only_above_1180_and_list_columns_shrink():
 
 def test_panel_contains_mockup_sections_and_hides_optional_missing_data():
     render = _function("renderQuickView")
-    for text in ("Tham khảo, không phải quyết định tuyển dụng.", "TÓM TẮT AI",
-                 "Điểm mạnh", "Còn thiếu / chưa rõ", "AI ƯỚC TÍNH PHÙ HỢP",
-                 "TIÊU CHÍ CƠ BẢN", "ĐÁNH GIÁ CỦA NHÂN SỰ",
+    for text in ("Tham khảo, không phải quyết định tuyển dụng.", "Tóm tắt AI",
+                 "Điểm mạnh", "Còn thiếu / chưa rõ", "AI ước tính phù hợp",
+                 "Tiêu chí cơ bản", "Đánh giá của nhân sự",
                  "Mở hồ sơ đầy đủ", "Xem CV"):
         assert text in HTML
     assert 'byId("quick-view-verify").hidden = true' in render

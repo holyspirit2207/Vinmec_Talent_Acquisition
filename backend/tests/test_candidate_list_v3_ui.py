@@ -18,19 +18,20 @@ class Tags(HTMLParser):
         self.tags.append((tag, dict(attrs)))
 
 
-def test_list_has_document_and_action_columns():
+def test_list_has_one_merged_document_column():
     assert '<th scope="col">Hồ sơ</th>' in HTML
-    assert '<th scope="col">Cần làm</th>' in HTML
+    assert HTML.count('<th scope="col">Hồ sơ</th>') == 1
+    assert '<th scope="col">Cần làm</th>' not in HTML
     assert '<th scope="col">Tài liệu</th>' not in HTML
 
 
 def test_basic_fit_column_controls_advisory_and_hash_state_are_present():
-    for marker in ('<th scope="col">% đáp ứng</th>', 'id="fit-sort"', 'id="min-fit"',
+    for marker in ('<th scope="col">Tiêu chí</th>', 'id="fit-sort"', 'id="min-fit"',
             "Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng",
             'params.set("sort"', 'params.set("min_fit"', "history.replaceState",
             "restoreFitState()"):
         assert marker in HTML + JS
-    assert 'fit.percent === null ? "—" : `${fit.percent}% · ${fit.met}/${fit.known}`' in JS
+    assert 'make("span", `${fit.met}/${criteria.length}`)' in JS
 
 
 def test_fit_controls_are_labelled_native_keyboard_controls():
@@ -44,12 +45,13 @@ def test_fit_controls_are_labelled_native_keyboard_controls():
 def test_document_summary_uses_merged_fields_exactly():
     for field in ("item.doc_done", "item.doc_total", "item.needs"):
         assert field in JS
-    assert "${done}/${total} giấy tờ" in JS
+    assert 'cell(row, "Cần làm"' not in JS
 
 
-def test_document_chips_have_fixed_vietnamese_states():
-    for text in ('chip("Đủ", "ok")', 'chip("Thiếu", "warn")',
-                 'chip("Chưa có quy định", "neutral")'):
+def test_document_summary_has_fixed_vietnamese_states():
+    for text in ('make("span", "Đủ hồ sơ", "ok")',
+                 'make("span", `Thiếu ${missing.join(", ")}`, "warn")',
+                 'make("span", "Chưa có quy định", "neutral")'):
         assert text in JS
     assert "if (total === 0)" in JS
 

@@ -80,6 +80,10 @@
   --unk: #9AA7B8;
   --unk-50: #EEF2F6;
   --unk-stripe: #DCE3EC;
+  --fit-met: #0A5F6B;
+  --fit-not-met-bg: #FCEBD3;
+  --fit-not-met-border: #B86A00;
+  --fit-unknown: #7C8A8C;
   --ai-ground: #F6FAFF;
   --verify-ink: #5E3A00;
   --radius: 12px;
@@ -1052,22 +1056,19 @@ input[type="file"] {
 .criteria-legend span { display: inline-flex; align-items: center; }
 .criteria-legend span { gap: 5px; }
 .criteria-legend b { color: var(--ink-3); font-weight: 400; }
-.criteria-legend i,
-.list-fit-strip i {
+.criteria-legend i {
   display: inline-block;
-  width: 9px;
-  height: 13px;
+  width: 12px;
+  height: 16px;
   border-radius: var(--radius-criterion);
-  background: var(--unk-50);
+  background: #FFFFFF;
 }
-.criteria-legend i.met,
-.list-fit-strip i.met { background: var(--mint); }
-.criteria-legend i.not_met,
-.list-fit-strip i.not_met { background: var(--coral); }
-.criteria-legend i.unknown,
-.list-fit-strip i.unknown {
-  background: repeating-linear-gradient(135deg, var(--unk-50) 0 3px, var(--unk-stripe) 3px 5px);
+.criteria-legend i.met { background: var(--fit-met); }
+.criteria-legend i.not_met {
+  background: var(--fit-not-met-bg);
+  border: 1px solid var(--fit-not-met-border);
 }
+.criteria-legend i.unknown { border: 1px dashed var(--fit-unknown); }
 
 .sort-heading {
   display: inline-flex;
@@ -1084,25 +1085,30 @@ input[type="file"] {
 th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
 .sort-arrow { min-width: 9px; font-size: 10px; }
 
-.list-fit-strip { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+.criteria-summary { display: flex; gap: 7px; align-items: center; white-space: nowrap; }
+.list-fit-strip { display: flex; flex-wrap: wrap; gap: 3px; }
+.list-fit-strip i {
+  display: inline-block;
+  width: 20px;
+  height: 24px;
+  border-radius: var(--radius-criterion);
+  background: #FFFFFF;
+}
+.list-fit-strip i.met { background: var(--fit-met); }
+.list-fit-strip i.not_met {
+  background: var(--fit-not-met-bg);
+  border: 1px solid var(--fit-not-met-border);
+}
+.list-fit-strip i.unknown { border: 1px dashed var(--fit-unknown); }
 
 .document-summary {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
   font-size: 12px;
-  white-space: nowrap;
+  line-height: 1.4;
 }
 
-.document-summary span {
-  color: var(--ink-2);
-}
-
-.table-scroll .document-summary .chip {
-  max-width: 100%;
-  white-space: normal;
-}
+.document-summary .ok { color: var(--mint-dark); }
+.document-summary .warn { color: var(--amber-dark); }
+.document-summary .neutral { color: var(--ink-2); }
 
 .table-scroll {
   overflow: auto;
@@ -1196,8 +1202,7 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
 .candidate-quick-view h3 {
   margin-bottom: 10px;
   color: var(--ink-2);
-  font-size: 12px;
-  letter-spacing: .04em;
+  font-size: 13px;
 }
 
 .candidate-quick-view #quick-view-content > section,
@@ -1216,21 +1221,6 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
 #quick-view-fit-count { color: var(--ink-2); font-size: 12.5px; }
 .quick-view-score small { display: block; margin-top: 8px; }
 
-.quick-view-fit-strip { display: flex; gap: 3px; margin-top: 12px; }
-.fit-block {
-  width: 22px;
-  height: 8px;
-  overflow: hidden;
-  color: transparent;
-  border-radius: 999px;
-  background: var(--unk-50);
-}
-.fit-block.met { background: var(--mint); }
-.fit-block.not_met { background: var(--coral); }
-.fit-block.unknown {
-  background: repeating-linear-gradient(135deg, var(--unk-50) 0 3px, var(--unk-stripe) 3px 5px);
-}
-
 .quick-view-ai { background: linear-gradient(180deg, var(--ai-ground), #FFFFFF); }
 .quick-view-section-head { display: flex; gap: 8px; justify-content: space-between; }
 .quick-view-verify {
@@ -1241,18 +1231,21 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
   background: var(--amber-50);
   border-radius: var(--radius-sm);
 }
-.quick-view-notes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.quick-view-notes { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
 .quick-view-notes h4 { margin: 0 0 4px; color: var(--ink-2); font-size: 12px; }
 .quick-view-notes ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; }
+.quick-view-ai-fit { margin-top: 14px; }
 
-.quick-view-criteria { font-size: 13px; }
-.quick-view-criteria td { padding: 6px 0; vertical-align: top; border-bottom: 1px dashed var(--line); }
+.quick-view-criteria { width: 100%; font-size: 13px; }
+.quick-view-criteria tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
+.quick-view-criteria td { padding: 6px 0; vertical-align: top; border-bottom: 0; }
+.quick-view-criteria tr:not(:last-child) { border-bottom: 1px dashed var(--line); }
 .quick-view-criteria tr:last-child td { border-bottom: 0; }
-.criterion-label { width: 34%; font-weight: 600; }
-.criterion-reason { color: var(--ink-2); }
+.criterion-label { font-weight: 600; }
+.criterion-reason { grid-column: 1 / -1; padding-top: 0 !important; color: var(--ink-2); }
 .criterion-reason span,
 .criterion-reason small { display: block; }
-.criterion-status { width: 72px; text-align: right; font-weight: 700; }
+.criterion-status { text-align: right; font-weight: 700; }
 .criterion-status.met { color: var(--mint-dark); }
 .criterion-status.not_met { color: var(--coral-dark); }
 .criterion-status.unknown { color: var(--ink-3); }
@@ -1324,8 +1317,8 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
   .candidate-list-layout.panel-open td:nth-child(4),
   .candidate-list-layout.panel-open th:nth-child(6),
   .candidate-list-layout.panel-open td:nth-child(6),
-  .candidate-list-layout.panel-open th:nth-child(9),
-  .candidate-list-layout.panel-open td:nth-child(9),
+  .candidate-list-layout.panel-open th:nth-child(8),
+  .candidate-list-layout.panel-open td:nth-child(8),
   .candidate-list-layout.panel-open td[data-label="Khoảng cách"],
   .candidate-list-layout.panel-open td[data-label="AI ước tính"],
   .candidate-list-layout.panel-open td[data-label="Đánh giá"],
@@ -1333,8 +1326,8 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(4),
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(6),
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(6),
-  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(9),
-  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(9),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) th:nth-child(8),
+  .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td:nth-child(8),
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="Khoảng cách"],
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="AI ước tính"],
   .candidate-list-layout:has(.candidate-quick-view:not([hidden])) td[data-label="Đánh giá"] {
@@ -1361,8 +1354,6 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
     min-width: 0;
   }
 
-  .candidate-list-layout .table-scroll td:nth-child(8) { overflow-wrap: anywhere; }
-
   .candidate-list-layout .document-summary,
   .candidate-list-layout .table-scroll .chip { white-space: normal; }
 
@@ -1370,6 +1361,11 @@ th[aria-sort]:not([aria-sort="none"]) .sort-heading { color: var(--primary); }
   .candidate-list-layout td:nth-child(4),
   .candidate-list-layout th:nth-child(6),
   .candidate-list-layout td:nth-child(6) { display: none; }
+}
+
+.candidate-list-layout .table-scroll td[data-label="Vị trí"] {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 table {
@@ -1811,8 +1807,7 @@ tbody tr[tabindex] {
     grid-column: 1 / -1;
   }
 
-  .table-scroll td[data-label="% đáp ứng"] { display: grid; gap: 5px; justify-items: start; }
-  .list-fit-strip { margin-top: 0; }
+  .table-scroll td[data-label="Tiêu chí"] { display: grid; gap: 5px; justify-items: start; }
 
   td[data-label]::before {
     display: block;

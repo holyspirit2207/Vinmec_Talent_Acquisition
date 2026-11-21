@@ -216,7 +216,7 @@
         <p class="fit-advisory">AI ước tính tham khảo, không phải quyết định tuyển dụng</p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="list-caption">
-          <span>Danh sách ứng viên theo bộ lọc</span>
+          <span>Ô tiêu chí theo thứ tự của vị trí</span>
           <span class="criteria-legend" aria-label="Chú giải tiêu chí">
             <span><i class="met" aria-hidden="true"></i>Đạt</span><b aria-hidden="true">·</b>
             <span><i class="not_met" aria-hidden="true"></i>Chưa đạt</span><b aria-hidden="true">·</b>
@@ -232,10 +232,9 @@
                 <th scope="col">Vị trí</th>
                 <th scope="col">Kinh nghiệm</th>
                 <th scope="col">Khoảng cách</th>
-                <th scope="col">% đáp ứng</th>
+                <th scope="col">Tiêu chí</th>
                 <th scope="col">AI ước tính</th>
                 <th scope="col">Hồ sơ</th>
-                <th scope="col">Cần làm</th>
                 <th scope="col">Đánh giá</th>
               </tr>
             </thead>
@@ -264,12 +263,15 @@
         <div id="quick-view-content" hidden>
           <section class="quick-view-score" aria-label="Mức đáp ứng tiêu chí cơ bản">
             <div><strong id="quick-view-fit-percent">—</strong><span id="quick-view-fit-count"></span></div>
-            <div id="quick-view-fit-strip" class="quick-view-fit-strip"></div>
             <small>Tham khảo, không phải quyết định tuyển dụng.</small>
+          </section>
+          <section aria-labelledby="quick-view-fit-heading">
+            <h3 id="quick-view-fit-heading">Tiêu chí cơ bản</h3>
+            <table class="quick-view-criteria"><tbody id="quick-view-fit"></tbody></table>
           </section>
           <section id="quick-view-ai" class="quick-view-ai" aria-labelledby="quick-view-ai-heading">
             <div class="quick-view-section-head">
-              <h3 id="quick-view-ai-heading">TÓM TẮT AI</h3>
+              <h3 id="quick-view-ai-heading">Tóm tắt AI</h3>
               <small id="quick-view-ai-time"></small>
             </div>
             <p id="quick-view-ai-summary"></p>
@@ -278,17 +280,14 @@
               <section><h4>Điểm mạnh</h4><ul id="quick-view-strengths"></ul></section>
               <section><h4>Còn thiếu / chưa rõ</h4><ul id="quick-view-gaps"></ul></section>
             </div>
-          </section>
-          <section id="quick-view-ai-fit" aria-labelledby="quick-view-ai-fit-heading" hidden>
-            <h3 id="quick-view-ai-fit-heading">AI ƯỚC TÍNH PHÙ HỢP</h3>
-            <span id="quick-view-ai-fit-chip" class="chip neutral"></span>
-          </section>
-          <section aria-labelledby="quick-view-fit-heading">
-            <h3 id="quick-view-fit-heading">TIÊU CHÍ CƠ BẢN</h3>
-            <table class="quick-view-criteria"><tbody id="quick-view-fit"></tbody></table>
+            <div id="quick-view-ai-fit" class="quick-view-ai-fit"
+              aria-labelledby="quick-view-ai-fit-heading" hidden>
+              <h3 id="quick-view-ai-fit-heading">AI ước tính phù hợp</h3>
+              <span id="quick-view-ai-fit-chip" class="chip neutral"></span>
+            </div>
           </section>
           <section aria-labelledby="quick-view-evaluation-heading">
-            <h3 id="quick-view-evaluation-heading">ĐÁNH GIÁ CỦA NHÂN SỰ</h3>
+            <h3 id="quick-view-evaluation-heading">Đánh giá của nhân sự</h3>
             <span id="quick-view-evaluation" class="chip neutral"></span>
             <div id="quick-view-evaluation-editor"></div>
           </section>

@@ -70,7 +70,7 @@ def test_panel_open_column_rules():
     assert ".candidate-list-layout.panel-open" in media_block
     assert "th:nth-child(3)" in media_block and "td:nth-child(3)" in media_block
     assert "th:nth-child(6)" in media_block and "td:nth-child(6)" in media_block
-    assert "th:nth-child(9)" in media_block and "td:nth-child(9)" in media_block
+    assert "th:nth-child(8)" in media_block and "td:nth-child(8)" in media_block
     assert "display: none" in media_block
 
     # Verifies JS toggles panel-open class on open and close

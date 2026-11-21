@@ -588,14 +588,7 @@ function renderQuickView(item) {
   const met = criteria.filter((criterion) => criterion.status === "met").length;
   byId("quick-view-fit-percent").textContent =
     fit.percent === null || fit.percent === undefined ? "—" : `${fit.percent}%`;
-  byId("quick-view-fit-count").textContent = `${met}/${criteria.length} tiêu chí cơ bản đạt`;
-  byId("quick-view-fit-strip").replaceChildren(...criteria.map((criterion) => {
-    const state = criterion.status === "met" ? "Đạt" :
-      criterion.status === "not_met" ? "Chưa đạt" : "Chưa rõ";
-    const block = make("span", state, `fit-block ${criterion.status}`);
-    block.setAttribute("aria-label", `${criterion.label}: ${state}`);
-    return block;
-  }));
+  byId("quick-view-fit-count").textContent = `${met}/${criteria.length} tiêu chí cơ bản đạt.`;
 
   if (item.ai_result) {
     byId("quick-view-ai-summary").textContent = item.ai_result.summary;
@@ -642,7 +635,7 @@ function renderQuickView(item) {
     if (criterion.value) reason.prepend(make("span", criterion.value));
     if (criterion.requirement) reason.append(make("small", `yêu cầu ${criterion.requirement}`));
     const status = make("td", `${symbol} ${state}`, `criterion-status ${criterion.status}`);
-    row.append(label, reason, status);
+    row.append(label, status, reason);
     return row;
   }) : (() => {
     const row = make("tr");
@@ -802,25 +795,31 @@ function renderList(data) {
           : `${item.years_experience} năm`
     );
     cell(row, "Khoảng cách", item.distance_km === null ? "Không xác định" : `~${item.distance_km} km`);
-    const fit = item.fit || { percent: null, met: 0, known: 0, unknown: 0 };
+    const fit = item.fit || { percent: null, met: 0, known: 0, unknown: 0, criteria: [] };
     const fitReason = fit.known === 0 && fit.unknown === 0
       ? "Chưa có tiêu chí cho vị trí này" : "Chưa đủ dữ liệu";
-    const fitText = fit.percent === null ? "—" : `${fit.percent}% · ${fit.met}/${fit.known}`;
-    const fitValue = chip(fitText, fitChipType(fit.percent));
-    if (fit.percent === null) fitValue.title = fitReason;
+    const criteria = Array.isArray(fit.criteria) ? fit.criteria : [];
+    const fitValue = make("div", undefined, "criteria-summary");
     const fitStrip = make("span", undefined, "list-fit-strip");
-    const notMet = Math.max(0, fit.known - fit.met);
     fitStrip.setAttribute("role", "img");
-    fitStrip.setAttribute("aria-label",
-      `${fit.met} đạt, ${notMet} chưa đạt, ${fit.unknown} chưa rõ`);
-    for (const [state, count] of [["met", fit.met], ["not_met", notMet], ["unknown", fit.unknown]]) {
-      for (let number = 0; number < count; number += 1) {
-        fitStrip.append(make("i", undefined, state));
-      }
+    fitStrip.setAttribute("aria-label", criteria.map((criterion) => {
+      const state = criterion.status === "met" ? "đạt" :
+        criterion.status === "not_met" ? "chưa đạt" : "chưa rõ";
+      return `${criterion.label}: ${state}`;
+    }).join(", "));
+    for (const criterion of criteria) {
+      const state = criterion.status === "met" ? "đạt" :
+        criterion.status === "not_met" ? "chưa đạt" : "chưa rõ";
+      const block = make("i", undefined, criterion.status);
+      block.setAttribute("title", `${criterion.label}: ${state}`);
+      fitStrip.append(block);
     }
-    cell(row, "% đáp ứng", fitValue);
-    const fitCell = row.children[row.children.length - 1];
-    if (fitCell && fitStrip.children.length) fitCell.append(fitStrip);
+    if (criteria.length) fitValue.append(fitStrip, make("span", `${fit.met}/${criteria.length}`));
+    else {
+      fitValue.append(make("span", "—"));
+      fitValue.setAttribute("title", fitReason);
+    }
+    cell(row, "Tiêu chí", fitValue);
     const aiFit = item.ai_fit || { percent: null };
     const aiText = aiFit.percent === null ? "—" : `${aiFit.percent}%`;
     const aiValue = chip(aiText, fitChipType(aiFit.percent));
@@ -829,19 +828,16 @@ function renderList(data) {
     const documents = make("div", undefined, "document-summary");
     const done = item.doc_done ?? 0;
     const total = item.doc_total ?? 0;
-    documents.append(make("span", `${done}/${total} giấy tờ`));
-    if (total === 0) documents.append(chip("Chưa có quy định", "neutral"));
-    else if (done >= total) documents.append(chip("Đủ", "ok"));
-    else documents.append(chip("Thiếu", "warn"));
+    const needs = Array.isArray(item.needs) ? item.needs : [];
+    const missing = needs.map((code) => documentLabels.get(code) || "Cần xem thủ công");
+    if (total === 0) documents.append(make("span", "Chưa có quy định", "neutral"));
+    else if (done >= total && !missing.length) documents.append(make("span", "Đủ hồ sơ", "ok"));
+    else documents.append(make("span", `Thiếu ${missing.join(", ")}`, "warn"));
     cell(
       row,
       "Hồ sơ",
       documents
     );
-    const needs = Array.isArray(item.needs) ? item.needs : [];
-    cell(row, "Cần làm", needs.length
-      ? needs.map((code) => documentLabels.get(code) || "Cần xem thủ công").join(", ")
-      : "Không cần bổ sung");
     cell(
       row,
       "Đánh giá",
@@ -2602,7 +2598,7 @@ function updateSortHeadings() {
 
 const listHeadings = document.querySelectorAll(".table-scroll thead th");
 for (const [index, field, label] of [
-  [2, "years", "Kinh nghiệm"], [4, "fit", "% đáp ứng"]
+  [2, "years", "Kinh nghiệm"], [4, "fit", "Tiêu chí"]
 ]) {
   const heading = listHeadings[index];
   const control = make("button", label, "sort-heading");
