@@ -538,6 +538,19 @@ h1 {
   height: 20px;
 }
 
+.ai-batch-rerun {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px;
+  min-height: 44px;
+  align-items: center;
+}
+
+.ai-batch-rerun input {
+  width: 20px;
+  height: 20px;
+}
+
 .ai-result {
   min-width: 0;
   overflow-wrap: anywhere;
