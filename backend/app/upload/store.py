@@ -504,6 +504,27 @@ class UploadStore:
         return tuple(item["candidate_code"] for item in meta.get("candidate_records", [])
             if item.get("candidate_code") and item["candidate_code"] not in saved)
 
+    def list_positions(self) -> list[str]:
+        """Return positions from valid sessions without exposing the storage root."""
+        found = set()
+        try:
+            self.ensure_available()
+            if not self.root.is_dir() or self.root.is_symlink():
+                return []
+            for path in self.root.iterdir():
+                if not valid_id(path.name):
+                    continue
+                try:
+                    _, meta = self.get_session(path.name, touch=False)
+                    found.update(item["position"] for item in meta.get("candidate_records", [])
+                        if isinstance(item, dict) and isinstance(item.get("position"), str)
+                        and item["position"])
+                except UploadError:
+                    continue
+        except (OSError, UploadError):
+            return []
+        return sorted(found)
+
     def save_ai_fit(self, session_id: str, candidate_id: str, fit: dict) -> None:
         """Keep the latest accepted estimate only inside its upload session."""
         with _lock(f"{self.root}/{session_id}"):

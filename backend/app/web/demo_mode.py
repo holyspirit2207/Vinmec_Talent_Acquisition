@@ -16,7 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
-from app.upload.store import UploadStore
+from app.storage import UploadStorage
 from app.web.staff_auth import FailureLimiter, allowed_font_path, login_response
 
 COOKIE = "vinmec_demo_session"
@@ -133,7 +133,7 @@ def _signed(payload: bytes, key: bytes) -> bytes:
     return payload + MARKER_PREFIX + hmac.new(key, payload, hashlib.sha256).hexdigest().encode() + b"\n"
 
 
-async def _load(store: UploadStore, session_id: str, dataset: Path, key: bytes) -> None:
+async def _load(store: UploadStorage, session_id: str, dataset: Path, key: bytes) -> None:
     store.create_session(session_id=session_id, persistent=True)
     sheet = dataset / "GIA-ung-vien-Vinmec.xlsx"
     payload = _signed(sheet.read_bytes(), key)
@@ -146,7 +146,7 @@ async def _load(store: UploadStore, session_id: str, dataset: Path, key: bytes) 
                 _BytesStream(payload), str(len(payload)))
 
 
-def _run_load(store: UploadStore, session_id: str, dataset: Path, key: bytes) -> None:
+def _run_load(store: UploadStorage, session_id: str, dataset: Path, key: bytes) -> None:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -162,7 +162,7 @@ def _run_load(store: UploadStore, session_id: str, dataset: Path, key: bytes) ->
     if errors: raise errors[0]
 
 
-def preload_demo(settings) -> str:
+def preload_demo(settings, store: UploadStorage) -> str:
     data_dir = Path(settings.data_dir)
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     if hasattr(data_dir, "chmod"):
@@ -176,7 +176,6 @@ def preload_demo(settings) -> str:
     if rules.is_file():
         (data_dir / rules.name).write_bytes(rules.read_bytes())
     session_id = demo_session_id(settings)
-    store = UploadStore(data_dir)
     try:
         store.get_session(session_id, touch=False)
     except Exception:

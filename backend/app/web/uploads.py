@@ -10,7 +10,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.upload.candidates import candidate_listing, listing_from_records
 from app.upload.form_mapping import FormMappingError
-from app.upload.store import UploadError, UploadStore, valid_id
+from app.storage import UploadStorage
+from app.upload.store import UploadError, valid_id
 
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
@@ -30,9 +31,9 @@ def _validate_ids(session_id: str | None = None, file_id: str | None = None) -> 
         raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
 
 
-def _store(request: Request) -> UploadStore:
+def _store(request: Request) -> UploadStorage:
+    store = request.app.state.storage.uploads
     if request.app.state.settings.demo_mode:
-        store = UploadStore(request.app.state.settings.data_dir)
         store.ensure_available()
         return store
     peer = request.client.host if request.client else ""
@@ -56,7 +57,6 @@ def _store(request: Request) -> UploadStore:
         raise UploadError(415, "unsupported_media_type", "Content-Type không được hỗ trợ")
     if not request.app.state.settings.ui_real_data_enabled:
         raise UploadError(403, "real_data_disabled", "Tính năng dữ liệu thật chưa được bật")
-    store = UploadStore(request.app.state.settings.data_dir)
     store.ensure_available()
     store.sweep_expired()
     return store
