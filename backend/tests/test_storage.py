@@ -1,10 +1,10 @@
 """Regression coverage for the replaceable application storage boundary."""
 
 from pathlib import Path
-from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+from app.ai.budget import BudgetResult
 from app.config import Settings
 from app.main import create_app
 from app.storage import LocalStorage
@@ -24,21 +24,63 @@ def test_web_and_main_do_not_construct_stores_or_read_store_roots():
     assert violations == []
 
 
-class TrackingStore:
-    def __init__(self, wrapped):
-        self.wrapped = wrapped
+class ReplacementUploads:
+    def __init__(self):
         self.calls = []
+        self.meta = {"files": {}, "candidate_records": []}
 
-    def __getattr__(self, name):
-        value = getattr(self.wrapped, name)
-        if not callable(value):
-            return value
+    def purge_all(self): self.calls.append("purge_all")
+    def ensure_available(self): self.calls.append("ensure_available")
+    def sweep_expired(self): self.calls.append("sweep_expired")
+    def create_session(self, *, session_id=None, persistent=False):
+        self.calls.append("create_session")
+        self.meta["candidate_records"] = [_record()]
+        return {"session_id": session_id or "a" * 32}
+    def get_session(self, _session_id, *, touch=True):
+        self.calls.append("get_session")
+        return Path("replacement-session"), self.meta
+    def list_positions(self):
+        self.calls.append("list_positions")
+        return ["Điều phối"]
+    def ai_candidate_codes(self, _session_id):
+        self.calls.append("ai_candidate_codes")
+        return ("UV-00001",)
+    def ai_pending_codes(self, _session_id):
+        self.calls.append("ai_pending_codes")
+        return ("UV-00001",)
 
-        def tracked(*args, **kwargs):
-            self.calls.append(name)
-            return value(*args, **kwargs)
 
-        return tracked
+class ReplacementEvaluations:
+    def __init__(self): self.calls = []
+    def snapshot(self):
+        self.calls.append("snapshot")
+        return None, {}
+    def effective(self, record, _snapshot):
+        self.calls.append("effective")
+        return record.get("cv_evaluation") or None, "sheet"
+    def update(self, _record, value):
+        self.calls.append("update")
+        return value, "saved"
+
+
+class ReplacementRules:
+    def __init__(self): self.calls = []
+    def load(self):
+        self.calls.append("load")
+        return {"blocks": {}, "positions": {}, "aliases": {}}
+
+
+class ReplacementStorage:
+    def __init__(self):
+        self.uploads = ReplacementUploads()
+        self.evaluations = ReplacementEvaluations()
+        self.rules = ReplacementRules()
+        self.ai_budget = None
+        self.demo_prepares = []
+
+    def prepare_demo(self, key, rules_source):
+        self.demo_prepares.append((key, rules_source))
+
 
 
 def _record():
@@ -52,18 +94,9 @@ def _record():
 
 def test_replacement_entry_point_is_used_across_required_routes(tmp_path):
     settings = Settings(data_dir=tmp_path, ui_real_data_enabled=True)
-    local = LocalStorage(settings)
-    storage = SimpleNamespace(
-        uploads=TrackingStore(local.uploads),
-        evaluations=TrackingStore(local.evaluations),
-        rules=TrackingStore(local.rules),
-        ai_budget=None,
-    )
+    storage = ReplacementStorage()
     app = create_app(settings, storage=storage)
-    session_id = local.uploads.create_session()["session_id"]
-    session, meta = local.uploads.get_session(session_id, touch=False)
-    meta["candidate_records"] = [_record()]
-    local.uploads._write_meta(session, meta)
+    session_id = storage.uploads.create_session()["session_id"]
     async def loopback(scope, receive, send):
         if scope["type"] == "http":
             scope = {**scope, "client": ("127.0.0.1", 50000)}
@@ -96,6 +129,54 @@ def test_local_entry_point_preserves_stores_and_filters_symlink_sessions(tmp_pat
     session, meta = storage.uploads.get_session(session_id, touch=False)
     meta["candidate_records"] = [{"position": "Điều dưỡng"}]
     storage.uploads._write_meta(session, meta)
-    (tmp_path / ("f" * 32)).symlink_to(session, target_is_directory=True)
+    (tmp_path / "uploads" / ("f" * 32)).symlink_to(session, target_is_directory=True)
 
     assert storage.uploads.list_positions() == ["Điều dưỡng"]
+
+
+def test_replacement_storage_handles_demo_persistence_without_local_writes(tmp_path):
+    from app.web.demo_mode import preload_demo
+
+    storage = ReplacementStorage()
+    settings = Settings(data_dir=tmp_path / "unused", demo_mode=True,
+        demo_password="synthetic-password", demo_secret="s" * 32)
+
+    preload_demo(settings, storage)
+
+    assert len(storage.demo_prepares) == 1
+    key, rules_source = storage.demo_prepares[0]
+    assert len(key) == 32 and rules_source.name == "completeness_rules.json"
+    assert not settings.data_dir.exists()
+
+
+class Budget:
+    ready = True
+
+    def __init__(self): self.reservations = 0
+    def reserve(self, _candidate_id, _upload_id, _token_count):
+        self.reservations += 1
+        return BudgetResult(True, "a" * 32, "")
+    def finish(self, _reservation, _upload_id, _success, _latency_bucket="none"):
+        return BudgetResult(True, "", "")
+
+
+def test_ai_budget_compatibility_alias_is_live_and_used_by_routes(tmp_path):
+    storage = ReplacementStorage()
+    first, second = Budget(), Budget()
+    storage.ai_budget = first
+    app = create_app(Settings(data_dir=tmp_path, ai_enabled=True),
+        ai_client=lambda _request: "OK", storage=storage)
+
+    app.state.ai_budget = second
+    assert storage.ai_budget is second
+    storage.ai_budget = first
+    assert app.state.ai_budget is first
+    async def loopback(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("127.0.0.1", 50000)}
+        await app(scope, receive, send)
+    response = TestClient(loopback, base_url="http://127.0.0.1:8000").post(
+        "/api/ui/ai/test-connection", json={})
+
+    assert response.status_code == 200
+    assert first.reservations == 1 and second.reservations == 0

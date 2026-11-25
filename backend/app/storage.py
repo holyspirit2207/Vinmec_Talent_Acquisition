@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+import stat
 from typing import Any, AsyncIterable, Protocol
 
-from .ai.budget import BudgetStore
+from starlette.datastructures import State
+
+from .ai.budget import BudgetResult, BudgetStore
+from .ai.synthetic_gate import KEY_FILENAME
 from .config import Settings
 from .upload.evaluation_store import EvaluationStore
 from .upload.rules_store import RulesStore
@@ -53,8 +57,10 @@ class RulesStorage(Protocol):
 
 class AIBudgetStorage(Protocol):
     ready: bool
-    def reserve(self, *args): ...
-    def finish(self, *args): ...
+    def reserve(self, candidate_id: object, upload_id: object,
+            token_count: object) -> BudgetResult: ...
+    def finish(self, reservation: object, upload_id: object, success: object,
+            latency_bucket: object = "none") -> BudgetResult: ...
 
 
 class Storage(Protocol):
@@ -62,12 +68,29 @@ class Storage(Protocol):
     evaluations: EvaluationStorage
     rules: RulesStorage
     ai_budget: AIBudgetStorage | None
+    def prepare_demo(self, key: bytes, rules_source: Path) -> None: ...
+
+
+class StorageState(State):
+    """Application state with a live compatibility alias for the AI budget."""
+
+    def __setattr__(self, key, value):
+        if key == "ai_budget":
+            self.storage.ai_budget = value
+            return
+        super().__setattr__(key, value)
+
+    def __getattr__(self, key):
+        if key == "ai_budget":
+            return self.storage.ai_budget
+        return super().__getattr__(key)
 
 
 class LocalStorage:
     """The current local-file stores, grouped behind one replaceable object."""
 
     def __init__(self, settings: Settings, *, ai_budget=None):
+        self.data_dir = Path(settings.data_dir)
         self.uploads = UploadStore(settings.data_dir)
         self.evaluations = EvaluationStore(settings.data_dir)
         self.rules = RulesStore(settings.data_dir)
@@ -76,3 +99,13 @@ class LocalStorage:
                 and settings.ai_monthly_token_cap is not None):
             self.ai_budget = BudgetStore(
                 settings.data_dir, settings.ai_monthly_token_cap, time.time)
+
+    def prepare_demo(self, key: bytes, rules_source: Path) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if hasattr(self.data_dir, "chmod"):
+            self.data_dir.chmod(stat.S_IRWXU)
+        key_path = self.data_dir / KEY_FILENAME
+        key_path.write_bytes(key)
+        key_path.chmod(0o600)
+        if rules_source.is_file():
+            (self.data_dir / rules_source.name).write_bytes(rules_source.read_bytes())

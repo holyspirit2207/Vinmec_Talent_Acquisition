@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import hmac
 from pathlib import Path
-import stat
 import threading
 import time
 from urllib.parse import parse_qs
@@ -15,8 +14,8 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
-from app.storage import UploadStorage
+from app.ai.synthetic_gate import MARKER_PREFIX
+from app.storage import Storage, UploadStorage
 from app.web.staff_auth import FailureLimiter, allowed_font_path, login_response
 
 COOKIE = "vinmec_demo_session"
@@ -162,23 +161,15 @@ def _run_load(store: UploadStorage, session_id: str, dataset: Path, key: bytes) 
     if errors: raise errors[0]
 
 
-def preload_demo(settings, store: UploadStorage) -> str:
-    data_dir = Path(settings.data_dir)
-    data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if hasattr(data_dir, "chmod"):
-        data_dir.chmod(stat.S_IRWXU)
+def preload_demo(settings, storage: Storage) -> str:
     key = hmac.new(_secret(settings), b"vinmec-demo-synthetic-key", hashlib.sha256).digest()
-    key_path = data_dir / KEY_FILENAME
-    key_path.write_bytes(key)
-    key_path.chmod(0o600)
     dataset = Path(__file__).resolve().parents[3] / "demo" / "dataset"
     rules = dataset / "completeness_rules.json"
-    if rules.is_file():
-        (data_dir / rules.name).write_bytes(rules.read_bytes())
+    storage.prepare_demo(key, rules)
     session_id = demo_session_id(settings)
     try:
-        store.get_session(session_id, touch=False)
+        storage.uploads.get_session(session_id, touch=False)
     except Exception:
-        _run_load(store, session_id, dataset, key)
+        _run_load(storage.uploads, session_id, dataset, key)
     settings.demo_session_id = session_id
     return session_id
