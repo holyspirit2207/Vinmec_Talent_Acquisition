@@ -553,7 +553,7 @@ function renderEvaluationEditor(id, item, quickViewValue) {
   function show(value, source) {
     input.value = value || "";
     reset.hidden = source !== "saved";
-    note.textContent = reset.hidden ? "" : "Đã lưu trên máy này";
+    note.textContent = reset.hidden ? "" : "Đã lưu";
     if (quickViewValue) quickViewValue.textContent = value || "Chưa đánh giá";
   }
   show(item.cv_evaluation, item.evaluation_source);

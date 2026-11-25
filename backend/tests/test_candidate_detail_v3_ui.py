@@ -96,7 +96,7 @@ def test_wide_layout_and_narrow_stack_are_explicit():
 
 
 def test_evaluation_ai_and_security_banner_contracts_remain():
-    assert "Lưu trên máy này · chưa đồng bộ lên Smartsheet" in HTML
+    assert "Chưa đồng bộ lên Smartsheet" in HTML
     assert 'byId("hr-evaluation-storage-note").hidden = demoMode' in SCRIPT
     assert 'aiTab.setAttribute("aria-disabled", "true")' in SCRIPT and "aiTab.disabled = true" in SCRIPT
     assert 'class="no-auth"' in HTML

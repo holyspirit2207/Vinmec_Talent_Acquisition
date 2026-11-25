@@ -15,7 +15,7 @@ def test_both_views_use_the_labeled_keyboard_accessible_editor():
     assert 'input.setAttribute("list", "hr-evaluation-suggestions")' in EDITOR
     assert 'make("label", "Đánh giá CV")' in EDITOR and "label.htmlFor = input.id" in EDITOR
     assert 'event.key === "Enter"' in EDITOR
-    for label in ("Lưu", "Dùng giá trị trong bảng tính", "Đã lưu trên máy này",
+    for label in ("Lưu", "Dùng giá trị trong bảng tính", "Đã lưu",
                   "Phù hợp, mời phỏng vấn", "Chưa có nhu cầu vị trí này", "Không phù hợp"):
         assert label in JS
     assert "data.facets.cv_evaluation" in JS
@@ -35,5 +35,11 @@ def test_editor_uses_text_nodes_and_disables_demo_writes():
 
 def test_hr_evaluation_note_matches_storage():
     assert "Nguồn: Smartsheet · chỉ đọc" not in HTML
-    assert "Lưu trên máy này · chưa đồng bộ lên Smartsheet" in HTML
+    assert "Chưa đồng bộ lên Smartsheet" in HTML
     assert 'byId("hr-evaluation-storage-note").hidden = demoMode' in EDITOR
+
+
+def test_evaluation_copy_does_not_claim_values_are_saved_on_this_machine():
+    content = HTML + JS
+    assert "Đã lưu trên máy này" not in content
+    assert "Lưu trên máy này · chưa đồng bộ lên Smartsheet" not in content

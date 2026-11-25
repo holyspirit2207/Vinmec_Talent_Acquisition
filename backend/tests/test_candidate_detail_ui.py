@@ -118,7 +118,7 @@ def test_detail_view_writes_nothing(tmp_path):
 @pytest.mark.parametrize("needle", [
     'id="detail-view"', 'role="tablist" aria-label="Loại tài liệu"',
     '["Trang trước", "‹"]', 'setAttribute("aria-live", "polite")',
-    "Lưu trên máy này · chưa đồng bộ lên Smartsheet",
+    "Chưa đồng bộ lên Smartsheet",
     'byId("hr-evaluation-storage-note").hidden = demoMode', "#page=${pdfPage}&zoom=${pdfZoom}",
 ])
 def test_detail_ui_contains_approved_accessible_controls(needle):
