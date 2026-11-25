@@ -179,7 +179,12 @@ class UploadStore:
         try:
             self._regular(session / "meta.json")
             with self._open_session_file(session, ("meta.json",), os.O_RDONLY) as handle:
-                return json.loads(handle.read().decode("utf-8"))
+                meta = json.loads(handle.read().decode("utf-8"))
+            if meta.get("database_saved"):
+                raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+            return meta
+        except UploadError:
+            raise
         except (OSError, ValueError, TypeError):
             raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
 
@@ -225,8 +230,15 @@ class UploadStore:
             self.sweep_expired()
             self.root.mkdir(parents=True, exist_ok=True)
             self._chmod(self.root, stat.S_IRWXU)
-            live = [path for path in self.root.iterdir() if valid_id(path.name)
-                and not path.is_symlink() and path.is_dir()]
+            live = []
+            for path in self.root.iterdir():
+                if not valid_id(path.name) or path.is_symlink() or not path.is_dir():
+                    continue
+                try:
+                    if not self._read_meta(path).get("persistent"):
+                        live.append(path)
+                except UploadError:
+                    continue
             if len(live) >= MAX_LIVE_SESSIONS:
                 raise UploadError(409, "too_many_sessions", "Đã đạt giới hạn phiên tải lên")
             session_id = session_id or uuid4().hex
@@ -669,6 +681,15 @@ class UploadStore:
                             try:
                                 meta = self._read_meta(self._session(path.name))
                             except UploadError:
+                                try:
+                                    with self._open_session_file(path, ("meta.json",),
+                                            os.O_RDONLY) as handle:
+                                        marker = json.loads(handle.read().decode("utf-8"))
+                                except (OSError, ValueError, TypeError, UploadError):
+                                    marker = {}
+                                if isinstance(marker, dict) and marker.get("database_saved"):
+                                    # DATABASE_URL may have been removed; keep its local files.
+                                    continue
                                 meta = {}
                             if not isinstance(meta, dict) or not meta.get("persistent"):
                                 self._delete(path)

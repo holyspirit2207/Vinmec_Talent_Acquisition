@@ -210,6 +210,15 @@ def test_delete_session_restores_complete_upload_and_session_state():
     assert "Đã xoá phiên và toàn bộ tệp đã tải lên." in JS
 
 
+def test_saved_uploads_have_truthful_retention_open_and_confirmed_delete_ui():
+    for marker in ('id="saved-uploads"', 'id="saved-upload-list"',
+            "Đã lưu · giữ đến khi bạn xoá", "loadSavedUploads", "applicant_count"):
+        assert marker in HTML + JS
+    assert JS.count("Xác nhận xoá vĩnh viễn") >= 2
+    assert "Tệp tải lên tạm thời trên máy này" in HTML
+    assert "Bộ hồ sơ giả lập này đã lưu trong cơ sở dữ liệu" in JS
+
+
 def test_update_time_only_follows_successful_upload_and_retention_is_separate():
     assert 'id="updated-at" hidden' in HTML
     assert "Tự xoá sau 60 phút không dùng" in HTML
