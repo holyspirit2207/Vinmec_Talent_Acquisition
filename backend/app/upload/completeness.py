@@ -130,17 +130,20 @@ def validate_rules(value: object, *, defaults: bool = False) -> Mapping:
         folded_aliases[a] = folded_positions[t]
     return MappingProxyType({**sections, "aliases": MappingProxyType(folded_aliases)})
 
-def load_rules(data_dir: Path | str) -> Mapping:
+def load_rules(data_dir: Path | str, stored: bytes | None = None) -> Mapping:
     try:
         defaults = validate_rules(json.loads(Path(__file__).with_name("completeness_defaults.json").read_text(encoding="utf-8")), defaults=True)
-        path = Path(data_dir) / "completeness_rules.json"
-        try:
-            descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        except FileNotFoundError:
-            overrides = validate_rules({"blocks": {}, "positions": {}, "aliases": {}})
+        if stored is None:
+            path = Path(data_dir) / "completeness_rules.json"
+            try:
+                descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            except FileNotFoundError:
+                overrides = validate_rules({"blocks": {}, "positions": {}, "aliases": {}})
+            else:
+                with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+                    overrides = validate_rules(json.load(handle))
         else:
-            with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
-                overrides = validate_rules(json.load(handle))
+            overrides = validate_rules(json.loads(stored.decode("utf-8")))
         return MappingProxyType({"blocks": MappingProxyType({**defaults["blocks"], **overrides["blocks"]}), "positions": overrides["positions"], "aliases": overrides["aliases"]})
     except CompletenessConfigError: raise
     except (OSError, UnicodeError, json.JSONDecodeError, TypeError): raise CompletenessConfigError()

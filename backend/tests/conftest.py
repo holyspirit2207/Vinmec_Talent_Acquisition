@@ -20,6 +20,7 @@ def isolate_test_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         "DATA_DIR",
         "SOURCE_XLSX_PATH",
         "ATTACHMENTS_DIR",
+        "DATABASE_URL",
     )
     for key in list(os.environ):
         if key.startswith(prefixes):

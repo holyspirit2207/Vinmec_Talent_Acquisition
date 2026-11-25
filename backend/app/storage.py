@@ -41,6 +41,7 @@ class UploadStorage(Protocol):
     def delete_session(self, session_id: str) -> None: ...
     def sweep_expired(self, *, now: float | None = None) -> None: ...
     def purge_all(self) -> None: ...
+    def synthetic_sheet(self, session_id: str) -> bool: ...
 
 
 class EvaluationStorage(Protocol):
@@ -109,3 +110,10 @@ class LocalStorage:
         key_path.chmod(0o600)
         if rules_source.is_file():
             (self.data_dir / rules_source.name).write_bytes(rules_source.read_bytes())
+
+
+def build_storage(settings: Settings, *, ai_budget=None) -> Storage:
+    if settings.database_url is not None and not settings.demo_mode:
+        from .db import DatabaseStorage
+        return DatabaseStorage(settings, ai_budget=ai_budget)
+    return LocalStorage(settings, ai_budget=ai_budget)

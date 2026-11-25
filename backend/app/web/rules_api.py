@@ -29,6 +29,7 @@ def get_rules(request: Request):
         return {"rules": rules, "aliases": rules["aliases"], "positions": request.app.state.storage.uploads.list_positions(),
             "read_only": not request.app.state.settings.ui_real_data_enabled}
     except CompletenessConfigError as exc: return _error(exc.code, 500)
+    except RulesStoreError as exc: return _error(exc.code, 503)
 
 @router.put("")
 async def put_rules(request: Request):

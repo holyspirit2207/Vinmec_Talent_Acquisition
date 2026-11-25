@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .config import Settings, get_settings
-from .storage import LocalStorage, Storage, StorageState
+from .storage import Storage, StorageState, build_storage
 from .web.guard import LoopbackGuardMiddleware
 from .web.demo_mode import DemoAuthMiddleware, DemoReadOnlyMiddleware, preload_demo
 from .web.staff_auth import StaffAuthMiddleware
@@ -50,7 +50,7 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
     app = FastAPI(title="Recruitment Dossier API", version="0.1.0")
     app.state = StorageState()
     app.state.settings = settings or get_settings()
-    app.state.storage = storage or LocalStorage(app.state.settings, ai_budget=ai_budget)
+    app.state.storage = storage or build_storage(app.state.settings, ai_budget=ai_budget)
     app.state.job_manager = JobManager(app.state.settings)
     app.state.ai_fake_client = ai_client
     app.state.smartsheet_transport = smartsheet_transport
