@@ -25,6 +25,12 @@ def _update(request, code, session_id, value):
         if item["candidate_code"] == code), None)
     if record is None:
         return _error("candidate_not_found", 404)
+    if getattr(request.app.state.storage.evaluations, "database", False):
+        try:
+            if not store.synthetic_sheet(session_id):
+                return _error("database_synthetic_only", 403)
+        except UploadError:
+            return _error("database_synthetic_only", 403)
     try:
         evaluation, source = request.app.state.storage.evaluations.update(record, value)
     except EvaluationError as exc:

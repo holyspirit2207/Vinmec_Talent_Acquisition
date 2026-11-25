@@ -22,8 +22,17 @@ US and EU are the only supported regions; unsupported regions fail configuration
 
 `app.storage.LocalStorage` is built from `Settings` and kept at `app.state.storage`.
 Upload sessions, HR evaluations, completeness rules, and AI budget/audit access used by the web
-application go through its typed operation-specific interfaces. The implementation remains the
-same local files; their layout, formats, permissions, locks, expiry, and startup purge are unchanged.
+application go through its typed operation-specific interfaces. Without `DATABASE_URL`, the
+implementation remains the same local files; their layout, formats, permissions, locks, expiry,
+and startup purge are unchanged.
+
+When `DATABASE_URL` is configured outside demo mode, only HR evaluation entries and completeness
+rules use PostgreSQL. Upload sessions, applicant rows, attachments, the evaluation identity HMAC
+key, and AI budget/audit data stay local. Evaluation lookup fetches stored digests and matches them
+locally, so applicant identity fields are never query parameters or database values. Database
+writes are allowed only for sheets that pass the existing synthetic marker check. The two `vta_`
+tables are created idempotently at startup; there is no ORM, migration, pool, local-data copy, or
+fallback to local value files. Remote connections require an explicit safe TLS mode.
 
 This phase deliberately preserves local path and open-handle signatures. A future Blob-backed
 implementation must replace `UploadStorage.get_session` (session `Path`), `find_file` (open file

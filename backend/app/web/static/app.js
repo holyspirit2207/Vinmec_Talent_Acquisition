@@ -575,7 +575,9 @@ function renderEvaluationEditor(id, item, quickViewValue) {
     } catch (error) {
       status.textContent = error.message === "invalid_evaluation"
         ? "Đánh giá không hợp lệ. Để bỏ giá trị đã lưu, chọn Dùng giá trị trong bảng tính."
-        : error.message;
+        : error.message === "database_synthetic_only"
+          ? "Chỉ có thể lưu vào cơ sở dữ liệu với bộ hồ sơ giả lập đã được xác minh."
+          : error.message;
     } finally {
       save.disabled = reset.disabled = input.disabled = false;
       if (editor.contains(input) && !editor.closest("[hidden]") && document.activeElement === document.body) {

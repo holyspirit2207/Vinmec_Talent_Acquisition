@@ -463,6 +463,17 @@ class UploadStore:
             except OSError:
                 raise UploadError(404, "file_not_found", "Không tìm thấy tệp")
 
+    def synthetic_sheet(self, session_id: str) -> bool:
+        from app.ai.synthetic_gate import verify_synthetic_file
+        session, meta = self.get_session(session_id, touch=False)
+        sheet = next((item for item in meta["files"].values()
+            if item["kind"] == "sheet" and item.get("state", "ready") == "ready"), None)
+        if sheet is None:
+            return False
+        path = session / "sheet" / f"{sheet['file_id']}{sheet['extension']}"
+        self._regular(path)
+        return verify_synthetic_file(path, self.root.parent).allowed
+
     def ai_sources(self, session_id: str, candidate_id: str) -> tuple[Path | None, Path | None, dict]:
         """Resolve one candidate's sheet and first CV using server-owned metadata only."""
         from app.upload.completeness import type_documents

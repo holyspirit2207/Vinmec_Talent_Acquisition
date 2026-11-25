@@ -17,6 +17,7 @@ from app.contracts import (CandidateAIFit, CandidateChecklistFile, CandidateChec
 from app.upload.candidates import attachment_owner
 from app.upload.completeness import CompletenessConfigError, completeness, fold, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience
+from app.upload.evaluation_store import EvaluationError
 from app.upload.fit_basic import FitResult, calculate_fit
 from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, valid_id
 
@@ -210,7 +211,10 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
     codes = [record["candidate_code"] for record in records]
-    evaluations = request.app.state.storage.evaluations.snapshot()
+    try:
+        evaluations = request.app.state.storage.evaluations.snapshot()
+    except EvaluationError:
+        return _error(503, "evaluation_store_unavailable")
     entries = []
     for record in records:
         files = [item for item in attachments
@@ -336,7 +340,10 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         min_experience_years=rule["min_experience_years"] if rule else None,
         min_education=rule["min_education"] if rule else None)
 
-    evaluations = request.app.state.storage.evaluations.snapshot()
+    try:
+        evaluations = request.app.state.storage.evaluations.snapshot()
+    except EvaluationError:
+        return _error(503, "evaluation_store_unavailable")
     cv_evaluation, evaluation_source = request.app.state.storage.evaluations.effective(
         record, evaluations)
     detail = CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],

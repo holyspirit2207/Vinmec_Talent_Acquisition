@@ -15,6 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["httpx>=0.28,<1", "jsonschema>=4.19,<5", "pytest>=8,<9"]
+db = ["psycopg[binary]>=3.2,<4"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,208 @@
+"""Real PostgreSQL and fail-closed database storage coverage for issue #206."""
+
+from concurrent.futures import ThreadPoolExecutor
+import builtins
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+import pytest
+
+from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
+from app.config import Settings
+from app.db import DatabaseConfigurationError, DatabaseStorage, _Database
+from app.main import create_app
+from app.storage import LocalStorage, build_storage
+from app.upload.completeness import CompletenessConfigError
+from app.upload.evaluation_store import EvaluationError
+from app.upload.rules_store import RulesStore
+from tests.test_form_import_real_shapes import _make_xlsx
+from app.upload.form_mapping import BLOCK, FORM_HEADERS, HOSPITAL, NAME, SUBMITTED_DATE
+
+
+SAVED = "Phù hợp, mời phỏng vấn"
+RECORD = {"candidate_code": "UV-00001", "full_name": "Ứng viên Giả Lập",
+    "submitted_date": "2026-01-02", "position": "Điều phối", "hospital": "Bệnh viện Giả",
+    "block": "Hỗ trợ", "department": "Phòng", "experience_years": 1,
+    "highest_degree": "", "practising_certificate": None, "consent": True,
+    "cv_evaluation": "", "interview_result": "", "experience_summary": ""}
+RULES = {"blocks": {"Hỗ trợ": ["cv"]}, "positions": {}, "aliases": {}}
+
+
+@pytest.fixture(scope="module")
+def database_url():
+    value = os.environ.get("TEST_DATABASE_URL")
+    if value:
+        return value
+    if os.environ.get("REQUIRE_TEST_DATABASE") == "1":
+        pytest.fail("TEST_DATABASE_URL is required")
+    pytest.skip("TEST_DATABASE_URL is not configured")
+
+
+@pytest.fixture(autouse=True)
+def empty_database(database_url):
+    database = _Database(database_url)
+    with database.connect() as connection:
+        connection.execute("TRUNCATE vta_evaluations, vta_rules")
+
+
+def _settings(data: Path, url: str) -> Settings:
+    return Settings(data_dir=data, ui_real_data_enabled=True,
+        database_url=SecretStr(url))
+
+
+def _rules_bytes(value=RULES):
+    return json.dumps(value, ensure_ascii=False).encode()
+
+
+def _client(settings):
+    app = create_app(settings)
+    async def local(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("127.0.0.1", 50000)}
+        await app(scope, receive, send)
+    return TestClient(local, base_url="http://127.0.0.1:8000")
+
+
+def _upload(api, data: Path, *, signed: bool):
+    values = {NAME: RECORD["full_name"], SUBMITTED_DATE: RECORD["submitted_date"],
+        HOSPITAL: RECORD["hospital"], BLOCK: RECORD["block"]}
+    payload = _make_xlsx(list(FORM_HEADERS),
+        [[values.get(header, "") for header in FORM_HEADERS]])
+    if signed:
+        key = b"s" * 32
+        data.mkdir(parents=True, exist_ok=True)
+        key_path = data / KEY_FILENAME
+        key_path.write_bytes(key)
+        key_path.chmod(0o600)
+        payload += MARKER_PREFIX + hmac.new(key, payload, hashlib.sha256).hexdigest().encode() + b"\n"
+    session = api.post("/api/uploads", json={}).json()["session_id"]
+    response = api.put(f"/api/uploads/{session}/sheet", params={"name": "synthetic.xlsx"},
+        content=payload, headers={"content-type": "application/octet-stream"})
+    assert response.status_code == 200
+    return session
+
+
+def test_evaluation_and_rules_persist_restart_without_local_value_files(tmp_path, database_url):
+    data = tmp_path / "data"
+    first = DatabaseStorage(_settings(data, database_url))
+    assert first.evaluations.update(RECORD, SAVED) == (SAVED, "saved")
+    first.rules.replace(_rules_bytes())
+
+    second = DatabaseStorage(_settings(data, database_url))
+    assert second.evaluations.effective(RECORD, second.evaluations.snapshot()) == (SAVED, "saved")
+    assert "Hỗ trợ" in second.rules.load()["blocks"]
+    assert not (data / "hr-evaluations.json").exists()
+    assert not (data / "completeness_rules.json").exists()
+    assert second.evaluations.update(RECORD, None) == (None, "sheet")
+    assert second.evaluations.effective(RECORD, second.evaluations.snapshot()) == (None, "sheet")
+
+
+def test_non_synthetic_api_write_is_refused_before_database_mutation(tmp_path, database_url):
+    data = tmp_path / "data"
+    with _client(_settings(data, database_url)) as api:
+        session = _upload(api, data, signed=False)
+        response = api.put(f"/api/candidates/UV-00001/evaluation?session_id={session}",
+            json={"evaluation": SAVED})
+    assert response.status_code == 403
+    assert response.json() == {"error": {"code": "database_synthetic_only"}}
+    database = _Database(database_url)
+    with database.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_evaluations").fetchone()[0] == 0
+    assert not (data / "hr-evaluations.json").exists()
+
+
+def test_synthetic_api_write_stores_digest_without_applicant_values(tmp_path, database_url):
+    data = tmp_path / "data"
+    with _client(_settings(data, database_url)) as api:
+        session = _upload(api, data, signed=True)
+        response = api.put(f"/api/candidates/UV-00001/evaluation?session_id={session}",
+            json={"evaluation": SAVED})
+    assert response.status_code == 200
+    database = _Database(database_url)
+    with database.connect() as connection:
+        row = connection.execute("SELECT digest, evaluation FROM vta_evaluations").fetchone()
+    assert len(row[0]) == 64 and row[1] == SAVED
+    assert all(value not in repr(row) for value in (
+        RECORD["full_name"], RECORD["submitted_date"], RECORD["position"], RECORD["hospital"]))
+
+
+def test_concurrent_evaluation_upserts_for_adjacent_applicants_lose_nothing(tmp_path, database_url):
+    store = DatabaseStorage(_settings(tmp_path / "data", database_url)).evaluations
+    records = [{**RECORD, "full_name": f"Ứng viên Giả {number}"} for number in range(12)]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        assert list(pool.map(lambda record: store.update(record, SAVED), records)) == \
+            [(SAVED, "saved")] * len(records)
+    snapshot = store.snapshot()
+    assert all(store.effective(record, snapshot) == (SAVED, "saved") for record in records)
+
+
+def test_corrupt_database_rules_match_corrupt_local_semantics(tmp_path, database_url):
+    database = _Database(database_url)
+    with database.connect() as connection:
+        connection.execute("INSERT INTO vta_rules (singleton, content) VALUES (true, %s)",
+            ("PRIVATE-CORRUPT",))
+    store = DatabaseStorage(_settings(tmp_path / "data", database_url))
+    with pytest.raises(CompletenessConfigError, match="completeness_config_invalid"):
+        store.rules.load()
+
+
+def test_database_defaults_do_not_migrate_adjacent_local_rules(tmp_path, database_url):
+    data = tmp_path / "data"
+    local = {"blocks": {}, "positions": {"Local only": ["cv"]}, "aliases": {}}
+    RulesStore(data).replace(_rules_bytes(local))
+    stored = DatabaseStorage(_settings(data, database_url)).rules.load()
+    assert "Local only" not in stored["positions"]
+    database = _Database(database_url)
+    with database.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_rules").fetchone()[0] == 0
+
+
+def test_database_request_failure_has_fixed_code_and_no_local_fallback(tmp_path, database_url, monkeypatch):
+    storage = DatabaseStorage(_settings(tmp_path / "data", database_url))
+    monkeypatch.setattr(storage.evaluations.db, "connect",
+        lambda: (_ for _ in ()).throw(RuntimeError("PRIVATE password=secret")))
+    with pytest.raises(EvaluationError, match="^evaluation_store_unavailable$") as caught:
+        storage.evaluations.update(RECORD, SAVED)
+    assert "PRIVATE" not in repr(caught.value)
+    assert not (tmp_path / "data" / "hr-evaluations.json").exists()
+
+
+def test_tls_override_rejection_and_errors_are_secret_safe(tmp_path, monkeypatch):
+    secret = "postgresql://user:PRIVATE@db.example.invalid/app"
+    settings = Settings.from_env({"DATABASE_URL": secret})
+    assert settings.database_url.get_secret_value() == secret
+    assert "PRIVATE" not in repr(settings) and "db.example.invalid" not in repr(settings)
+    cases = [secret, secret + "?sslmode=disable", secret + "?sslmode=require&host=127.0.0.1",
+        secret + "?sslmode=require&hostaddr=127.0.0.1", secret + "?sslmode=require&service=x"]
+    for value in cases:
+        with pytest.raises(DatabaseConfigurationError,
+                match="^database_configuration_invalid$") as caught:
+            _Database(value)
+        assert "PRIVATE" not in repr(caught.value)
+
+    original = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__", lambda name, *args, **kwargs:
+        (_ for _ in ()).throw(ImportError()) if name == "psycopg" else original(name, *args, **kwargs))
+    with pytest.raises(DatabaseConfigurationError, match="^database_driver_missing$") as caught:
+        _Database("postgresql://127.0.0.1/app")
+    assert "postgresql" not in repr(caught.value)
+
+
+def test_unreachable_startup_is_fixed_and_local_or_demo_need_no_driver(tmp_path, monkeypatch):
+    with pytest.raises(DatabaseConfigurationError, match="^database_unavailable$") as caught:
+        _Database("postgresql://127.0.0.1:1/app")
+    assert "127.0.0.1" not in repr(caught.value)
+
+    original = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__", lambda name, *args, **kwargs:
+        (_ for _ in ()).throw(ImportError()) if name == "psycopg" else original(name, *args, **kwargs))
+    assert isinstance(build_storage(Settings(data_dir=tmp_path / "local")), LocalStorage)
+    demo = Settings(data_dir=tmp_path / "demo", demo_mode=True,
+        demo_password="synthetic-password", demo_secret="s" * 32,
+        database_url=SecretStr("postgresql://db.example.invalid/ignored"))
+    assert isinstance(build_storage(demo), LocalStorage)

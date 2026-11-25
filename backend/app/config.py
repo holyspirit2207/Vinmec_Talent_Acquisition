@@ -57,6 +57,7 @@ class Settings(BaseModel):
     demo_session_id: str | None = Field(default=None, exclude=True, repr=False)
     staff_password: SecretStr | None = Field(default=None, exclude=True, repr=False)
     staff_secret: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    database_url: SecretStr | None = Field(default=None, exclude=True, repr=False)
 
     @property
     def staff_auth_enabled(self) -> bool:
@@ -137,6 +138,7 @@ class Settings(BaseModel):
                 demo_secret=source.get("DEMO_SECRET") or None,
                 staff_password=source.get("STAFF_PASSWORD") or None,
                 staff_secret=source.get("STAFF_SECRET") or None,
+                database_url=None if demo_mode else source.get("DATABASE_URL") or None,
             )
         except ValidationError as exc:
             codes = []
