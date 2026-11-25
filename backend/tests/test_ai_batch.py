@@ -250,3 +250,6 @@ def test_ui_contract_has_visible_consent_reload_resume_and_failed_codes():
     assert 'byId("ai-batch-opt-in").checked = false' in script
     assert 'byId("ai-batch-confirm").checked = false' in script
     assert "batchPreview(false, true)" in script
+    assert 'byId("ai-batch-rerun-option").hidden = preview.analysed === 0' in script
+    assert '"Tất cả ứng viên đã được phân tích."' in script
+    assert '<label id="ai-batch-rerun-option" class="ai-batch-rerun">' in html

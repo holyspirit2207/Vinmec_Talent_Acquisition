@@ -90,15 +90,18 @@ class BatchManager:
 
     def _call(self, job: BatchJob, code: str, analyze, store: UploadStore):
         try:
-            store.get_session(job.session_id, touch=False)
             status = "rate_limited"
             for attempt in range(3):
+                with self.lock:
+                    if job.cancel_requested:
+                        return None
+                store.get_session(job.session_id, touch=False)
                 status = analyze(code)
+                store.get_session(job.session_id, touch=False)
                 if status != "rate_limited":
                     break
                 if attempt < 2:
                     self.pause(self.pause_seconds * (attempt + 1))
-            store.get_session(job.session_id, touch=False)
             return status
         except UploadError:
             return None
@@ -124,23 +127,9 @@ class BatchManager:
             with self.lock:
                 if job.cancel_requested:
                     break
-            try:
-                store.get_session(job.session_id, touch=False)
-            except UploadError:
+            status = self._call(job, code, analyze, store)
+            if status is None:
                 break
-            try:
-                status = "rate_limited"
-                for attempt in range(3):
-                    status = analyze(code)
-                    if status != "rate_limited":
-                        break
-                    if attempt < 2:
-                        self.pause(self.pause_seconds * (attempt + 1))
-                store.get_session(job.session_id, touch=False)
-            except UploadError:
-                break
-            except Exception:
-                status = "provider_error" if job.collect_results else "internal_error"
             self._record(job, code, status)
             with self.lock:
                 cancelled = job.cancel_requested

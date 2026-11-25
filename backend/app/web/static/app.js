@@ -1868,6 +1868,10 @@ function updateBatchConsent() {
 function renderBatchPreview(preview) {
   aiBatchPending = preview.pending;
   aiBatchTotal = preview.eligible;
+  const allAnalysed = preview.pending === 0 && !byId("ai-batch-rerun").checked;
+  byId("ai-batch-rerun-option").hidden = preview.analysed === 0;
+  byId("ai-batch-preview").hidden = allAnalysed;
+  byId("ai-batch-consent").hidden = allAnalysed;
   byId("ai-batch-rerun-text").textContent =
     `Phân tích lại cả ${preview.analysed} ứng viên đã có kết quả`;
   byId("ai-batch-opt-in-text").textContent =
@@ -1877,10 +1881,12 @@ function renderBatchPreview(preview) {
   const count = Object.values(preview.counts || {}).reduce((sum, value) => sum + value, 0);
   byId("ai-batch-counts").textContent = `Đã che ${count} mục thông tin nhạy cảm.`;
   byId("ai-batch-text").value = String(preview.text || "");
-  byId("ai-batch-message").textContent = preview.sendable
-    ? "Kiểm tra bản mẫu và xác nhận một lần cho lô này."
-    : aiStateMessages[preview.reason] || "Không có bản mẫu đủ điều kiện để gửi.";
-  aiBatchPreviewReady = preview.sendable === true;
+  byId("ai-batch-message").textContent = allAnalysed
+    ? "Tất cả ứng viên đã được phân tích."
+    : preview.sendable
+      ? "Kiểm tra bản mẫu và xác nhận một lần cho lô này."
+      : aiStateMessages[preview.reason] || "Không có bản mẫu đủ điều kiện để gửi.";
+  aiBatchPreviewReady = !allAnalysed && preview.sendable === true;
   updateBatchButton();
   updateBatchConsent();
 }
@@ -1955,7 +1961,11 @@ byId("ai-batch-rerun").addEventListener("change", async () => {
   byId("ai-batch-opt-in").checked = false;
   byId("ai-batch-confirm").checked = false;
   aiBatchPreviewReady = false;
-  byId("ai-batch-message").textContent = "Đang tạo bản mẫu đã che…";
+  const allAnalysed = !rerun && aiBatchPending === 0;
+  byId("ai-batch-preview").hidden = allAnalysed;
+  byId("ai-batch-consent").hidden = allAnalysed;
+  byId("ai-batch-message").textContent = allAnalysed
+    ? "Tất cả ứng viên đã được phân tích." : "Đang tạo bản mẫu đã che…";
   updateBatchConsent();
   await loadBatchPreview(rerun);
 });

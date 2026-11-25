@@ -151,6 +151,59 @@ def test_parallel_session_loss_stops_new_submissions(tmp_path):
     assert job.statuses == {}
 
 
+@pytest.mark.parametrize("concurrency", [1, 2])
+def test_session_loss_during_backoff_stops_retry(tmp_path, concurrency):
+    store = UploadStore(tmp_path)
+    session_id = session(store, concurrency)
+    entered = threading.Barrier(concurrency + 1)
+    release = threading.Event()
+    calls = []
+
+    def pause(_seconds):
+        entered.wait()
+        release.wait(1)
+
+    def analyze(code):
+        calls.append(code)
+        return "rate_limited"
+
+    job = BatchManager(pause=pause).start(session_id,
+        store.ai_candidate_codes(session_id), analyze, store, concurrency=concurrency)
+    entered.wait()
+    store.delete_session(session_id)
+    release.set()
+    wait(job)
+    assert len(calls) == concurrency
+    assert job.statuses == {}
+
+
+@pytest.mark.parametrize("concurrency", [1, 2])
+def test_cancel_during_backoff_stops_retry(tmp_path, concurrency):
+    store = UploadStore(tmp_path)
+    session_id = session(store, concurrency)
+    entered = threading.Barrier(concurrency + 1)
+    release = threading.Event()
+    calls = []
+
+    def pause(_seconds):
+        entered.wait()
+        release.wait(1)
+
+    def analyze(code):
+        calls.append(code)
+        return "rate_limited"
+
+    manager = BatchManager(pause=pause)
+    job = manager.start(session_id, store.ai_candidate_codes(session_id), analyze, store,
+        concurrency=concurrency)
+    entered.wait()
+    manager.cancel(job.job_id, store)
+    release.set()
+    wait(job)
+    assert len(calls) == concurrency
+    assert job.statuses == {}
+
+
 def api(tmp_path, *, concurrency=4):
     settings = Settings(data_dir=tmp_path, ai_enabled=True,
         ai_batch_concurrency=concurrency)

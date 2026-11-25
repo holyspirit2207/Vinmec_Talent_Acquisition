@@ -596,15 +596,16 @@
     <div class="panel">
       <h2 id="ai-batch-title">Phân tích AI hàng loạt</h2>
       <p>Kết quả chỉ mang tính tham khảo; con người kiểm tra và quyết định tuyển dụng.</p>
-      <div class="redaction-preview">
+      <div id="ai-batch-preview" class="redaction-preview">
         <ul id="ai-batch-sample"></ul>
         <p id="ai-batch-counts"></p>
         <textarea id="ai-batch-text" readonly aria-label="Bản mẫu hồ sơ đã che"></textarea>
-        <label><input id="ai-batch-rerun" type="checkbox">
-          <span id="ai-batch-rerun-text">Phân tích lại cả 0 ứng viên đã có kết quả</span>
-        </label>
       </div>
-      <fieldset class="ai-consent">
+      <label id="ai-batch-rerun-option" class="ai-batch-rerun">
+        <input id="ai-batch-rerun" type="checkbox">
+        <span id="ai-batch-rerun-text">Phân tích lại cả 0 ứng viên đã có kết quả</span>
+      </label>
+      <fieldset id="ai-batch-consent" class="ai-consent">
         <legend>Xác nhận cho lần phân tích này</legend>
         <label><input id="ai-batch-opt-in" type="checkbox">
           <span id="ai-batch-opt-in-text">Tôi đồng ý dùng AI cho N ứng viên này.</span>
