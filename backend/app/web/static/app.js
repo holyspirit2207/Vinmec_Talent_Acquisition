@@ -1864,6 +1864,12 @@ function updateBatchConsent() {
     byId("ai-batch-confirm").checked);
 }
 
+function setBatchConsentEnabled(enabled) {
+  for (const id of ["ai-batch-opt-in", "ai-batch-confirm"]) {
+    byId(id).disabled = !enabled;
+  }
+}
+
 function renderBatchPreview(preview) {
   aiBatchPending = preview.pending;
   const allAnalysed = preview.pending === 0 && !byId("ai-batch-rerun").checked;
@@ -1884,7 +1890,10 @@ function renderBatchPreview(preview) {
     : preview.sendable
       ? "Kiểm tra bản mẫu và xác nhận một lần cho lô này."
       : aiStateMessages[preview.reason] || "Không có bản mẫu đủ điều kiện để gửi.";
+  byId("ai-batch-opt-in").checked = false;
+  byId("ai-batch-confirm").checked = false;
   aiBatchPreviewReady = !allAnalysed && preview.sendable === true;
+  setBatchConsentEnabled(aiBatchPreviewReady);
   updateBatchButton();
   updateBatchConsent();
 }
@@ -1892,6 +1901,9 @@ function renderBatchPreview(preview) {
 async function loadBatchPreview(rerun) {
   const generation = ++aiBatchPreviewGeneration;
   const sessionId = uploadSessionId;
+  aiBatchPreviewReady = false;
+  setBatchConsentEnabled(false);
+  updateBatchConsent();
   try {
     const preview = await batchPreview(rerun);
     if (generation !== aiBatchPreviewGeneration || sessionId !== uploadSessionId

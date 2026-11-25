@@ -1,6 +1,7 @@
 """Regression coverage for pending-only and explicit rerun AI batches."""
 
 import time
+from pathlib import Path
 
 import app.web.ai as ai_web
 from fastapi.testclient import TestClient
@@ -111,3 +112,25 @@ def test_default_batch_runs_three_and_rerun_runs_all_five_with_matching_counts(
     second_state = finished(api, second["job_id"])
     assert calls == ["A", "B", "C", "D", "E"]
     assert second_state["total"] == second_state["done"] == second_state["ok"] == 5
+
+
+def test_consent_stays_disabled_until_matching_preview_is_rendered_and_reaccepted():
+    source = (Path(ai_web.__file__).with_name("static") / "app.js").read_text()
+    load = source[source.index("async function loadBatchPreview"):
+        source.index("async function refreshBatchResults")]
+    consent = source[source.index("function updateBatchConsent"):
+        source.index("function setBatchConsentEnabled")]
+    render = source[source.index("function renderBatchPreview"):
+        source.index("async function loadBatchPreview")]
+
+    assert load.index("setBatchConsentEnabled(false);") < load.index(
+        "const preview = await batchPreview(rerun);")
+    assert "setBatchConsentEnabled(true);" not in load
+    assert render.index('byId("ai-batch-opt-in").checked = false') < render.index(
+        "setBatchConsentEnabled(aiBatchPreviewReady);")
+    assert render.index('byId("ai-batch-confirm").checked = false') < render.index(
+        "setBatchConsentEnabled(aiBatchPreviewReady);")
+    assert "aiBatchPreviewReady = !allAnalysed && preview.sendable === true;" in render
+    assert 'byId("ai-batch-start").disabled = !aiBatchPreviewReady' in consent
+    assert 'byId("ai-batch-opt-in").checked' in consent
+    assert 'byId("ai-batch-confirm").checked' in consent
