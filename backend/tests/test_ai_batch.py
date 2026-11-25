@@ -193,8 +193,7 @@ def test_429_backoff_is_bounded_then_next_candidate_runs(tmp_path):
         attempts.append(code)
         status = next(outcomes)
         if status == 429:
-            error = AIClientError("ai_client_transport")
-            error.status_code = 429
+            error = AIClientError("ai_client_transport", status_code=429)
             probe = _ClientProbe(lambda _value: (_ for _ in ()).throw(error))
             with pytest.raises(AIClientError):
                 probe("synthetic")
@@ -205,13 +204,14 @@ def test_429_backoff_is_bounded_then_next_candidate_runs(tmp_path):
     job = manager.start(session_id, ("A", "B"), analyze, store)
     wait(job)
     assert attempts == ["A", "A", "A", "B"]
-    assert pauses == [.25, .5, .25]
+    assert pauses[-1] == .25
+    assert sum(pauses[:-1]) == pytest.approx(1.0)
+    assert max(pauses[:-1]) <= .1
     assert manager.view(job)["failed"] == 1
 
 
 def test_ai_client_error_429_is_translated_for_batch_retry():
-    error = AIClientError("ai_client_transport")
-    error.status_code = 429
+    error = AIClientError("ai_client_transport", status_code=429)
     probe = _ClientProbe(lambda _value: (_ for _ in ()).throw(error))
     with pytest.raises(AIClientError):
         probe("synthetic")

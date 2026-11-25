@@ -310,7 +310,8 @@ def list_chat_scan(body: dict, request: Request):
                 uuid4().hex)
             tokens = sum(len(message["content"]) for message in prompt["messages"]) // 4 + 1
             reserved = request.app.state.ai_budget.reserve(
-                f"list-scan-{scan_nonce}-{code}", session_id, max(1, tokens + MAX_TOKENS))
+                f"list-scan-{scan_nonce}-{code}-{uuid4().hex}", session_id,
+                max(1, tokens + MAX_TOKENS))
             if not reserved.ok:
                 return {"verdict": "unknown", "reason": "budget_exhausted", "quotes": []}
             with calls_lock:
@@ -321,11 +322,13 @@ def list_chat_scan(body: dict, request: Request):
                     reserved.reservation, session_id, True, "fast")
                 return result if finished.ok else {
                     "verdict": "unknown", "reason": "budget_exhausted", "quotes": []}
-            except Exception:
+            except Exception as exc:
                 try:
                     request.app.state.ai_budget.finish(reserved.reservation, session_id, False)
                 except Exception:
                     pass
+                if isinstance(exc, AIClientError) and exc.status_code == 429:
+                    return "rate_limited"
                 return {"verdict": "unknown", "reason": "provider_error", "quotes": []}
 
         def completed(job):

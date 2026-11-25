@@ -29,6 +29,10 @@ _CONNECTION_PROBE = "Reply with the single word OK."
 class AIClientError(Exception):
     """Content-free live-client failure."""
 
+    def __init__(self, code: str, *, status_code: int = 0):
+        self.status_code = status_code
+        super().__init__(code)
+
 
 def _resolve(host: str) -> tuple[str, ...]:
     answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
@@ -106,7 +110,7 @@ def create_client(
             clock,
         )
         if not result.ok:
-            raise AIClientError("ai_client_transport")
+            raise AIClientError("ai_client_transport", status_code=result.status)
         try:
             decoded = json.loads(result.body)
             content = decoded["choices"][0]["message"]["content"]

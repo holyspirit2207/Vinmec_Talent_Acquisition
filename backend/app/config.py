@@ -51,7 +51,7 @@ class Settings(BaseModel):
     ai_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     ai_allowed_hosts: str = Field(default="", exclude=True, repr=False)
     ai_monthly_token_cap: int | None = Field(default=200_000, exclude=True, repr=False)
-    ai_batch_concurrency: int = Field(default=4, ge=1, le=10, exclude=True, repr=False)
+    ai_batch_concurrency: int = Field(default=2, ge=1, le=10, exclude=True, repr=False)
     demo_mode: bool = False
     demo_password: SecretStr | None = Field(default=None, exclude=True, repr=False)
     demo_secret: SecretStr | None = Field(default=None, exclude=True, repr=False)
@@ -114,7 +114,7 @@ class Settings(BaseModel):
         except ValueError:
             ai_monthly_token_cap = None
         try:
-            ai_batch_concurrency = int(source.get("AI_BATCH_CONCURRENCY", "4"))
+            ai_batch_concurrency = int(source.get("AI_BATCH_CONCURRENCY", "2"))
             if not 1 <= ai_batch_concurrency <= 10:
                 raise ValueError
         except ValueError:

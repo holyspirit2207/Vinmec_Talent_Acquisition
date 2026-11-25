@@ -104,6 +104,26 @@ def test_parallel_retry_succeeds_or_exhausts_after_three_attempts(
         {"status": "failed", "reason": "rate_limited"})
 
 
+def test_default_backoff_is_ten_then_thirty_seconds_and_only_for_rate_limit(tmp_path):
+    store = UploadStore(tmp_path)
+    session_id = session(store, 1)
+    pauses = []
+    outcomes = iter(("rate_limited", "rate_limited", "ok"))
+    manager = BatchManager(pause=pauses.append)
+    job = manager.start(session_id, store.ai_candidate_codes(session_id),
+        lambda _code: next(outcomes), store, concurrency=2)
+    wait(job)
+    assert sum(pauses) == pytest.approx(40)
+    assert max(pauses) <= .1
+
+    other_session = session(store, 1)
+    pauses.clear()
+    other = manager.start(other_session, ("UV-00001",),
+        lambda _code: "connection_failed", store, concurrency=2)
+    wait(other)
+    assert pauses == []
+
+
 def test_parallel_cancel_stops_new_submissions_and_finishes_in_flight(tmp_path):
     store = UploadStore(tmp_path)
     session_id = session(store, 8)
@@ -281,7 +301,7 @@ def test_count_only_preview_requires_boolean_flag(tmp_path):
 
 
 def test_batch_concurrency_setting_default_and_invalid_values():
-    assert Settings.from_env({}).ai_batch_concurrency == 4
+    assert Settings.from_env({}).ai_batch_concurrency == 2
     for value in ("0", "11", "abc"):
         with pytest.raises(ValueError, match=
                 "configuration_invalid: ai_batch_concurrency_invalid"):
