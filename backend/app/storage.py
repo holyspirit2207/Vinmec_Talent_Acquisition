@@ -57,10 +57,10 @@ class RulesStorage(Protocol):
 
 class AIBudgetStorage(Protocol):
     ready: bool
-    def reserve(self, candidate_id: object, upload_id: object,
-            token_count: object) -> BudgetResult: ...
-    def finish(self, reservation: object, upload_id: object, success: object,
-            latency_bucket: object = "none") -> BudgetResult: ...
+    def reserve(self, candidate_id: str, upload_id: str,
+            token_count: int) -> BudgetResult: ...
+    def finish(self, reservation: str, upload_id: str, success: bool,
+            latency_bucket: str = "none") -> BudgetResult: ...
 
 
 class Storage(Protocol):

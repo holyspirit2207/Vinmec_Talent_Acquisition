@@ -1,13 +1,15 @@
 """Regression coverage for the replaceable application storage boundary."""
 
+import inspect
 from pathlib import Path
+from typing import get_type_hints
 
 from fastapi.testclient import TestClient
 
 from app.ai.budget import BudgetResult
 from app.config import Settings
 from app.main import create_app
-from app.storage import LocalStorage
+from app.storage import AIBudgetStorage, LocalStorage
 from app.upload.evaluation_store import EvaluationStore
 from app.upload.rules_store import RulesStore
 from app.upload.store import UploadStore
@@ -22,6 +24,18 @@ def test_web_and_main_do_not_construct_stores_or_read_store_roots():
     violations = [(path.name, token) for path in sources for token in forbidden
         if token in path.read_text(encoding="utf-8")]
     assert violations == []
+
+
+def test_ai_budget_protocol_pins_route_argument_types():
+    reserve = get_type_hints(AIBudgetStorage.reserve)
+    finish = get_type_hints(AIBudgetStorage.finish)
+
+    assert reserve == {"candidate_id": str, "upload_id": str,
+        "token_count": int, "return": BudgetResult}
+    assert finish == {"reservation": str, "upload_id": str, "success": bool,
+        "latency_bucket": str, "return": BudgetResult}
+    assert inspect.signature(AIBudgetStorage.finish).parameters[
+        "latency_bucket"].default == "none"
 
 
 class ReplacementUploads:
