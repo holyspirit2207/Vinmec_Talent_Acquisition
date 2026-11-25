@@ -244,4 +244,9 @@ def test_ui_contract_has_visible_consent_reload_resume_and_failed_codes():
     assert 'byId("ai-batch-opt-in-text").textContent' in script
     assert "/api/ui/ai/batch/active?session_id=" in script
     assert 'Lỗi: ${Object.entries(state.statuses)' in script
-    assert 'byId("ai-batch-open").disabled = Boolean(aiBatchJobId)' in script
+    assert 'byId("ai-batch-open").disabled = aiBatchPending === null || Boolean(aiBatchJobId)' in script
+    assert "function renderBatchPreview(preview)" in script
+    assert "generation !== aiBatchPreviewGeneration" in script
+    assert 'byId("ai-batch-opt-in").checked = false' in script
+    assert 'byId("ai-batch-confirm").checked = false' in script
+    assert "batchPreview(false, true)" in script

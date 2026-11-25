@@ -360,7 +360,9 @@ def batch_preview(body: dict, request: Request):
         return _error("batch_unavailable_demo", 403)
     session_id = body.get("session_id") if type(body) is dict else None
     rerun = body.get("rerun", False) if type(body) is dict else False
-    if type(session_id) is not str or type(rerun) is not bool:
+    count_only = body.get("count_only", False) if type(body) is dict else False
+    if (type(session_id) is not str or type(rerun) is not bool
+            or type(count_only) is not bool):
         return _error("invalid_request", 422)
     store = UploadStore(request.app.state.settings.data_dir)
     try:
@@ -369,9 +371,12 @@ def batch_preview(body: dict, request: Request):
         codes = all_codes if rerun else pending_codes
     except UploadError as exc:
         return _error(exc.code, 404)
+    summary = {"pending": len(pending_codes),
+        "analysed": len(all_codes) - len(pending_codes), "eligible": len(codes)}
+    if count_only:
+        return summary
     if not codes:
-        return {"pending": len(pending_codes), "analysed": len(all_codes) - len(pending_codes),
-            "eligible": 0, "counts": {}, "sample": [], "text": "", "sendable": False,
+        return {**summary, "counts": {}, "sample": [], "text": "", "sendable": False,
             "reason": "no_candidates", "enabled": request.app.state.settings.ai_enabled}
     prepared = None
     for code in codes:
@@ -387,8 +392,7 @@ def batch_preview(body: dict, request: Request):
             break
     counts = dict(prepared.redacted.preview.counts) if prepared.sendable else {}
     sample = [f"[[{category.upper()}_0001]]" for category in counts]
-    return {"pending": len(pending_codes), "analysed": len(all_codes) - len(pending_codes),
-        "eligible": len(codes), "counts": counts, "sample": sample,
+    return {**summary, "counts": counts, "sample": sample,
         "text": prepared.redacted.text if prepared.sendable else "", "sendable": prepared.sendable,
         "reason": prepared.reason, "enabled": request.app.state.settings.ai_enabled}
 

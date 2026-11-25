@@ -198,6 +198,35 @@ def test_preview_and_batch_skip_two_of_five_or_rerun_all(
     assert BatchManager.view(manager.jobs[second["job_id"]])["total"] == 5
 
 
+def test_count_only_preview_never_prepares_dossier(tmp_path, monkeypatch):
+    client = api(tmp_path)
+    store = UploadStore(tmp_path)
+    session_id = session(store, 5)
+    path, meta = store.get_session(session_id, touch=False)
+    meta["ai_results"] = {"UV-00001": {"summary": "saved"},
+        "UV-00002": {"summary": "saved"}}
+    store._write_meta(path, meta)
+    monkeypatch.setattr(ai_web, "_prepared",
+        lambda *_args: pytest.fail("count-only preview prepared a dossier"))
+
+    assert client.post("/api/ui/ai/batch/preview", json={
+        "session_id": session_id, "count_only": True}).json() == {
+            "pending": 3, "analysed": 2, "eligible": 3}
+    assert client.post("/api/ui/ai/batch/preview", json={
+        "session_id": session_id, "rerun": True, "count_only": True}).json() == {
+            "pending": 3, "analysed": 2, "eligible": 5}
+
+
+def test_count_only_preview_requires_boolean_flag(tmp_path):
+    client = api(tmp_path)
+    store = UploadStore(tmp_path)
+    session_id = session(store, 1)
+    response = client.post("/api/ui/ai/batch/preview", json={
+        "session_id": session_id, "count_only": 1})
+    assert response.status_code == 422
+    assert response.json() == {"error": {"code": "invalid_request"}}
+
+
 def test_batch_concurrency_setting_default_and_invalid_values():
     assert Settings.from_env({}).ai_batch_concurrency == 4
     for value in ("0", "11", "abc"):
