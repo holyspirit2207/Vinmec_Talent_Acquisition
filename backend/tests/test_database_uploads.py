@@ -1,16 +1,19 @@
 """Real PostgreSQL coverage for persistent synthetic uploads (issue #207)."""
 
 from concurrent.futures import ThreadPoolExecutor
+from queue import Empty, Queue
 import asyncio
 import hashlib
 import hmac
 import json
 import os
+import threading
 
 import pytest
 
 from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
 from app.db import DatabaseStorage, _Database
+from app.upload import store as store_module
 from app.upload.store import SESSION_IDLE_TTL_SECONDS, UploadError
 from tests.test_database import RECORD, _client, _settings, _upload
 
@@ -165,6 +168,90 @@ def test_concurrent_per_applicant_ai_writes_lose_nothing(tmp_path, database_url)
     assert meta["ai_results"]["UV-00001"]["summary"] == "A"
     assert meta["ai_notes"]["UV-00001"]["notes"] == [{"text": "B"}]
     assert meta["ai_fits"]["UV-00001"] == {"percent": 80}
+
+
+def test_saved_cache_serializes_ai_with_chat_and_file_metadata(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    attachment = _sign(data, b"%PDF-synthetic")
+    file = asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+        _chunks(attachment), str(len(attachment))))
+    store.get_session(session_id, touch=False)  # Warm the cache before both interleavings.
+
+    signals = Queue()
+    class ObservedRLock:
+        def __init__(self):
+            self.lock = threading.RLock()
+        def acquire(self, blocking=True, timeout=-1):
+            if self.lock.acquire(blocking=False):
+                return True
+            signals.put("waiting")
+            if not blocking:
+                return False
+            return self.lock.acquire() if timeout == -1 else self.lock.acquire(timeout=timeout)
+        def release(self):
+            self.lock.release()
+        def __enter__(self):
+            self.acquire()
+            return self
+        def __exit__(self, *_args):
+            self.release()
+
+    lock_key = f"{store.root}/{session_id}"
+    monkeypatch.setitem(store_module._LOCKS, lock_key, ObservedRLock())
+    original_marker = store._write_marker
+    phase = {}
+    def blocking_marker(session, meta):
+        phase["entered"].set()
+        phase["release"].wait()
+        original_marker(session, meta)
+    monkeypatch.setattr(store, "_write_marker", blocking_marker)
+
+    def interleave(metadata_write, ai_write):
+        while True:
+            try: signals.get_nowait()
+            except Empty: break
+        phase.update(entered=threading.Event(), release=threading.Event())
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            metadata = pool.submit(metadata_write)
+            phase["entered"].wait()
+            def save_ai():
+                ai_write()
+                signals.put("done")
+            ai = pool.submit(save_ai)
+            observed = signals.get()
+            phase["release"].set()
+            metadata.result()
+            ai.result()
+        return observed
+
+    first = interleave(lambda: store.claim_ai_question(session_id, 3),
+        lambda: store.save_ai_result(session_id, "UV-00001", {"summary": "A"}))
+    second = interleave(
+        lambda: store.assign_attachment(session_id, file["file_id"], "UV-00001"),
+        lambda: (store.save_ai_notes(session_id, "UV-00001", [{"text": "B"}]),
+            store.save_ai_fit(session_id, "UV-00001", {"percent": 80})))
+
+    assert (first, second) == ("waiting", "waiting")
+    meta = store.get_session(session_id, touch=False)[1]
+    assert meta["ai_chat_questions"] == 1
+    assert meta["ai_results"]["UV-00001"]["summary"] == "A"
+    assert meta["ai_notes"]["UV-00001"]["notes"] == [{"text": "B"}]
+    assert meta["ai_fits"]["UV-00001"] == {"percent": 80}
+    assert meta["files"][file["file_id"]]["candidate_code"] == "UV-00001"
+    with store.db.connect() as connection:
+        upload = connection.execute("""SELECT files, ai_chat_questions FROM vta_uploads
+            WHERE upload_id = %s""", (session_id,)).fetchone()
+        applicant = connection.execute("""SELECT ai_result, ai_notes, ai_fit
+            FROM vta_applicants WHERE upload_id = %s AND candidate_id = %s""",
+            (session_id, "UV-00001")).fetchone()
+    assert json.loads(upload[0])[file["file_id"]]["candidate_code"] == "UV-00001"
+    assert upload[1] == 1
+    assert json.loads(applicant[0])["summary"] == "A"
+    assert json.loads(applicant[1])["notes"] == [{"text": "B"}]
+    assert json.loads(applicant[2]) == {"percent": 80}
 
 
 def test_unsaved_ai_values_stay_local_without_database_calls(tmp_path, database_url, monkeypatch):

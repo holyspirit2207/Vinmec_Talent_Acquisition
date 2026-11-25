@@ -244,39 +244,40 @@ class DatabaseUploadStore(UploadStore):
             raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên") from None
 
     def _database_meta(self, upload_id: str) -> dict:
-        if upload_id in self._cache:
-            return deepcopy(self._cache[upload_id])
-        try:
-            with self.db.transaction() as connection:
-                upload = connection.execute("""SELECT created_at, files,
-                    ai_chat_questions FROM vta_uploads WHERE upload_id = %s""",
-                    (upload_id,)).fetchone()
-                if upload is None:
-                    raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
-                applicants = connection.execute("""SELECT record, ai_result, ai_notes,
-                    ai_fit FROM vta_applicants WHERE upload_id = %s ORDER BY ordinal""",
-                    (upload_id,)).fetchall()
-            records, results, notes, fits = [], {}, {}, {}
-            for raw_record, raw_result, raw_notes, raw_fit in applicants:
-                record = json.loads(raw_record)
-                candidate_id = record.get("candidate_code")
-                records.append(record)
-                if raw_result is not None: results[candidate_id] = json.loads(raw_result)
-                if raw_notes is not None: notes[candidate_id] = json.loads(raw_notes)
-                if raw_fit is not None: fits[candidate_id] = json.loads(raw_fit)
-            meta = {"session_id": upload_id, "created_at": upload[0].timestamp(),
-                "accessed_at": upload[0].timestamp(), "files": json.loads(upload[1]),
-                "candidate_records": records, "persistent": True, "database_saved": True,
-                "ai_chat_questions": upload[2]}
-            if results: meta["ai_results"] = results
-            if notes: meta["ai_notes"] = notes
-            if fits: meta["ai_fits"] = fits
-            self._cache[upload_id] = deepcopy(meta)
-            return deepcopy(meta)
-        except UploadError:
-            raise
-        except Exception:
-            raise self.unavailable from None
+        with _lock(f"{self.root}/{upload_id}"):
+            if upload_id in self._cache:
+                return deepcopy(self._cache[upload_id])
+            try:
+                with self.db.transaction() as connection:
+                    upload = connection.execute("""SELECT created_at, files,
+                        ai_chat_questions FROM vta_uploads WHERE upload_id = %s""",
+                        (upload_id,)).fetchone()
+                    if upload is None:
+                        raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+                    applicants = connection.execute("""SELECT record, ai_result, ai_notes,
+                        ai_fit FROM vta_applicants WHERE upload_id = %s ORDER BY ordinal""",
+                        (upload_id,)).fetchall()
+                records, results, notes, fits = [], {}, {}, {}
+                for raw_record, raw_result, raw_notes, raw_fit in applicants:
+                    record = json.loads(raw_record)
+                    candidate_id = record.get("candidate_code")
+                    records.append(record)
+                    if raw_result is not None: results[candidate_id] = json.loads(raw_result)
+                    if raw_notes is not None: notes[candidate_id] = json.loads(raw_notes)
+                    if raw_fit is not None: fits[candidate_id] = json.loads(raw_fit)
+                meta = {"session_id": upload_id, "created_at": upload[0].timestamp(),
+                    "accessed_at": upload[0].timestamp(), "files": json.loads(upload[1]),
+                    "candidate_records": records, "persistent": True, "database_saved": True,
+                    "ai_chat_questions": upload[2]}
+                if results: meta["ai_results"] = results
+                if notes: meta["ai_notes"] = notes
+                if fits: meta["ai_fits"] = fits
+                self._cache[upload_id] = deepcopy(meta)
+                return deepcopy(meta)
+            except UploadError:
+                raise
+            except Exception:
+                raise self.unavailable from None
 
     def _read_meta(self, session: Path) -> dict:
         local = self._local_meta(session)
@@ -292,18 +293,19 @@ class DatabaseUploadStore(UploadStore):
         UploadStore._write_meta(self, session, marker)
 
     def _write_meta(self, session: Path, meta: dict) -> None:
-        if not meta.get("database_saved"):
-            UploadStore._write_meta(self, session, meta)
-            return
-        try:
-            with self.db.transaction() as connection:
-                connection.execute("""UPDATE vta_uploads SET files = %s,
-                    ai_chat_questions = %s WHERE upload_id = %s""", (json.dumps(meta["files"],
-                    ensure_ascii=False), int(meta.get("ai_chat_questions", 0)), session.name))
-            self._write_marker(session, meta)
-            self._cache[session.name] = deepcopy(meta)
-        except Exception:
-            raise self.unavailable from None
+        with _lock(f"{self.root}/{session.name}"):
+            if not meta.get("database_saved"):
+                UploadStore._write_meta(self, session, meta)
+                return
+            try:
+                with self.db.transaction() as connection:
+                    connection.execute("""UPDATE vta_uploads SET files = %s,
+                        ai_chat_questions = %s WHERE upload_id = %s""", (json.dumps(meta["files"],
+                        ensure_ascii=False), int(meta.get("ai_chat_questions", 0)), session.name))
+                self._write_marker(session, meta)
+                self._cache[session.name] = deepcopy(meta)
+            except Exception:
+                raise self.unavailable from None
 
     def _touch(self, session: Path, meta: dict) -> None:
         if meta.get("database_saved"):
@@ -332,43 +334,45 @@ class DatabaseUploadStore(UploadStore):
         return True
 
     def _save_session(self, session: Path, meta: dict) -> None:
-        local_meta = deepcopy(meta)
-        records = meta.get("candidate_records", [])
-        sheet = next(item for item in meta["files"].values() if item["kind"] == "sheet")
-        now = datetime.now(timezone.utc)
-        try:
-            with self.db.transaction() as connection:
-                connection.execute("""INSERT INTO vta_uploads
-                    (upload_id, created_at, saved_at, files, sheet_filename)
-                    VALUES (%s, %s, %s, %s, %s)""", (session.name,
-                    datetime.fromtimestamp(meta["created_at"], timezone.utc), now,
-                    json.dumps(meta["files"], ensure_ascii=False), sheet["display_name"]))
-                for ordinal, record in enumerate(records):
-                    connection.execute("""INSERT INTO vta_applicants
-                        (upload_id, candidate_id, ordinal, record) VALUES (%s, %s, %s, %s)""",
-                        (session.name, record["candidate_code"], ordinal,
-                         json.dumps(record, ensure_ascii=False)))
-                meta["persistent"] = meta["database_saved"] = True
-                self._write_marker(session, meta)
-        except Exception:
+        with _lock(f"{self.root}/{session.name}"):
+            local_meta = deepcopy(meta)
+            records = meta.get("candidate_records", [])
+            sheet = next(item for item in meta["files"].values() if item["kind"] == "sheet")
+            now = datetime.now(timezone.utc)
             try:
-                UploadStore._write_meta(self, session, local_meta)
+                with self.db.transaction() as connection:
+                    connection.execute("""INSERT INTO vta_uploads
+                        (upload_id, created_at, saved_at, files, sheet_filename)
+                        VALUES (%s, %s, %s, %s, %s)""", (session.name,
+                        datetime.fromtimestamp(meta["created_at"], timezone.utc), now,
+                        json.dumps(meta["files"], ensure_ascii=False), sheet["display_name"]))
+                    for ordinal, record in enumerate(records):
+                        connection.execute("""INSERT INTO vta_applicants
+                            (upload_id, candidate_id, ordinal, record) VALUES (%s, %s, %s, %s)""",
+                            (session.name, record["candidate_code"], ordinal,
+                             json.dumps(record, ensure_ascii=False)))
+                    meta["persistent"] = meta["database_saved"] = True
+                    self._write_marker(session, meta)
             except Exception:
-                pass
-            self._cache.pop(session.name, None)
-            raise self.unavailable from None
-        self._cache[session.name] = deepcopy(meta)
+                try:
+                    UploadStore._write_meta(self, session, local_meta)
+                except Exception:
+                    pass
+                self._cache.pop(session.name, None)
+                raise self.unavailable from None
+            self._cache[session.name] = deepcopy(meta)
 
     def _maybe_save_session(self, session_id: str) -> bool:
-        session = self._session(session_id)
-        meta = self._local_meta(session)
-        if meta.get("database_saved"):
-            return True
-        if any(item["kind"] == "sheet" for item in meta["files"].values()) \
-                and self._all_files_synthetic(session, meta):
-            self._save_session(session, meta)
-            return True
-        return False
+        with _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id)
+            meta = self._local_meta(session)
+            if meta.get("database_saved"):
+                return True
+            if any(item["kind"] == "sheet" for item in meta["files"].values()) \
+                    and self._all_files_synthetic(session, meta):
+                self._save_session(session, meta)
+                return True
+            return False
 
     async def store_stream(self, session_id: str, kind: str, name: str, stream,
             content_length: str | None) -> dict:
@@ -404,45 +408,49 @@ class DatabaseUploadStore(UploadStore):
         return result
 
     def save_ai_fit(self, session_id: str, candidate_id: str, fit: dict) -> None:
-        if not self._local_meta(self._session(session_id)).get("database_saved"):
-            return super().save_ai_fit(session_id, candidate_id, fit)
-        self._save_applicant_value(session_id, candidate_id, "ai_fit", fit)
+        with _lock(f"{self.root}/{session_id}"):
+            if not self._local_meta(self._session(session_id)).get("database_saved"):
+                return super().save_ai_fit(session_id, candidate_id, fit)
+            self._save_applicant_value(session_id, candidate_id, "ai_fit", fit)
 
     def save_ai_result(self, session_id: str, candidate_id: str, result: dict) -> dict:
-        if not self._local_meta(self._session(session_id)).get("database_saved"):
-            return super().save_ai_result(session_id, candidate_id, result)
-        kept = {key: result[key] for key in self._AI_KEYS if key in result}
-        kept["created_at"] = datetime.now(timezone.utc).isoformat()
-        self._save_applicant_value(session_id, candidate_id, "ai_result", kept)
-        return kept
+        with _lock(f"{self.root}/{session_id}"):
+            if not self._local_meta(self._session(session_id)).get("database_saved"):
+                return super().save_ai_result(session_id, candidate_id, result)
+            kept = {key: result[key] for key in self._AI_KEYS if key in result}
+            kept["created_at"] = datetime.now(timezone.utc).isoformat()
+            self._save_applicant_value(session_id, candidate_id, "ai_result", kept)
+            return kept
 
     _AI_KEYS = ("summary", "evidence", "confidence", "uncertainty", "criteria", "notes", "fit")
 
     def save_ai_notes(self, session_id: str, candidate_id: str, notes: list[dict]) -> None:
-        if not self._local_meta(self._session(session_id)).get("database_saved"):
-            return super().save_ai_notes(session_id, candidate_id, notes)
-        self._save_applicant_value(session_id, candidate_id, "ai_notes", {
-            "notes": notes, "created_at": datetime.now(timezone.utc).isoformat()})
+        with _lock(f"{self.root}/{session_id}"):
+            if not self._local_meta(self._session(session_id)).get("database_saved"):
+                return super().save_ai_notes(session_id, candidate_id, notes)
+            self._save_applicant_value(session_id, candidate_id, "ai_notes", {
+                "notes": notes, "created_at": datetime.now(timezone.utc).isoformat()})
 
     def _save_applicant_value(self, session_id: str, candidate_id: str,
             column: str, value: dict) -> None:
         if column not in {"ai_result", "ai_notes", "ai_fit"}:
             raise ValueError
-        try:
-            with self.db.transaction() as connection:
-                row = connection.execute(f"UPDATE vta_applicants SET {column} = %s "
-                    "WHERE upload_id = %s AND candidate_id = %s RETURNING candidate_id",
-                    (json.dumps(value, ensure_ascii=False), session_id, candidate_id)).fetchone()
-            if row is None:
-                raise UploadError(404, "candidate_not_found", "Không tìm thấy ứng viên")
-            cached = self._cache.get(session_id)
-            if cached is not None:
-                cached.setdefault({"ai_result": "ai_results", "ai_notes": "ai_notes",
-                    "ai_fit": "ai_fits"}[column], {})[candidate_id] = deepcopy(value)
-        except UploadError:
-            raise
-        except Exception:
-            raise self.unavailable from None
+        with _lock(f"{self.root}/{session_id}"):
+            try:
+                with self.db.transaction() as connection:
+                    row = connection.execute(f"UPDATE vta_applicants SET {column} = %s "
+                        "WHERE upload_id = %s AND candidate_id = %s RETURNING candidate_id",
+                        (json.dumps(value, ensure_ascii=False), session_id, candidate_id)).fetchone()
+                if row is None:
+                    raise UploadError(404, "candidate_not_found", "Không tìm thấy ứng viên")
+                cached = self._cache.get(session_id)
+                if cached is not None:
+                    cached.setdefault({"ai_result": "ai_results", "ai_notes": "ai_notes",
+                        "ai_fit": "ai_fits"}[column], {})[candidate_id] = deepcopy(value)
+            except UploadError:
+                raise
+            except Exception:
+                raise self.unavailable from None
 
     def list_saved(self) -> list[dict]:
         try:
@@ -480,25 +488,25 @@ class DatabaseUploadStore(UploadStore):
     def delete_session(self, session_id: str) -> None:
         if not valid_id(session_id):
             raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
-        session = self._session(session_id, existing=False)
-        try:
-            local = self._local_meta(session)
-        except UploadError:
-            local = None
-        if local is not None and not local.get("database_saved"):
-            return super().delete_session(session_id)
-        try:
-            with self.db.transaction() as connection:
-                deleted = connection.execute("""DELETE FROM vta_uploads
-                    WHERE upload_id = %s RETURNING upload_id""", (session_id,)).fetchone()
-        except Exception:
-            raise self.unavailable from None
-        self._cache.pop(session_id, None)
-        if not session.exists():
-            if deleted is None:
-                raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
-            return
         with self.root_lock, _lock(f"{self.root}/{session_id}"):
+            session = self._session(session_id, existing=False)
+            try:
+                local = self._local_meta(session)
+            except UploadError:
+                local = None
+            if local is not None and not local.get("database_saved"):
+                return super().delete_session(session_id)
+            try:
+                with self.db.transaction() as connection:
+                    deleted = connection.execute("""DELETE FROM vta_uploads
+                        WHERE upload_id = %s RETURNING upload_id""", (session_id,)).fetchone()
+            except Exception:
+                raise self.unavailable from None
+            self._cache.pop(session_id, None)
+            if not session.exists():
+                if deleted is None:
+                    raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+                return
             self._delete(session)
 
     def sweep_expired(self, *, now: float | None = None) -> None:
