@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hmac
 import os
@@ -27,34 +28,44 @@ class DatabaseConfigurationError(RuntimeError):
     pass
 
 
-def _checked_url(value: str) -> str:
+def _checked_url(value: str, driver) -> str:
     try:
+        if "PGHOSTADDR" in os.environ or "PGSERVICE" in os.environ:
+            raise ValueError
         parsed = urlsplit(value)
-        if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
+        if parsed.scheme not in {"postgres", "postgresql"}:
             raise ValueError
         query = dict(parse_qsl(parsed.query, keep_blank_values=True))
         if {key.casefold() for key in query} & {"host", "hostaddr", "service"}:
             raise ValueError
-        host = parsed.hostname.casefold()
+        conninfo = driver.conninfo.conninfo_to_dict(value)
+        if "hostaddr" in conninfo or "service" in conninfo:
+            raise ValueError
+        host = conninfo.get("host", "")
+        if (not isinstance(host, str) or not host or host != host.strip()
+                or "," in host or "@" in host or host.startswith("/")
+                or any(character.isspace() for character in host)):
+            raise ValueError
+        host = host.casefold()
         local = host in {"localhost", "127.0.0.1", "::1"}
-        if not local and query.get("sslmode", "").casefold() not in {
+        if not local and conninfo.get("sslmode", "").casefold() not in {
                 "require", "verify-ca", "verify-full"}:
             raise ValueError
-    except (TypeError, ValueError):
+    except Exception:
         raise DatabaseConfigurationError("database_configuration_invalid") from None
     return value
 
 
 class _Database:
     def __init__(self, url: str):
-        self.url = _checked_url(url)
         try:
             import psycopg
         except ImportError:
             raise DatabaseConfigurationError("database_driver_missing") from None
         self.driver = psycopg
+        self.url = _checked_url(url, self.driver)
         try:
-            with self.connect() as connection:
+            with self.transaction() as connection:
                 connection.execute("""CREATE TABLE IF NOT EXISTS vta_evaluations (
                     digest char(64) PRIMARY KEY, evaluation text NOT NULL,
                     updated_at timestamptz NOT NULL)""")
@@ -65,8 +76,14 @@ class _Database:
             raise DatabaseConfigurationError("database_unavailable") from None
 
     def connect(self):
-        return self.driver.connect(self.url, connect_timeout=3,
-            options="-c statement_timeout=5000 -c lock_timeout=3000")
+        return self.driver.connect(self.url, connect_timeout=10)
+
+    @contextmanager
+    def transaction(self):
+        with self.connect() as connection:
+            connection.execute("SET LOCAL statement_timeout = 5000")
+            connection.execute("SET LOCAL lock_timeout = 3000")
+            yield connection
 
     def __repr__(self):
         return "_Database(<configured>)"
@@ -106,7 +123,7 @@ class DatabaseEvaluations:
     def snapshot(self):
         try:
             key = self._key()
-            with self.db.connect() as connection:
+            with self.db.transaction() as connection:
                 rows = connection.execute(
                     "SELECT digest, evaluation, updated_at FROM vta_evaluations").fetchall()
             entries = {digest: {"evaluation": evaluation,
@@ -136,7 +153,7 @@ class DatabaseEvaluations:
             if key is None:
                 return self.effective(record, (None, {}))
             digest = hmac.digest(key, identity, "sha256").hex()
-            with self.db.connect() as connection:
+            with self.db.transaction() as connection:
                 if evaluation is None:
                     connection.execute("DELETE FROM vta_evaluations WHERE digest = %s", (digest,))
                     return self.effective(record, (None, {}))
@@ -159,7 +176,7 @@ class DatabaseRules:
 
     def load(self):
         try:
-            with self.db.connect() as connection:
+            with self.db.transaction() as connection:
                 row = connection.execute(
                     "SELECT content FROM vta_rules WHERE singleton = true").fetchone()
             empty = b'{"blocks":{},"positions":{},"aliases":{}}'
@@ -172,7 +189,7 @@ class DatabaseRules:
     def replace(self, content: bytes):
         normalized, encoded = self.validator.validate_bytes(content)
         try:
-            with self.db.connect() as connection:
+            with self.db.transaction() as connection:
                 connection.execute("""INSERT INTO vta_rules (singleton, content)
                     VALUES (true, %s) ON CONFLICT (singleton)
                     DO UPDATE SET content = EXCLUDED.content""", (encoded.decode("utf-8"),))

@@ -14,7 +14,7 @@ import pytest
 
 from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
 from app.config import Settings
-from app.db import DatabaseConfigurationError, DatabaseStorage, _Database
+from app.db import DatabaseConfigurationError, DatabaseStorage, _Database, _checked_url
 from app.main import create_app
 from app.storage import LocalStorage, build_storage
 from app.upload.completeness import CompletenessConfigError
@@ -162,6 +162,45 @@ def test_database_defaults_do_not_migrate_adjacent_local_rules(tmp_path, databas
         assert connection.execute("SELECT count(*) FROM vta_rules").fetchone()[0] == 0
 
 
+def test_connect_preserves_url_options_without_startup_options(database_url, monkeypatch):
+    import psycopg
+
+    calls, statements = [], []
+    class Connection:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def execute(self, statement, _parameters=None):
+            statements.append(statement)
+            return self
+    def connect(*args, **kwargs):
+        calls.append((args, kwargs))
+        return Connection()
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+    separator = "&" if "?" in database_url else "?"
+    configured = database_url + separator + "options=-c%20search_path%3Dpublic"
+    _Database(configured)
+
+    assert calls == [((configured,), {"connect_timeout": 10})]
+    assert "options" not in calls[0][1]
+    assert statements[:2] == [
+        "SET LOCAL statement_timeout = 5000", "SET LOCAL lock_timeout = 3000"]
+    assert statements[2].startswith("CREATE TABLE IF NOT EXISTS vta_evaluations")
+    assert statements[3].startswith("CREATE TABLE IF NOT EXISTS vta_rules")
+
+
+def test_real_transaction_timeouts_cover_table_and_operation_sql(database_url):
+    database = _Database(database_url)
+    with database.transaction() as connection:
+        timeouts = connection.execute("""SELECT current_setting('statement_timeout'),
+            current_setting('lock_timeout')""").fetchone()
+        connection.execute("CREATE TEMP TABLE vta_timeout_probe (value integer)")
+        connection.execute("INSERT INTO vta_timeout_probe (value) VALUES (%s)", (1,))
+        assert connection.execute(
+            "SELECT value FROM vta_timeout_probe").fetchone() == (1,)
+    assert timeouts == ("5s", "3s")
+
+
 def test_database_request_failure_has_fixed_code_and_no_local_fallback(tmp_path, database_url, monkeypatch):
     storage = DatabaseStorage(_settings(tmp_path / "data", database_url))
     monkeypatch.setattr(storage.evaluations.db, "connect",
@@ -173,23 +212,48 @@ def test_database_request_failure_has_fixed_code_and_no_local_fallback(tmp_path,
 
 
 def test_tls_override_rejection_and_errors_are_secret_safe(tmp_path, monkeypatch):
+    import psycopg
+
     secret = "postgresql://user:PRIVATE@db.example.invalid/app"
     settings = Settings.from_env({"DATABASE_URL": secret})
     assert settings.database_url.get_secret_value() == secret
     assert "PRIVATE" not in repr(settings) and "db.example.invalid" not in repr(settings)
     cases = [secret, secret + "?sslmode=disable", secret + "?sslmode=require&host=127.0.0.1",
-        secret + "?sslmode=require&hostaddr=127.0.0.1", secret + "?sslmode=require&service=x"]
+        secret + "?sslmode=require&hostaddr=127.0.0.1", secret + "?sslmode=require&service=x",
+        "postgresql://u@evil.example,x@127.0.0.1/db?sslmode=require",
+        "postgresql://u@evil.example%2C127.0.0.1/db?sslmode=require",
+        "postgresql://u@evil.example%40127.0.0.1/db?sslmode=require",
+        "postgresql://u@localhost/db?%68ost=127.0.0.1"]
     for value in cases:
         with pytest.raises(DatabaseConfigurationError,
                 match="^database_configuration_invalid$") as caught:
-            _Database(value)
+            _checked_url(value, psycopg)
         assert "PRIVATE" not in repr(caught.value)
+
+    for valid in ("postgresql://u@localhost/app", "postgresql://u@127.0.0.1/app",
+            "postgresql://u@[::1]/app",
+            "postgresql://u@db.example.invalid/app?sslmode=require",
+            "postgresql://u@db.example.invalid/app?sslmode=verify-full"):
+        assert _checked_url(valid, psycopg) == valid
+
+    with pytest.raises(DatabaseConfigurationError,
+            match="^database_configuration_invalid$") as caught:
+        _checked_url("postgresql://user:PRIVATE@localhost/app?PRIVATE_UNKNOWN=x", psycopg)
+    assert "PRIVATE" not in repr(caught.value)
+
+    for variable in ("PGHOSTADDR", "PGSERVICE"):
+        monkeypatch.setenv(variable, "synthetic-present")
+        with pytest.raises(DatabaseConfigurationError,
+                match="^database_configuration_invalid$"):
+            _checked_url("postgresql://u@localhost/app", psycopg)
+        monkeypatch.delenv(variable)
 
     original = builtins.__import__
     monkeypatch.setattr(builtins, "__import__", lambda name, *args, **kwargs:
         (_ for _ in ()).throw(ImportError()) if name == "psycopg" else original(name, *args, **kwargs))
+    monkeypatch.setenv("PGSERVICE", "synthetic-present")
     with pytest.raises(DatabaseConfigurationError, match="^database_driver_missing$") as caught:
-        _Database("postgresql://127.0.0.1/app")
+        _Database("not-a-valid-database-url-with-PRIVATE")
     assert "postgresql" not in repr(caught.value)
 
 
