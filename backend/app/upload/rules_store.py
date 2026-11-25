@@ -16,6 +16,9 @@ class RulesStoreError(Exception):
 
 class RulesStore:
     def __init__(self, data_dir: Path | str): self.data_dir = Path(data_dir)
+    def load(self) -> dict:
+        from .completeness import load_rules
+        return load_rules(self.data_dir)
     def validate_bytes(self, content: bytes) -> tuple[dict, bytes]:
         if len(content) > MAX_RULES_BYTES: raise RulesStoreError("rules_too_large")
         try:

@@ -41,8 +41,8 @@ from app.contracts import (
     AITestConnectionRequest,
     AITestConnectionResponse,
 )
-from app.upload.store import UploadError, UploadStore
-from app.upload.completeness import fold, load_rules
+from app.upload.store import UploadError
+from app.upload.completeness import fold
 
 
 router = APIRouter(prefix="/api/ui/ai", tags=["ai"])
@@ -67,7 +67,7 @@ def _client(request: Request) -> FakeClient | None:
 def _state(request: Request) -> str | None:
     if not request.app.state.settings.ai_enabled:
         return "off"
-    budget = request.app.state.ai_budget
+    budget = request.app.state.storage.ai_budget
     if budget is None:
         return "not_wired"
     if not getattr(budget, "ready", True):
@@ -120,7 +120,7 @@ class _ClientProbe:
 
 def _prepared(body, request: Request):
     try:
-        store = UploadStore(request.app.state.settings.data_dir)
+        store = request.app.state.storage.uploads
         store.ensure_available()
         sheet, cv, _record = store.ai_sources(body.upload_id, body.candidate_id)
     except UploadError as exc:
@@ -128,16 +128,16 @@ def _prepared(body, request: Request):
     return prepare_dossier(sheet, cv, request.app.state.settings.data_dir, body.candidate_id)
 
 
-def _criteria(record: dict, data_dir) -> tuple[object, ...]:
-    rules = load_rules(data_dir)
+def _criteria(record: dict, rules_store) -> tuple[object, ...]:
+    rules = rules_store.load()
     position = record.get("position", "")
     canonical = rules["aliases"].get(fold(position), position)
     rule = rules["positions"].get(canonical, rules["blocks"].get(record.get("block", "")))
     return tuple(rule.get("fit_criteria", ())) if rule else ()
 
 
-def _analyze_candidate(upload_id, candidate_id, settings, budget_store, client_source):
-    store = UploadStore(settings.data_dir)
+def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source):
+    store = storage.uploads
     try:
         sheet, cv, record = store.ai_sources(upload_id, candidate_id)
     except UploadError:
@@ -150,9 +150,9 @@ def _analyze_candidate(upload_id, candidate_id, settings, budget_store, client_s
     client_value = client_source()
     if client_value is None:
         return "config_invalid", None
-    budget = _BudgetProbe(budget_store)
+    budget = _BudgetProbe(storage.ai_budget)
     client = _ClientProbe(client_value)
-    criteria = _criteria(record, settings.data_dir)
+    criteria = _criteria(record, storage.rules)
     result = run_prepared(prepared, candidate_id, upload_id, budget, client, criteria)
     if budget.exhausted:
         return "budget_exhausted", None
@@ -199,14 +199,14 @@ def analyze(body: AIAnalyzeRequest, request: Request):
         return _error("confirmation_required")
     if not request.app.state.settings.ai_enabled:
         return _analyze_response("off")
-    budget_store = request.app.state.ai_budget
+    budget_store = request.app.state.storage.ai_budget
     if budget_store is None:
         return _analyze_response("not_wired")
     if not getattr(budget_store, "ready", True):
         return _analyze_response("config_invalid")
     try:
         status, payload = _analyze_candidate(body.upload_id, body.candidate_id,
-            request.app.state.settings, budget_store, lambda: _client(request))
+            request.app.state.settings, request.app.state.storage, lambda: _client(request))
     except UploadError as exc:
         return _error(exc.code, 404)
     return _analyze_response(status, payload)
@@ -230,7 +230,7 @@ def list_chat(body: dict, request: Request):
     state = _state(request)
     if state:
         return _error(state)
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         all_codes = store.ai_candidate_codes(session_id)
         selected = tuple(scope) if scope is not None else all_codes
@@ -239,7 +239,7 @@ def list_chat(body: dict, request: Request):
         if len(selected) > MAX_APPLICANTS:
             return _error("too_many_applicants", 422)
         return answer_question(session_id, question, tuple(history), selected, store,
-            request.app.state.ai_budget, _client(request))
+            request.app.state.storage.ai_budget, _client(request))
     except UploadError as exc:
         return _error(exc.code, 404)
     except ValueError as exc:
@@ -277,7 +277,7 @@ def list_chat_scan(body: dict, request: Request):
     state = _state(request)
     if state:
         return _error(state)
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         all_codes = store.ai_candidate_codes(session_id)
         selected = tuple(codes)
@@ -309,7 +309,7 @@ def list_chat_scan(body: dict, request: Request):
             prompt = build_scan_request(safe_question, safe_history, prepared.redacted,
                 uuid4().hex)
             tokens = sum(len(message["content"]) for message in prompt["messages"]) // 4 + 1
-            reserved = request.app.state.ai_budget.reserve(
+            reserved = request.app.state.storage.ai_budget.reserve(
                 f"list-scan-{scan_nonce}-{code}", session_id, max(1, tokens + MAX_TOKENS))
             if not reserved.ok:
                 return {"verdict": "unknown", "reason": "budget_exhausted", "quotes": []}
@@ -317,13 +317,14 @@ def list_chat_scan(body: dict, request: Request):
                 calls["count"] += 1
             try:
                 result = validate_scan_answer(client(prompt), prepared.redacted.text)
-                finished = request.app.state.ai_budget.finish(
+                finished = request.app.state.storage.ai_budget.finish(
                     reserved.reservation, session_id, True, "fast")
                 return result if finished.ok else {
                     "verdict": "unknown", "reason": "budget_exhausted", "quotes": []}
             except Exception:
                 try:
-                    request.app.state.ai_budget.finish(reserved.reservation, session_id, False)
+                    request.app.state.storage.ai_budget.finish(
+                        reserved.reservation, session_id, False)
                 except Exception:
                     pass
                 return {"verdict": "unknown", "reason": "provider_error", "quotes": []}
@@ -346,7 +347,7 @@ def list_chat_scan(body: dict, request: Request):
 
 @router.get("/list-chat/scan/{job_id}")
 def list_chat_scan_status(job_id: str, request: Request):
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         return _batch_manager.view(_batch_manager.get(job_id, store))
     except BatchError as exc:
@@ -363,7 +364,7 @@ def batch_preview(body: dict, request: Request):
     if (type(session_id) is not str or type(rerun) is not bool
             or type(count_only) is not bool):
         return _error("invalid_request", 422)
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         all_codes = store.ai_candidate_codes(session_id)
         pending_codes = store.ai_pending_codes(session_id)
@@ -416,7 +417,7 @@ def batch_start(body: dict, request: Request):
     state = _state(request)
     if state:
         return _error(state)
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         codes = (store.ai_candidate_codes(session_id) if rerun
             else store.ai_pending_codes(session_id))
@@ -425,7 +426,7 @@ def batch_start(body: dict, request: Request):
             return client_value
         job = _batch_manager.start(session_id, codes,
             lambda code: _analyze_candidate(session_id, code, request.app.state.settings,
-                request.app.state.ai_budget, batch_client)[0], store)
+                request.app.state.storage, batch_client)[0], store)
     except UploadError as exc:
         return _error(exc.code, 404)
     except BatchError as exc:
@@ -437,7 +438,7 @@ def batch_start(body: dict, request: Request):
 def batch_active(session_id: str, request: Request):
     if request.app.state.settings.demo_mode:
         return _error("batch_unavailable_demo", 403)
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         return _batch_manager.view(_batch_manager.active(session_id, store))
     except BatchError as exc:
@@ -446,7 +447,7 @@ def batch_active(session_id: str, request: Request):
 
 @router.get("/batch/{job_id}")
 def batch_status(job_id: str, request: Request):
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         return _batch_manager.view(_batch_manager.get(job_id, store))
     except BatchError as exc:
@@ -455,7 +456,7 @@ def batch_status(job_id: str, request: Request):
 
 @router.post("/batch/{job_id}/cancel")
 def batch_cancel(job_id: str, request: Request):
-    store = UploadStore(request.app.state.settings.data_dir)
+    store = request.app.state.storage.uploads
     try:
         return _batch_manager.view(_batch_manager.cancel(job_id, store))
     except BatchError as exc:
@@ -469,7 +470,7 @@ def test_connection(_body: AITestConnectionRequest, request: Request):
         return AITestConnectionResponse(
             status=state, model_category="none", latency_bucket="none"
         )
-    budget = request.app.state.ai_budget
+    budget = request.app.state.storage.ai_budget
     reserved = budget.reserve("connection-test", "connection-test", 1)
     if not reserved.ok:
         return AITestConnectionResponse(

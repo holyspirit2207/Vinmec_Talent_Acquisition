@@ -4,9 +4,8 @@ from urllib.parse import urlsplit
 import re
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from app.upload.completeness import CompletenessConfigError, load_rules, serializable_rules
-from app.upload.rules_store import MAX_RULES_BYTES, RulesStore, RulesStoreError
-from app.upload.store import UploadError, UploadStore, valid_id
+from app.upload.completeness import CompletenessConfigError, serializable_rules
+from app.upload.rules_store import MAX_RULES_BYTES, RulesStoreError
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
 def _error(code, status): return JSONResponse({"error": {"code": code}}, status_code=status)
@@ -22,26 +21,12 @@ def _guard(request):
         if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() != host.lower(): return _error("forbidden_origin", 403)
     if request.method == "PUT" and request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json": return _error("unsupported_media_type", 415)
 
-def _positions(data_dir):
-    store, found = UploadStore(data_dir), set()
-    try:
-        store.ensure_available()
-        if not store.root.is_dir() or store.root.is_symlink(): return []
-        for path in store.root.iterdir():
-            if not valid_id(path.name): continue
-            try:
-                _, meta = store.get_session(path.name, touch=False)
-                found.update(x["position"] for x in meta.get("candidate_records", []) if isinstance(x, dict) and isinstance(x.get("position"), str) and x["position"])
-            except UploadError: continue
-    except (OSError, UploadError): return []
-    return sorted(found)
-
 @router.get("")
 def get_rules(request: Request):
     if response := _guard(request): return response
     try:
-        rules = serializable_rules(load_rules(request.app.state.settings.data_dir))
-        return {"rules": rules, "aliases": rules["aliases"], "positions": _positions(request.app.state.settings.data_dir),
+        rules = serializable_rules(request.app.state.storage.rules.load())
+        return {"rules": rules, "aliases": rules["aliases"], "positions": request.app.state.storage.uploads.list_positions(),
             "read_only": not request.app.state.settings.ui_real_data_enabled}
     except CompletenessConfigError as exc: return _error(exc.code, 500)
 
@@ -58,5 +43,5 @@ async def put_rules(request: Request):
     async for chunk in request.stream():
         body.extend(chunk)
         if len(body) > MAX_RULES_BYTES: return _error("rules_too_large", 413)
-    try: return {"rules": RulesStore(request.app.state.settings.data_dir).replace(bytes(body))}
+    try: return {"rules": request.app.state.storage.rules.replace(bytes(body))}
     except RulesStoreError as exc: return _error(exc.code, 413 if exc.code == "rules_too_large" else 400 if exc.code == "rules_invalid" or exc.code.startswith("fit_") else 409)

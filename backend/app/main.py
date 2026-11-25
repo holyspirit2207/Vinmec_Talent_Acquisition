@@ -2,7 +2,6 @@
 
 import logging
 import sys
-import time
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -10,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .config import Settings, get_settings
+from .storage import LocalStorage, Storage, StorageState
 from .web.guard import LoopbackGuardMiddleware
 from .web.demo_mode import DemoAuthMiddleware, DemoReadOnlyMiddleware, preload_demo
 from .web.staff_auth import StaffAuthMiddleware
@@ -22,8 +22,7 @@ from .web.evaluation_api import router as evaluation_router
 from .web.rules_api import router as rules_router
 from .web.ai import router as ai_router
 from .web.smartsheet_preview import ConnectionStore, router as smartsheet_preview_router
-from .upload.store import UploadError, UploadStore
-from .ai.budget import BudgetStore
+from .upload.store import UploadError
 
 log = logging.getLogger(__name__)
 
@@ -46,27 +45,18 @@ def _configure_ai_audit_log() -> None:
 
 
 def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=None,
-               smartsheet_transport=None) -> FastAPI:
+               smartsheet_transport=None, storage: Storage | None = None) -> FastAPI:
     _configure_ai_audit_log()
     app = FastAPI(title="Recruitment Dossier API", version="0.1.0")
+    app.state = StorageState()
     app.state.settings = settings or get_settings()
+    app.state.storage = storage or LocalStorage(app.state.settings, ai_budget=ai_budget)
     app.state.job_manager = JobManager(app.state.settings)
     app.state.ai_fake_client = ai_client
-    app.state.ai_budget = ai_budget
     app.state.smartsheet_transport = smartsheet_transport
     app.state.smartsheet_connections = ConnectionStore()
     if app.state.settings.demo_mode:
-        preload_demo(app.state.settings)
-    if (
-        app.state.settings.ai_enabled
-        and app.state.ai_budget is None
-        and app.state.settings.ai_monthly_token_cap is not None
-    ):
-        app.state.ai_budget = BudgetStore(
-            app.state.settings.data_dir,
-            app.state.settings.ai_monthly_token_cap,
-            time.time,
-        )
+        preload_demo(app.state.settings, app.state.storage)
     app.add_middleware(LoopbackGuardMiddleware)
     app.add_middleware(DemoReadOnlyMiddleware)
     app.add_middleware(DemoAuthMiddleware)
@@ -82,7 +72,7 @@ def create_app(settings: Settings | None = None, *, ai_client=None, ai_budget=No
 
     try:
         if not app.state.settings.demo_mode:
-            UploadStore(app.state.settings.data_dir).purge_all()
+            app.state.storage.uploads.purge_all()
     except UploadError as exc:
         log.warning("Upload startup cleanup skipped error_code=%s", exc.code)
 

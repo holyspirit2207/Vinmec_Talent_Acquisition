@@ -4,8 +4,8 @@ import json
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from app.upload.evaluation_store import EvaluationError, EvaluationStore
-from app.upload.store import UploadError, UploadStore, valid_id
+from app.upload.evaluation_store import EvaluationError
+from app.upload.store import UploadError, valid_id
 from .rules_api import _error, _guard
 
 MAX_EVALUATION_BODY_BYTES = 8 * 1024
@@ -15,8 +15,7 @@ router = APIRouter(prefix="/api/candidates", tags=["candidates"])
 def _update(request, code, session_id, value):
     if not valid_id(session_id):
         return _error("upload_not_found", 404)
-    data_dir = request.app.state.settings.data_dir
-    store = UploadStore(data_dir)
+    store = request.app.state.storage.uploads
     try:
         store.ensure_available()
         _, meta = store.get_session(session_id)
@@ -27,7 +26,7 @@ def _update(request, code, session_id, value):
     if record is None:
         return _error("candidate_not_found", 404)
     try:
-        evaluation, source = EvaluationStore(data_dir).update(record, value)
+        evaluation, source = request.app.state.storage.evaluations.update(record, value)
     except EvaluationError as exc:
         error = str(exc)
         return _error(error, {"evaluation_store_corrupt": 409,

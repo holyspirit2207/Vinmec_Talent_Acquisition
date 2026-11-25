@@ -17,3 +17,16 @@ downloads, private fixtures, exports, spreadsheets, archives, and databases are 
 
 All committed fixtures are deterministic and synthetic. No request is made to Smartsheet in T0.
 US and EU are the only supported regions; unsupported regions fail configuration validation.
+
+## Storage boundary
+
+`app.storage.LocalStorage` is built from `Settings` and kept at `app.state.storage`.
+Upload sessions, HR evaluations, completeness rules, and AI budget/audit access used by the web
+application go through its typed operation-specific interfaces. The implementation remains the
+same local files; their layout, formats, permissions, locks, expiry, and startup purge are unchanged.
+
+This phase deliberately preserves local path and open-handle signatures. A future Blob-backed
+implementation must replace `UploadStorage.get_session` (session `Path`), `find_file` (open file
+handle), `open_sheet` (open file handle), and `ai_sources` (sheet/CV `Path` values), together with
+the current path arguments passed from those results into candidate detail and AI dossier parsing.
+No generic key-value interface or storage-selection setting is introduced here.
