@@ -1,6 +1,7 @@
 """Real PostgreSQL coverage for persistent synthetic uploads (issue #207)."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from queue import Empty, Queue
 import asyncio
 import hashlib
@@ -16,6 +17,7 @@ from app.db import DatabaseStorage, _Database
 from app.upload import store as store_module
 from app.upload.store import SESSION_IDLE_TTL_SECONDS, UploadError
 from tests.test_database import RECORD, _client, _settings, _upload
+from tests import test_database as database_tests
 
 
 @pytest.fixture(scope="module")
@@ -147,11 +149,119 @@ def test_database_unavailable_has_fixed_error_and_no_local_fallback(tmp_path, da
     data = tmp_path / "data"
     store = DatabaseStorage(_settings(data, database_url)).uploads
     session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    store.db._connection.close()
     monkeypatch.setattr(store.db, "connect", lambda: (_ for _ in ()).throw(
         RuntimeError("PRIVATE password=secret")))
     with pytest.raises(UploadError, match="^upload_store_unavailable$") as caught:
         store.get_session(session_id)
     assert caught.value.status == 503 and "PRIVATE" not in repr(caught.value)
+
+
+def test_saved_attachments_write_once_and_reuse_connection(tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    store.get_session(session_id, touch=False)
+    writes = []
+    original = store._write_meta
+    monkeypatch.setattr(store, "_write_meta",
+        lambda session, meta: (writes.append(meta), original(session, meta))[1])
+    monkeypatch.setattr(store.db, "connect", lambda: (_ for _ in ()).throw(
+        AssertionError("attachment opened a new connection")))
+
+    for number in range(3):
+        payload = _sign(data, f"%PDF-synthetic-{number}".encode())
+        asyncio.run(store.store_stream(session_id, "attachment", f"cv-{number}.pdf",
+            _chunks(payload), str(len(payload))))
+    assert len(writes) == 3
+    assert all(not any(item.get("state") == "uploading" for item in meta["files"].values())
+        for meta in writes)
+
+
+def test_applicants_use_one_executemany_transaction(tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    values = {database_tests.NAME: RECORD["full_name"],
+        database_tests.SUBMITTED_DATE: RECORD["submitted_date"],
+        database_tests.HOSPITAL: RECORD["hospital"], database_tests.BLOCK: RECORD["block"]}
+    payload = database_tests._make_xlsx(list(database_tests.FORM_HEADERS),
+        [[values.get(header, "") for header in database_tests.FORM_HEADERS] for _ in range(20)])
+    payload = _sign(data, payload)
+    transactions, batches = [], []
+    original_transaction = store.db.transaction
+    original_executemany = store.db.driver.Cursor.executemany
+    monkeypatch.setattr(store.db, "transaction",
+        lambda: (transactions.append(1), original_transaction())[1])
+    def observed(cursor, statement, parameters, *args, **kwargs):
+        batches.append(list(parameters))
+        return original_executemany(cursor, statement, batches[-1], *args, **kwargs)
+    monkeypatch.setattr(store.db.driver.Cursor, "executemany", observed)
+
+    session_id = store.create_session()["session_id"]
+    result = asyncio.run(store.store_stream(session_id, "sheet", "synthetic.xlsx",
+        _chunks(payload), str(len(payload))))
+    assert result == {"kind": "form", "record_count": 20, "saved": True}
+    assert len(transactions) == 1
+    assert len(batches) == 1 and len(batches[0]) == 20
+
+
+def test_failed_attachment_write_cleans_everything_and_retry_succeeds(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    store.get_session(session_id, touch=False)
+    payload = _sign(data, b"%PDF-synthetic-retry")
+    original = store.db.transaction
+    failed = False
+    @contextmanager
+    def fail_once():
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise RuntimeError("PRIVATE database failure")
+        with original() as connection:
+            yield connection
+    monkeypatch.setattr(store.db, "transaction", fail_once)
+    with pytest.raises(UploadError, match="^upload_store_unavailable$") as caught:
+        asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+            _chunks(payload), str(len(payload))))
+    assert caught.value.status == 503 and "PRIVATE" not in repr(caught.value)
+    assert list((data / "uploads" / session_id / "attachments").iterdir()) == []
+    assert len(store.get_session(session_id, touch=False)[1]["files"]) == 1
+    with store.db.connect() as connection:
+        assert len(json.loads(connection.execute(
+            "SELECT files FROM vta_uploads WHERE upload_id = %s", (session_id,)).fetchone()[0])) == 1
+
+    retried = asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+        _chunks(payload), str(len(payload))))
+    assert retried["state"] == "ready"
+
+
+def test_slow_attachment_database_write_does_not_block_event_loop(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    entered, release = threading.Event(), threading.Event()
+    original = store._write_meta
+    def blocked(session, meta):
+        entered.set()
+        release.wait()
+        return original(session, meta)
+    monkeypatch.setattr(store, "_write_meta", blocked)
+    payload = _sign(data, b"%PDF-synthetic-slow")
+
+    async def exercise():
+        upload = asyncio.create_task(store.store_stream(session_id, "attachment", "cv.pdf",
+            _chunks(payload), str(len(payload))))
+        await asyncio.to_thread(entered.wait)
+        heartbeat = asyncio.Event()
+        asyncio.get_running_loop().call_soon(heartbeat.set)
+        await asyncio.wait_for(heartbeat.wait(), 1)
+        release.set()
+        return await upload
+    assert asyncio.run(exercise())["state"] == "ready"
 
 
 def test_concurrent_per_applicant_ai_writes_lose_nothing(tmp_path, database_url):

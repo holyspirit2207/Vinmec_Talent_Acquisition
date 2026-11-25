@@ -151,15 +151,20 @@ def test_corrupt_database_rules_match_corrupt_local_semantics(tmp_path, database
         store.rules.load()
 
 
-def test_database_defaults_do_not_migrate_adjacent_local_rules(tmp_path, database_url):
+def test_database_uses_local_rules_until_database_rules_are_saved(tmp_path, database_url):
     data = tmp_path / "data"
     local = {"blocks": {}, "positions": {"Local only": ["cv"]}, "aliases": {}}
     RulesStore(data).replace(_rules_bytes(local))
     stored = DatabaseStorage(_settings(data, database_url)).rules.load()
-    assert "Local only" not in stored["positions"]
+    assert "Local only" in stored["positions"]
     database = _Database(database_url)
     with database.connect() as connection:
         assert connection.execute("SELECT count(*) FROM vta_rules").fetchone()[0] == 0
+    database_rules = {"blocks": {}, "positions": {"Database only": ["degree"]}, "aliases": {}}
+    storage = DatabaseStorage(_settings(data, database_url))
+    storage.rules.replace(_rules_bytes(database_rules))
+    assert "Database only" in storage.rules.load()["positions"]
+    assert "Local only" not in storage.rules.load()["positions"]
 
 
 def test_connect_preserves_url_options_without_startup_options(database_url, monkeypatch):
@@ -167,11 +172,13 @@ def test_connect_preserves_url_options_without_startup_options(database_url, mon
 
     calls, statements = [], []
     class Connection:
-        def __enter__(self): return self
-        def __exit__(self, *_args): return None
+        closed = False
         def execute(self, statement, _parameters=None):
             statements.append(statement)
             return self
+        def commit(self): pass
+        def rollback(self): pass
+        def close(self): self.closed = True
     def connect(*args, **kwargs):
         calls.append((args, kwargs))
         return Connection()
@@ -181,7 +188,7 @@ def test_connect_preserves_url_options_without_startup_options(database_url, mon
     configured = database_url + separator + "options=-c%20search_path%3Dpublic"
     _Database(configured)
 
-    assert calls == [((configured,), {"connect_timeout": 10})]
+    assert calls == [((configured,), {"connect_timeout": 10, "prepare_threshold": None})]
     assert "options" not in calls[0][1]
     assert statements[:2] == [
         "SET LOCAL statement_timeout = 5000", "SET LOCAL lock_timeout = 3000"]
@@ -203,12 +210,48 @@ def test_real_transaction_timeouts_cover_table_and_operation_sql(database_url):
 
 def test_database_request_failure_has_fixed_code_and_no_local_fallback(tmp_path, database_url, monkeypatch):
     storage = DatabaseStorage(_settings(tmp_path / "data", database_url))
+    storage.evaluations.db._connection.close()
     monkeypatch.setattr(storage.evaluations.db, "connect",
         lambda: (_ for _ in ()).throw(RuntimeError("PRIVATE password=secret")))
     with pytest.raises(EvaluationError, match="^evaluation_store_unavailable$") as caught:
         storage.evaluations.update(RECORD, SAVED)
     assert "PRIVATE" not in repr(caught.value)
     assert not (tmp_path / "data" / "hr-evaluations.json").exists()
+
+
+def test_reused_connection_recovers_closed_and_failed_transactions(database_url):
+    database = _Database(database_url)
+    database._connection.close()
+    with database.transaction() as connection:
+        connection.execute("INSERT INTO vta_evaluations VALUES (%s, %s, now())",
+            ("a" * 64, SAVED))
+    with pytest.raises(Exception):
+        with database.transaction() as connection:
+            connection.execute("SELECT missing_column FROM vta_evaluations")
+    with database.transaction() as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM vta_evaluations WHERE digest = %s", ("a" * 64,)).fetchone() == (1,)
+
+
+def test_rules_and_evaluations_cache_successful_reads_and_writes(tmp_path, database_url, monkeypatch):
+    storage = DatabaseStorage(_settings(tmp_path / "data", database_url))
+    calls = []
+    original = storage.evaluations.db.transaction
+    monkeypatch.setattr(storage.evaluations.db, "transaction",
+        lambda: (calls.append(1), original())[1])
+
+    first_snapshot = storage.evaluations.snapshot()
+    storage.rules.load()
+    assert len(calls) == 2
+    storage.evaluations.snapshot()
+    storage.rules.load()
+    assert len(calls) == 2
+    storage.evaluations.update(RECORD, SAVED)
+    storage.rules.replace(_rules_bytes())
+    assert storage.evaluations.effective(RECORD, storage.evaluations.snapshot()) == (SAVED, "saved")
+    assert "Hỗ trợ" in storage.rules.load()["blocks"]
+    assert len(calls) == 4
+    assert first_snapshot == (None, {})
 
 
 def test_tls_override_rejection_and_errors_are_secret_safe(tmp_path, monkeypatch):
