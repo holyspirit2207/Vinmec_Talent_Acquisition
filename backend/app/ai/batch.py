@@ -32,9 +32,11 @@ class BatchError(Exception):
 
 
 class BatchManager:
-    def __init__(self, *, pause=time.sleep, pause_seconds: float = 10.0):
+    def __init__(self, *, pause=time.sleep, pause_seconds: float = 1.0,
+            retry_seconds: float = 10.0):
         self.pause = pause
         self.pause_seconds = pause_seconds
+        self.retry_seconds = retry_seconds
         self.lock = threading.Lock()
         self.jobs: dict[str, BatchJob] = {}
 
@@ -116,7 +118,7 @@ class BatchManager:
                 if status != "rate_limited":
                     break
                 if attempt < 2 and not self._backoff(
-                        job, store, self.pause_seconds * (1 if attempt == 0 else 3)):
+                        job, store, self.retry_seconds * (1 if attempt == 0 else 3)):
                     return None
             return status
         except UploadError:

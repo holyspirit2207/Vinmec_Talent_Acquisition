@@ -205,7 +205,7 @@ def test_429_backoff_is_bounded_then_next_candidate_runs(tmp_path):
     wait(job)
     assert attempts == ["A", "A", "A", "B"]
     assert pauses[-1] == .25
-    assert sum(pauses[:-1]) == pytest.approx(1.0)
+    assert sum(pauses[:-1]) == pytest.approx(40.0)
     assert max(pauses[:-1]) <= .1
     assert manager.view(job)["failed"] == 1
 

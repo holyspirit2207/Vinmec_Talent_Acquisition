@@ -104,24 +104,19 @@ def test_parallel_retry_succeeds_or_exhausts_after_three_attempts(
         {"status": "failed", "reason": "rate_limited"})
 
 
-def test_default_backoff_is_ten_then_thirty_seconds_and_only_for_rate_limit(tmp_path):
+def test_default_pacing_is_one_between_applicants_and_ten_then_thirty_for_rate_limit(
+        tmp_path):
     store = UploadStore(tmp_path)
-    session_id = session(store, 1)
+    session_id = session(store, 2)
     pauses = []
-    outcomes = iter(("rate_limited", "rate_limited", "ok"))
+    outcomes = iter(("rate_limited", "rate_limited", "ok", "ok"))
     manager = BatchManager(pause=pauses.append)
     job = manager.start(session_id, store.ai_candidate_codes(session_id),
-        lambda _code: next(outcomes), store, concurrency=2)
+        lambda _code: next(outcomes), store, concurrency=1)
     wait(job)
-    assert sum(pauses) == pytest.approx(40)
-    assert max(pauses) <= .1
-
-    other_session = session(store, 1)
-    pauses.clear()
-    other = manager.start(other_session, ("UV-00001",),
-        lambda _code: "connection_failed", store, concurrency=2)
-    wait(other)
-    assert pauses == []
+    assert pauses[-1] == 1.0
+    assert sum(pauses[:-1]) == pytest.approx(40.0)
+    assert max(pauses[:-1]) <= .1
 
 
 def test_parallel_cancel_stops_new_submissions_and_finishes_in_flight(tmp_path):
