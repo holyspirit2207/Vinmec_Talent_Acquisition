@@ -163,9 +163,9 @@ def test_saved_attachments_write_once_and_reuse_connection(tmp_path, database_ur
     session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
     store.get_session(session_id, touch=False)
     writes = []
-    original = store._write_meta
-    monkeypatch.setattr(store, "_write_meta",
-        lambda session, meta: (writes.append(meta), original(session, meta))[1])
+    original = store.db.transaction
+    monkeypatch.setattr(store.db, "transaction",
+        lambda: (writes.append(1), original())[1])
     monkeypatch.setattr(store.db, "connect", lambda: (_ for _ in ()).throw(
         AssertionError("attachment opened a new connection")))
 
@@ -174,8 +174,66 @@ def test_saved_attachments_write_once_and_reuse_connection(tmp_path, database_ur
         asyncio.run(store.store_stream(session_id, "attachment", f"cv-{number}.pdf",
             _chunks(payload), str(len(payload))))
     assert len(writes) == 3
-    assert all(not any(item.get("state") == "uploading" for item in meta["files"].values())
-        for meta in writes)
+
+
+def _inflight(file_id="b" * 32):
+    return {"file_id": file_id, "kind": "attachment", "extension": ".pdf",
+        "display_name": "uploading.pdf", "candidate_folder": "", "size": 0,
+        "reserved_size": 4096, "state": "uploading"}
+
+
+def test_finished_file_persists_while_another_upload_is_inflight(tmp_path, database_url):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    session, meta = store.get_session(session_id, touch=False)
+    ready_id, inflight_id = "c" * 32, "b" * 32
+    meta["files"][ready_id] = {"file_id": ready_id, "kind": "attachment",
+        "extension": ".pdf", "display_name": "ready.pdf", "candidate_folder": "",
+        "size": 20, "state": "ready"}
+    meta["files"][inflight_id] = _inflight(inflight_id)
+    store._touch(session, meta)
+
+    with store.db.connect() as connection:
+        saved = json.loads(connection.execute(
+            "SELECT files FROM vta_uploads WHERE upload_id = %s", (session_id,)).fetchone()[0])
+    assert ready_id in saved and inflight_id not in saved
+    assert inflight_id in store.get_session(session_id, touch=False)[1]["files"]
+
+
+def test_assignment_and_chat_persist_during_inflight_upload(tmp_path, database_url):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    payload = _sign(data, b"%PDF-synthetic-assignment")
+    attachment = asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+        _chunks(payload), str(len(payload))))
+    session, meta = store.get_session(session_id, touch=False)
+    meta["files"]["b" * 32] = _inflight()
+    meta["files"][attachment["file_id"]]["candidate_code"] = "UV-00001"
+    meta["ai_chat_questions"] = 1
+    store._touch(session, meta)
+
+    with store.db.connect() as connection:
+        raw_files, count = connection.execute("""SELECT files, ai_chat_questions
+            FROM vta_uploads WHERE upload_id = %s""", (session_id,)).fetchone()
+    saved = json.loads(raw_files)
+    assert saved[attachment["file_id"]]["candidate_code"] == "UV-00001"
+    assert "b" * 32 not in saved and count == 1
+
+
+def test_direct_metadata_write_never_persists_uploading_entries(tmp_path, database_url):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    session, meta = store.get_session(session_id, touch=False)
+    meta["files"]["b" * 32] = _inflight()
+    meta["ai_chat_questions"] = 1
+    store._write_meta(session, meta)
+    with store.db.connect() as connection:
+        raw_files, count = connection.execute("""SELECT files, ai_chat_questions
+            FROM vta_uploads WHERE upload_id = %s""", (session_id,)).fetchone()
+    assert "b" * 32 not in json.loads(raw_files) and count == 1
 
 
 def test_applicants_use_one_executemany_transaction(tmp_path, database_url, monkeypatch):
@@ -236,6 +294,69 @@ def test_failed_attachment_write_cleans_everything_and_retry_succeeds(
     retried = asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
         _chunks(payload), str(len(payload))))
     assert retried["state"] == "ready"
+
+
+def test_failed_assignment_and_chat_reload_db_but_keep_inflight_reservation(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    payload = _sign(data, b"%PDF-synthetic-existing")
+    attachment = asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+        _chunks(payload), str(len(payload))))
+    session, meta = store.get_session(session_id, touch=False)
+    meta["files"]["b" * 32] = _inflight()
+    meta["files"][attachment["file_id"]]["candidate_code"] = "UV-00001"
+    meta["ai_chat_questions"] = 1
+    original = store.db.transaction
+    failed = False
+    @contextmanager
+    def fail_before_write():
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise RuntimeError("PRIVATE precommit")
+        with original() as connection:
+            yield connection
+    monkeypatch.setattr(store.db, "transaction", fail_before_write)
+    with pytest.raises(UploadError, match="upload_store_unavailable"):
+        store._write_meta(session, meta)
+
+    recovered = store.get_session(session_id, touch=False)[1]
+    assert "candidate_code" not in recovered["files"][attachment["file_id"]]
+    assert recovered["ai_chat_questions"] == 0
+    assert recovered["files"]["b" * 32]["reserved_size"] == 4096
+
+
+def test_ambiguous_attachment_commit_reconciles_and_keeps_file(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    store.get_session(session_id, touch=False)
+    original = store.db.transaction
+    lost = False
+    @contextmanager
+    def commit_then_lose_reply():
+        nonlocal lost
+        with original() as connection:
+            yield connection
+        if not lost:
+            lost = True
+            raise RuntimeError("PRIVATE lost reply")
+    monkeypatch.setattr(store.db, "transaction", commit_then_lose_reply)
+    payload = _sign(data, b"%PDF-synthetic-ambiguous")
+    with pytest.raises(UploadError, match="upload_store_unavailable"):
+        asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+            _chunks(payload), str(len(payload))))
+
+    with store.db.connect() as connection:
+        saved = json.loads(connection.execute(
+            "SELECT files FROM vta_uploads WHERE upload_id = %s", (session_id,)).fetchone()[0])
+    attachment = next(item for item in saved.values() if item["kind"] == "attachment")
+    assert (data / "uploads" / session_id / "attachments" /
+        f"{attachment['file_id']}{attachment['extension']}").is_file()
+    assert attachment["file_id"] in store.get_session(session_id, touch=False)[1]["files"]
 
 
 def test_slow_attachment_database_write_does_not_block_event_loop(

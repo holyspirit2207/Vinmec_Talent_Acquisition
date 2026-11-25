@@ -102,7 +102,9 @@ class _Database:
             raise DatabaseConfigurationError("database_unavailable") from None
 
     def connect(self):
-        return self.driver.connect(self.url, connect_timeout=10, prepare_threshold=None)
+        return self.driver.connect(self.url, connect_timeout=10, prepare_threshold=None,
+            tcp_user_timeout=10000, keepalives=1, keepalives_idle=10,
+            keepalives_interval=5, keepalives_count=2)
 
     def _shared_connection(self):
         if self._connection is None or self._connection.closed:
@@ -238,8 +240,12 @@ class DatabaseEvaluations:
                 return self.effective(record, (None, {})) if evaluation is None \
                     else (evaluation, "saved")
         except EvaluationError:
+            with self._lock:
+                self._cache = None
             raise
         except Exception:
+            with self._lock:
+                self._cache = None
             raise EvaluationError("evaluation_store_unavailable") from None
 
 
@@ -277,6 +283,8 @@ class DatabaseRules:
                 self._cache = load_rules(self.data_dir, encoded)
                 return normalized
         except Exception:
+            with self._lock:
+                self._cache = None
             raise RulesStoreError("rules_write_failed") from None
 
 
@@ -304,9 +312,9 @@ class DatabaseUploadStore(UploadStore):
         except (OSError, ValueError, TypeError):
             raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên") from None
 
-    def _database_meta(self, upload_id: str) -> dict:
+    def _database_meta(self, upload_id: str, *, refresh: bool = False) -> dict:
         with _lock(f"{self.root}/{upload_id}"):
-            if upload_id in self._cache:
+            if not refresh and upload_id in self._cache:
                 return deepcopy(self._cache[upload_id])
             try:
                 with self.db.transaction() as connection:
@@ -354,50 +362,73 @@ class DatabaseUploadStore(UploadStore):
             "database_saved": True}
         UploadStore._write_meta(self, session, marker)
 
+    @staticmethod
+    def _persisted_view(meta: dict) -> dict:
+        value = deepcopy(meta)
+        value["files"] = {file_id: item for file_id, item in value.get("files", {}).items()
+            if item.get("state", "ready") != "uploading"}
+        return value
+
+    def _reconcile_failed_write(self, session: Path, attempted: dict,
+            previous: dict | None) -> None:
+        inflight = {file_id: deepcopy(item) for file_id, item in attempted["files"].items()
+            if item.get("state") == "uploading"}
+        self._cache.pop(session.name, None)
+        self._persisted.pop(session.name, None)
+        certain = True
+        try:
+            authoritative = self._database_meta(session.name, refresh=True)
+        except UploadError:
+            certain = False
+            if previous is not None:
+                authoritative = deepcopy(previous)
+                self._persisted[session.name] = deepcopy(previous)
+            else:
+                return
+        authoritative["files"].update(inflight)
+        self._cache[session.name] = authoritative
+        if previous is None or not certain:
+            return
+        for file_id, item in attempted["files"].items():
+            if (item.get("state", "ready") == "ready"
+                    and file_id not in previous["files"]
+                    and file_id not in self._persisted.get(session.name, {}).get("files", {})):
+                folder = "sheet" if item["kind"] == "sheet" else "attachments"
+                try:
+                    self._unlink_session_file(session, folder,
+                        f"{item['file_id']}{item['extension']}")
+                except OSError:
+                    pass
+
     def _write_meta(self, session: Path, meta: dict) -> None:
         with _lock(f"{self.root}/{session.name}"):
             if not meta.get("database_saved"):
                 UploadStore._write_meta(self, session, meta)
                 return
             persisted = self._persisted.get(session.name)
-            unchanged = persisted is not None and persisted.get("files") == meta.get("files") \
+            database_meta = self._persisted_view(meta)
+            unchanged = persisted is not None and persisted.get("files") == database_meta.get("files") \
                 and int(persisted.get("ai_chat_questions", 0)) == int(
-                    meta.get("ai_chat_questions", 0))
+                    database_meta.get("ai_chat_questions", 0))
             if unchanged:
                 self._cache[session.name] = deepcopy(meta)
                 return
             try:
                 with self.db.transaction() as connection:
                     connection.execute("""UPDATE vta_uploads SET files = %s,
-                        ai_chat_questions = %s WHERE upload_id = %s""", (json.dumps(meta["files"],
-                        ensure_ascii=False), int(meta.get("ai_chat_questions", 0)), session.name))
+                        ai_chat_questions = %s WHERE upload_id = %s""", (json.dumps(
+                        database_meta["files"], ensure_ascii=False),
+                        int(database_meta.get("ai_chat_questions", 0)), session.name))
                 self._write_marker(session, meta)
                 self._cache[session.name] = deepcopy(meta)
-                self._persisted[session.name] = deepcopy(meta)
+                self._persisted[session.name] = database_meta
             except Exception:
-                if persisted is not None:
-                    added = [item for file_id, item in meta.get("files", {}).items()
-                        if file_id not in persisted.get("files", {})
-                        and item.get("state", "ready") == "ready"]
-                    for item in added:
-                        folder = "sheet" if item["kind"] == "sheet" else "attachments"
-                        try:
-                            self._unlink_session_file(session, folder,
-                                f"{item['file_id']}{item['extension']}")
-                        except OSError:
-                            pass
-                    cleaned = deepcopy(meta)
-                    for item in added:
-                        cleaned["files"].pop(item["file_id"], None)
-                    self._cache[session.name] = cleaned
+                self._reconcile_failed_write(session, meta, persisted)
                 raise self.unavailable from None
 
     def _touch(self, session: Path, meta: dict) -> None:
         if meta.get("database_saved"):
-            if any(item.get("state") == "uploading" for item in meta.get("files", {}).values()):
-                self._cache[session.name] = deepcopy(meta)
-            else:
-                self._write_meta(session, meta)
+            self._write_meta(session, meta)
         else:
             super()._touch(session, meta)
 

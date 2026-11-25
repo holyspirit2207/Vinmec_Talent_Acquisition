@@ -35,12 +35,15 @@ at startup; there is no ORM, migration, pool, Blob storage, or fallback to local
 Remote connections require an explicit safe TLS mode.
 
 One process reuses one lock-guarded PostgreSQL connection with prepared statements disabled for
-transaction-pooler compatibility; each transaction reapplies statement and lock timeouts and rolls
-back on failure. Saved-upload reservations remain memory-only, accepted attachments use one final
-write, and applicant rows are batched. Rules, evaluations, and saved-session reads are cached only
-after successful database reads/writes. If the database has no rules row, the existing local rules
-file remains the read-only fallback until a database rules save succeeds. Upload database
-finalization runs off the request event loop while retaining the per-session locking boundary.
+transaction-pooler compatibility; connection, TCP user, and keepalive timeouts bound broken-network
+waits, while each transaction reapplies statement and lock timeouts and rolls back on failure.
+Saved-upload reservations remain memory-only, accepted attachments use one final write, and
+applicant rows are batched. Failed upload writes reload the authoritative row before deciding
+whether an attachment file is uncommitted and safe to remove. Rules, evaluations, and saved-session
+reads are cached only after successful database reads/writes; ambiguous write errors invalidate the
+relevant cache. If the database has no rules row, the existing local rules file remains the read-only
+fallback until a database rules save succeeds. Upload finalization and rule replacement run off the
+request event loop while retaining their existing threading-lock boundaries.
 
 This phase deliberately preserves local path and open-handle signatures. A future Blob-backed
 implementation must replace `UploadStorage.get_session` (session `Path`), `find_file` (open file
