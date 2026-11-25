@@ -193,8 +193,7 @@ def test_429_backoff_is_bounded_then_next_candidate_runs(tmp_path):
         attempts.append(code)
         status = next(outcomes)
         if status == 429:
-            error = AIClientError("ai_client_transport")
-            error.status_code = 429
+            error = AIClientError("ai_client_transport", status_code=429)
             probe = _ClientProbe(lambda _value: (_ for _ in ()).throw(error))
             with pytest.raises(AIClientError):
                 probe("synthetic")
@@ -205,13 +204,14 @@ def test_429_backoff_is_bounded_then_next_candidate_runs(tmp_path):
     job = manager.start(session_id, ("A", "B"), analyze, store)
     wait(job)
     assert attempts == ["A", "A", "A", "B"]
-    assert pauses == [.25, .5, .25]
+    assert pauses[-1] == .25
+    assert sum(pauses[:-1]) == pytest.approx(40.0)
+    assert max(pauses[:-1]) <= .1
     assert manager.view(job)["failed"] == 1
 
 
 def test_ai_client_error_429_is_translated_for_batch_retry():
-    error = AIClientError("ai_client_transport")
-    error.status_code = 429
+    error = AIClientError("ai_client_transport", status_code=429)
     probe = _ClientProbe(lambda _value: (_ for _ in ()).throw(error))
     with pytest.raises(AIClientError):
         probe("synthetic")
@@ -244,4 +244,12 @@ def test_ui_contract_has_visible_consent_reload_resume_and_failed_codes():
     assert 'byId("ai-batch-opt-in-text").textContent' in script
     assert "/api/ui/ai/batch/active?session_id=" in script
     assert 'Lỗi: ${Object.entries(state.statuses)' in script
-    assert 'byId("ai-batch-open").disabled = Boolean(aiBatchJobId)' in script
+    assert 'byId("ai-batch-open").disabled = aiBatchPending === null || Boolean(aiBatchJobId)' in script
+    assert "function renderBatchPreview(preview)" in script
+    assert "generation !== aiBatchPreviewGeneration" in script
+    assert 'byId("ai-batch-opt-in").checked = false' in script
+    assert 'byId("ai-batch-confirm").checked = false' in script
+    assert "batchPreview(false, true)" in script
+    assert 'byId("ai-batch-rerun-option").hidden = preview.analysed === 0' in script
+    assert '"Tất cả ứng viên đã được phân tích."' in script
+    assert '<label id="ai-batch-rerun-option" class="ai-batch-rerun">' in html

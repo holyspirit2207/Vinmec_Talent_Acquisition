@@ -144,8 +144,8 @@ def _snapshot_policy() -> TransportPolicy:
     )
 
 
-def _refused(policy: TransportPolicy) -> TransportResult:
-    return TransportResult(False, 0, b"", policy.refusal)
+def _refused(policy: TransportPolicy, status: int = 0) -> TransportResult:
+    return TransportResult(False, status, b"", policy.refusal)
 
 
 def _prompt_body(prompt: object, policy: TransportPolicy) -> str | None:
@@ -254,6 +254,8 @@ def send_prompt(
                 return _refused(policy)
             if response.status in policy.redirect_statuses:
                 return _refused(policy)
+            if response.status == 429:
+                return _refused(policy, response.status)
             if response.status in policy.retry_statuses:
                 if attempt + 1 == policy.max_attempts:
                     return _refused(policy)

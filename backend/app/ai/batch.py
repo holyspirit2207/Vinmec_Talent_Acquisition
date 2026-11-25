@@ -32,11 +32,28 @@ class BatchError(Exception):
 
 
 class BatchManager:
-    def __init__(self, *, pause=time.sleep, pause_seconds: float = 1.0):
+    def __init__(self, *, pause=time.sleep, pause_seconds: float = 1.0,
+            retry_seconds: float = 10.0):
         self.pause = pause
         self.pause_seconds = pause_seconds
+        self.retry_seconds = retry_seconds
         self.lock = threading.Lock()
         self.jobs: dict[str, BatchJob] = {}
+
+    def _backoff(self, job: BatchJob, store: UploadStore, seconds: float) -> bool:
+        remaining = seconds
+        while remaining > 0:
+            with self.lock:
+                if job.cancel_requested:
+                    return False
+            try:
+                store.get_session(job.session_id, touch=False)
+            except UploadError:
+                return False
+            step = min(.1, remaining)
+            self.pause(step)
+            remaining -= step
+        return True
 
     def start(self, session_id: str, codes: tuple[str, ...], analyze, store: UploadStore,
             *, collect_results: bool = False, on_complete=None, concurrency: int = 1) -> BatchJob:
@@ -90,12 +107,22 @@ class BatchManager:
 
     def _call(self, job: BatchJob, code: str, analyze, store: UploadStore):
         try:
-            store.get_session(job.session_id, touch=False)
-            status = analyze(code)
-            store.get_session(job.session_id, touch=False)
+            status = "rate_limited"
+            for attempt in range(3):
+                with self.lock:
+                    if job.cancel_requested:
+                        return None
+                store.get_session(job.session_id, touch=False)
+                status = analyze(code)
+                store.get_session(job.session_id, touch=False)
+                if status != "rate_limited":
+                    break
+                if attempt < 2 and not self._backoff(
+                        job, store, self.retry_seconds * (1 if attempt == 0 else 3)):
+                    return None
             return status
         except UploadError:
-            return "upload_not_found"
+            return None
         except Exception:
             return "provider_error" if job.collect_results else "internal_error"
 
@@ -118,23 +145,9 @@ class BatchManager:
             with self.lock:
                 if job.cancel_requested:
                     break
-            try:
-                store.get_session(job.session_id, touch=False)
-            except UploadError:
+            status = self._call(job, code, analyze, store)
+            if status is None:
                 break
-            try:
-                status = "rate_limited"
-                for attempt in range(3):
-                    status = analyze(code)
-                    if status != "rate_limited":
-                        break
-                    if attempt < 2:
-                        self.pause(self.pause_seconds * (attempt + 1))
-                store.get_session(job.session_id, touch=False)
-            except UploadError:
-                break
-            except Exception:
-                status = "provider_error" if job.collect_results else "internal_error"
             self._record(job, code, status)
             with self.lock:
                 cancelled = job.cancel_requested
@@ -145,11 +158,12 @@ class BatchManager:
     def _run_parallel(self, job: BatchJob, analyze, store: UploadStore,
             concurrency: int) -> None:
         codes = iter(job.codes)
+        stop_submissions = False
         with ThreadPoolExecutor(max_workers=concurrency) as executor:
             pending = {}
             while True:
                 with self.lock:
-                    cancelled = job.cancel_requested
+                    cancelled = job.cancel_requested or stop_submissions
                 while not cancelled and len(pending) < concurrency:
                     code = next(codes, None)
                     if code is None:
@@ -162,7 +176,11 @@ class BatchManager:
                 done, _remaining = wait(pending, return_when=FIRST_COMPLETED)
                 for future in done:
                     code = pending.pop(future)
-                    self._record(job, code, future.result())
+                    status = future.result()
+                    if status is None:
+                        stop_submissions = True
+                    else:
+                        self._record(job, code, status)
 
     @staticmethod
     def view(job: BatchJob) -> dict:

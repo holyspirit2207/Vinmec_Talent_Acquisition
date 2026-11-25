@@ -27,6 +27,11 @@ python3 -c 'import secrets;print(secrets.token_urlsafe(48))'
 Do not commit either value. Staff sessions last eight hours. The app must still remain bound to
 `127.0.0.1`; staff sign-in does not replace the loopback network guard.
 
+## AI batch concurrency
+
+`AI_BATCH_CONCURRENCY` controls simultaneous AI analyses for batch and list scan jobs. It defaults
+to `2` and accepts `1` through `10`. Raise it only after checking the provider's rate limits.
+
 ## Tests
 
 Run the test suite locally:

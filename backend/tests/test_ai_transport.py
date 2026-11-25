@@ -1,10 +1,19 @@
 from dataclasses import FrozenInstanceError, fields, is_dataclass
+import json
 import socket
-from types import MappingProxyType
+import sqlite3
+import time
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
 from app.ai.prompt import MAX_TOKENS, SYSTEM_PROMPT, TEMPERATURE, PromptRequest
+from app.ai.batch import BatchManager
+from app.ai.budget import STATE_FILENAME
+from app.ai.client import AIClientError, create_client
+from app.config import Settings
+from app.upload.store import UploadStore
+import app.web.ai as ai_web
 import app.ai.transport as transport
 from app.ai.transport import (
     MAX_ATTEMPTS,
@@ -15,6 +24,7 @@ from app.ai.transport import (
     TransportTimeout,
     send_prompt,
 )
+from tests.test_ai_routes import analyze_body, api
 
 
 PUBLIC_IP = "93.184.216.34"
@@ -26,9 +36,10 @@ def deny_real_network(monkeypatch):
     def denied(*_args, **_kwargs):
         raise AssertionError("real network denied")
 
-    monkeypatch.setattr(socket, "socket", denied)
     monkeypatch.setattr(socket, "create_connection", denied)
     monkeypatch.setattr(socket, "getaddrinfo", denied)
+    monkeypatch.setattr(socket.socket, "connect", denied)
+    monkeypatch.setattr(socket.socket, "connect_ex", denied)
 
 
 def configured(**overrides):
@@ -178,11 +189,27 @@ def test_other_4xx_never_retry(status):
     assert len(factory.requests) == 1
 
 
-@pytest.mark.parametrize("status", [429, 500, 502, 503, 599])
+@pytest.mark.parametrize("status", [500, 502, 503, 599])
 def test_retryable_statuses_stop_at_immutable_cap(status):
     result, _, factory, _ = invoke(responses=[response(status)] * MAX_ATTEMPTS)
     assert result == TransportResult()
     assert len(factory.requests) == MAX_ATTEMPTS
+
+
+def test_429_is_preserved_without_transport_retry():
+    result, _, factory, _ = invoke(responses=[response(429), response()])
+    assert result == TransportResult(False, 429, b"", "ai_transport_refused")
+    assert len(factory.requests) == 1
+
+
+def test_client_raises_429_from_real_transport_path():
+    factory = FakeFactory([response(429), response()])
+    client = create_client(configured(), resolver=lambda _host: (PUBLIC_IP,),
+        connection_factory=factory, clock=FakeClock())
+    with pytest.raises(AIClientError) as caught:
+        client(prompt())
+    assert caught.value.status_code == 429
+    assert len(factory.requests) == 1
 
 
 def test_injected_timeouts_retry_but_tls_and_peer_failures_do_not():
@@ -324,7 +351,7 @@ def test_inflight_policy_snapshots_every_behavior_constant(monkeypatch):
     def resolver(_host):
         return (PUBLIC_IP,)
 
-    responses = [response(429), response()]
+    responses = [response(500), response()]
 
     def factory(request):
         requests.append(request)
@@ -364,3 +391,96 @@ def test_inflight_policy_snapshots_every_behavior_constant(monkeypatch):
     assert result == TransportResult(True, 200, b'{"ok":true}', "")
     for value in (original_policy, request, result):
         _assert_scalar_tuple_tree(value)
+
+
+class SequenceTransport:
+    def __init__(self, outcomes):
+        self.outcomes = iter(outcomes)
+        self.requests = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        status, content = next(self.outcomes)
+        body = json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+        return ConnectionResponse(status, (body,), PUBLIC_IP, True)
+
+
+def _live_client(outcomes):
+    factory = SequenceTransport(outcomes)
+    client = create_client(configured(), resolver=lambda _host: (PUBLIC_IP,),
+        connection_factory=factory, clock=lambda: 1.0)
+    return client, factory
+
+
+def _wait(job):
+    for _ in range(500):
+        if not job.running:
+            return
+        time.sleep(.005)
+    raise AssertionError("AI job did not finish")
+
+
+def test_real_429_reaches_analyze_candidate_and_batch_retry(tmp_path):
+    summary = json.dumps({"summary": "Synthetic skill",
+        "evidence": [{"text": "Synthetic"}], "confidence": .5,
+        "uncertainty": "Synthetic uncertainty"})
+    client, factory = _live_client([(429, ""), (200, summary), (200, "{}")])
+    api(tmp_path, fake=client, cap=100_000)
+    request = analyze_body(tmp_path)
+    settings = Settings(data_dir=tmp_path / "data", ai_enabled=True)
+    store = UploadStore(settings.data_dir)
+
+    class Budget:
+        def reserve(self, *_args):
+            return SimpleNamespace(ok=True, reservation="synthetic-reservation")
+
+        def finish(self, *_args):
+            return SimpleNamespace(ok=True)
+
+    pauses = []
+    manager = BatchManager(pause=pauses.append)
+    job = manager.start(request["upload_id"], (request["candidate_id"],),
+        lambda code: ai_web._analyze_candidate(request["upload_id"], code, settings,
+            Budget(), lambda: client)[0], store)
+    _wait(job)
+    assert job.statuses[request["candidate_id"]] == {"status": "ok"}
+    assert len(factory.requests) == 3
+    assert sum(pauses) == pytest.approx(10)
+    assert max(pauses) <= .1
+
+
+@pytest.mark.parametrize(("outcomes", "reason", "committed"), [
+    ([(429, ""), (200, json.dumps({"verdict": "no_match", "reason": "Không có",
+        "quotes": []}))], "Không có", 1),
+    ([(429, ""), (429, ""), (429, "")], "rate_limited", 0),
+])
+def test_real_429_scan_retry_and_budget_accounting(
+        tmp_path, monkeypatch, outcomes, reason, committed):
+    client, factory = _live_client(outcomes)
+    route, _budget = api(tmp_path, fake=client, cap=100_000)
+    request = analyze_body(tmp_path)
+    pauses = []
+    manager = BatchManager(pause=pauses.append)
+    monkeypatch.setattr(ai_web, "_batch_manager", manager)
+    started = route.post("/api/ui/ai/list-chat/scan", json={
+        "session_id": request["upload_id"], "question": "Ai có kỹ năng Synthetic?",
+        "history": [], "codes": [request["candidate_id"]], "confirmed": True}).json()
+    job = manager.jobs[started["job_id"]]
+    _wait(job)
+    result = BatchManager.view(job)["results"][request["candidate_id"]]
+    assert result["reason"] == reason
+    assert len(factory.requests) == len(outcomes)
+    with sqlite3.connect(tmp_path / "data" / STATE_FILENAME) as connection:
+        reservations = connection.execute("SELECT count(*) FROM reservations").fetchone()[0]
+        monthly = connection.execute(
+            "SELECT calls, tokens FROM counters WHERE window LIKE 'm:%'").fetchone()
+        committed_tokens = connection.execute(
+            "SELECT coalesce(sum(token_count), 0) FROM audit WHERE status='committed'").fetchone()[0]
+        statuses = [row[0] for row in connection.execute(
+            "SELECT status FROM audit WHERE status IN ('committed', 'released', 'refused')")]
+    assert reservations == 0
+    assert monthly == (committed, committed_tokens)
+    assert statuses.count("committed") == committed
+    assert statuses.count("released") == len(outcomes) - committed
+    assert "refused" not in statuses
+    assert sum(pauses) == pytest.approx(10 if committed else 40)
