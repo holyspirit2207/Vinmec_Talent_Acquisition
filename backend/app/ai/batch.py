@@ -91,11 +91,17 @@ class BatchManager:
     def _call(self, job: BatchJob, code: str, analyze, store: UploadStore):
         try:
             store.get_session(job.session_id, touch=False)
-            status = analyze(code)
+            status = "rate_limited"
+            for attempt in range(3):
+                status = analyze(code)
+                if status != "rate_limited":
+                    break
+                if attempt < 2:
+                    self.pause(self.pause_seconds * (attempt + 1))
             store.get_session(job.session_id, touch=False)
             return status
         except UploadError:
-            return "upload_not_found"
+            return None
         except Exception:
             return "provider_error" if job.collect_results else "internal_error"
 
@@ -145,11 +151,12 @@ class BatchManager:
     def _run_parallel(self, job: BatchJob, analyze, store: UploadStore,
             concurrency: int) -> None:
         codes = iter(job.codes)
+        stop_submissions = False
         with ThreadPoolExecutor(max_workers=concurrency) as executor:
             pending = {}
             while True:
                 with self.lock:
-                    cancelled = job.cancel_requested
+                    cancelled = job.cancel_requested or stop_submissions
                 while not cancelled and len(pending) < concurrency:
                     code = next(codes, None)
                     if code is None:
@@ -162,7 +169,11 @@ class BatchManager:
                 done, _remaining = wait(pending, return_when=FIRST_COMPLETED)
                 for future in done:
                     code = pending.pop(future)
-                    self._record(job, code, future.result())
+                    status = future.result()
+                    if status is None:
+                        stop_submissions = True
+                    else:
+                        self._record(job, code, status)
 
     @staticmethod
     def view(job: BatchJob) -> dict:

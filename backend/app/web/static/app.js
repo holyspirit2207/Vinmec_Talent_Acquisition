@@ -76,6 +76,7 @@ let attachmentAssignments = new Map();
 let demoMode = false;
 let aiBatchJobId = null;
 let aiBatchTotal = 0;
+let aiBatchPending = 0;
 let aiBatchTimer = null;
 let quickViewCandidateCode = null;
 let aiBatchEnabled = false;
@@ -738,8 +739,7 @@ function renderList(data) {
   }
   currentCandidateItems = data.items;
   if (typeof updateBatchButton === "function") {
-    aiBatchTotal = data.total;
-    updateBatchButton();
+    refreshBatchSummary();
   }
   const quickFilters = byId("quick-filters");
   if (quickFilters) {
@@ -1809,9 +1809,29 @@ const aiStateMessages = {
 
 function updateBatchButton() {
   const actions = byId("ai-batch-actions");
-  actions.hidden = !aiBatchEnabled || !uploadSessionId || aiBatchTotal < 1;
-  byId("ai-batch-open").textContent = `Phân tích AI cho ${aiBatchTotal} ứng viên`;
+  actions.hidden = !aiBatchEnabled || !uploadSessionId;
+  byId("ai-batch-open").textContent = aiBatchPending
+    ? `Phân tích AI cho ${aiBatchPending} ứng viên chưa phân tích`
+    : "Đã phân tích tất cả";
   byId("ai-batch-open").disabled = Boolean(aiBatchJobId);
+}
+
+async function batchPreview(rerun = false) {
+  return json("/api/ui/ai/batch/preview", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: uploadSessionId, rerun })
+  });
+}
+
+async function refreshBatchSummary() {
+  if (!aiBatchEnabled || !uploadSessionId) return;
+  try {
+    const preview = await batchPreview(false);
+    aiBatchPending = preview.pending;
+    updateBatchButton();
+  } catch (_error) {
+    // Keep the last server-provided whole-upload count on transient failures.
+  }
 }
 
 const aiBatchOpen = button("", "ai-batch-open", () => {});
@@ -1855,7 +1875,7 @@ async function pollAiBatch() {
     if (state.running) aiBatchTimer = setTimeout(pollAiBatch, 4000);
     else {
       aiBatchJobId = null;
-      updateBatchButton();
+      await refreshBatchSummary();
     }
   } catch (_error) {
     byId("ai-batch-progress-text").textContent = "Không thể cập nhật tiến độ AI.";
@@ -1869,14 +1889,15 @@ byId("ai-batch-open").addEventListener("click", async () => {
   byId("ai-batch-message").textContent = "Đang tạo bản mẫu đã che…";
   byId("ai-batch-opt-in").checked = false;
   byId("ai-batch-confirm").checked = false;
+  byId("ai-batch-rerun").checked = false;
   aiBatchPreviewReady = false;
   updateBatchConsent();
   try {
-    const preview = await json("/api/ui/ai/batch/preview", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: uploadSessionId })
-    });
+    const preview = await batchPreview(false);
+    aiBatchPending = preview.pending;
     aiBatchTotal = preview.eligible;
+    byId("ai-batch-rerun-text").textContent =
+      `Phân tích lại cả ${preview.analysed} ứng viên đã có kết quả`;
     byId("ai-batch-opt-in-text").textContent =
       ` Tôi đồng ý dùng AI cho ${preview.eligible} ứng viên này.`;
     byId("ai-batch-sample").replaceChildren(...(preview.sample || []).map((value) => make("li", value)));
@@ -1896,13 +1917,28 @@ byId("ai-batch-open").addEventListener("click", async () => {
 for (const id of ["ai-batch-opt-in", "ai-batch-confirm"]) {
   byId(id).addEventListener("change", updateBatchConsent);
 }
+byId("ai-batch-rerun").addEventListener("change", async () => {
+  aiBatchPreviewReady = false;
+  updateBatchConsent();
+  try {
+    const preview = await batchPreview(byId("ai-batch-rerun").checked);
+    aiBatchTotal = preview.eligible;
+    byId("ai-batch-opt-in-text").textContent =
+      ` Tôi đồng ý dùng AI cho ${preview.eligible} ứng viên này.`;
+    aiBatchPreviewReady = preview.sendable === true;
+    updateBatchConsent();
+  } catch (_error) {
+    byId("ai-batch-message").textContent = "Không thể tạo bản mẫu đã che.";
+  }
+});
 byId("ai-batch-close").addEventListener("click", () => { byId("ai-batch-modal").hidden = true; });
 byId("ai-batch-start").addEventListener("click", async () => {
   byId("ai-batch-start").disabled = true;
   try {
     const state = await json("/api/ui/ai/batch", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: uploadSessionId, confirmed: true })
+      body: JSON.stringify({ session_id: uploadSessionId, confirmed: true,
+        rerun: byId("ai-batch-rerun").checked })
     });
     aiBatchJobId = state.job_id;
     aiBatchDone = 0;
