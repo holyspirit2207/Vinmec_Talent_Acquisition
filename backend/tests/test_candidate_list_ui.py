@@ -225,7 +225,13 @@ def test_starting_upload_does_not_delete_saved_session_and_resets_confirmation()
     assert "uploadSessionId && !currentUploadSaved && !await deleteUploadSession()" in JS
     assert JS.index("resetDeleteConfirmation();", JS.index("async function startUpload")) \
         < JS.index("deleteUploadSession()", JS.index("async function startUpload"))
+    armed = re.search(r'remove\.dataset\.(\w+) = "true"', JS).group(1)
+    reset = re.search(r'control\.dataset\.(\w+) = "false"', JS).group(1)
+    assert armed == reset == "deleteConfirmed"
     assert "data-delete-confirmed='true'" in JS
+    row_delete = JS[JS.index('const remove = button("Xoá"'):JS.index("remove.dataset.deleteAction")]
+    assert row_delete.index("resetDeleteConfirmation()") < row_delete.index(
+        'remove.dataset.deleteConfirmed = "true"')
     assert 'event.target.id !== "delete-upload"' in JS
 
 

@@ -464,8 +464,9 @@ function savedUploadRow(item) {
     location.href = `?session=${encodeURIComponent(item.session_id)}`;
   }));
   const remove = button("Xoá", "", async () => {
-    if (remove.dataset.confirmed !== "true") {
-      remove.dataset.confirmed = "true";
+    if (remove.dataset.deleteConfirmed !== "true") {
+      resetDeleteConfirmation();
+      remove.dataset.deleteConfirmed = "true";
       remove.textContent = "Xác nhận xoá vĩnh viễn";
       return;
     }
