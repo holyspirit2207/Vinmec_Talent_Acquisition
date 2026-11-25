@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from app.upload.completeness import CompletenessConfigError, serializable_rules
 from app.upload.rules_store import MAX_RULES_BYTES, RulesStoreError
+from app.upload.store import UploadError
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
 def _error(code, status): return JSONResponse({"error": {"code": code}}, status_code=status)
@@ -30,6 +31,7 @@ def get_rules(request: Request):
             "read_only": not request.app.state.settings.ui_real_data_enabled}
     except CompletenessConfigError as exc: return _error(exc.code, 500)
     except RulesStoreError as exc: return _error(exc.code, 503)
+    except UploadError as exc: return _error(exc.code, exc.status)
 
 @router.put("")
 async def put_rules(request: Request):

@@ -202,8 +202,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         store.ensure_available()
         _session, meta = store.get_session(session_id)
         rules = request.app.state.storage.rules.load()
-    except UploadError:
-        return _error(404, "upload_not_found")
+    except UploadError as exc:
+        return _error(exc.status, exc.code)
     except CompletenessConfigError as exc:
         return _error(500, exc.code)
 
@@ -298,8 +298,8 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         store.ensure_available()
         session, meta = store.get_session(session_id, touch=False)
         rules = request.app.state.storage.rules.load()
-    except UploadError:
-        return _error(404, "upload_not_found")
+    except UploadError as exc:
+        return _error(exc.status, exc.code)
     except CompletenessConfigError as exc:
         return _error(500, exc.code)
 

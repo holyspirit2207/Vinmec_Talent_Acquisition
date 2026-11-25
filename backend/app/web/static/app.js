@@ -22,7 +22,9 @@ const uploadMessages = {
   attachment_limit: "Phiên đã đạt giới hạn tệp đính kèm.",
   too_many_sessions: "Đã đạt giới hạn phiên tải lên. Hãy xoá một phiên cũ.",
   invalid_uploaded_xlsx: "Bảng tính tải lên không hợp lệ.",
-  upload_not_found: "Phiên tải lên không còn tồn tại."
+  upload_not_found: "Phiên tải lên không còn tồn tại.",
+  upload_store_unavailable: "Không thể truy cập kho dữ liệu đã lưu. Vui lòng thử lại.",
+  database_synthetic_only: "Chỉ hồ sơ giả lập đã xác minh mới được lưu vào cơ sở dữ liệu."
 };
 
 const ruleMessages = {
@@ -52,6 +54,8 @@ const ruleDocuments = [
 const documentLabels = new Map(ruleDocuments);
 
 let uploadSessionId = new URLSearchParams(location.search).get("session");
+let currentUploadSaved = false;
+let currentDeleteArmed = false;
 let page = 1;
 const pageSize = 25;
 let jobId = null;
@@ -287,6 +291,18 @@ function setSource(count = 0, files = 0, unmatched = 0, showUpdatedTime = false)
 }
 
 function renderUploadResult(data, showUpdatedTime = false) {
+  resetDeleteConfirmation();
+  currentUploadSaved = Boolean(data.saved);
+  byId("retention-state").textContent = currentUploadSaved
+    ? "Đã lưu · giữ đến khi bạn xoá"
+    : data.database_mode
+      ? "Tạm thời · chưa xác minh dữ liệu giả lập"
+      : "Tự xoá sau 60 phút không dùng";
+  byId("upload-retention").textContent = currentUploadSaved
+    ? "Bộ hồ sơ giả lập này đã lưu trong cơ sở dữ liệu và được giữ đến khi bạn xoá; tệp vẫn nằm trên máy này."
+    : data.database_mode
+      ? "Bộ hồ sơ này chỉ được giữ tạm thời và tự xoá sau 60 phút vì chưa được xác minh là dữ liệu giả lập."
+      : "Tệp tải lên tạm thời trên máy này và tự xoá sau 60 phút không sử dụng.";
   const unmatched = byId("unmatched-attachments");
   unmatched.replaceChildren();
   attachmentAssignments = new Map();
@@ -378,6 +394,11 @@ function updateAdvancedFilterCount() {
 }
 
 function clearSessionUi(statusMessage) {
+  resetDeleteConfirmation();
+  currentUploadSaved = false;
+  byId("retention-state").textContent = "Tự xoá sau 60 phút không dùng";
+  byId("upload-retention").textContent =
+    "Tệp tải lên tạm thời trên máy này và tự xoá sau 60 phút không sử dụng.";
   for (const id of ["sheet-file", "attachment-files", "attachment-folder"]) {
     byId(id).value = "";
   }
@@ -391,6 +412,7 @@ function clearSessionUi(statusMessage) {
     byId("upload-status").textContent = statusMessage;
   }
   byId("delete-upload").hidden = true;
+  byId("delete-upload").textContent = "Xoá phiên";
   clearUploadError();
   resetCandidateFilters();
   setSource();
@@ -398,21 +420,82 @@ function clearSessionUi(statusMessage) {
 }
 
 async function deleteUploadSession() {
-  if (!uploadSessionId) return;
+  if (!uploadSessionId) return true;
+  if (currentUploadSaved && !currentDeleteArmed) {
+    currentDeleteArmed = true;
+    byId("delete-upload").textContent = "Xác nhận xoá vĩnh viễn";
+    byId("upload-status").textContent =
+      "Nhấn Xác nhận xoá vĩnh viễn để xoá dữ liệu ứng viên và toàn bộ tệp trên máy này.";
+    return false;
+  }
   const sessionId = uploadSessionId;
   try {
     await json(`/api/uploads/${sessionId}`, { method: "DELETE" });
     uploadSessionId = null;
+    currentDeleteArmed = false;
     clearBatchSummary();
     clearAiChatThread(true);
     history.replaceState({}, "", location.pathname);
     clearSessionUi("Đã xoá phiên và toàn bộ tệp đã tải lên.");
+    await loadSavedUploads();
+    return true;
   } catch (error) {
     uploadError(uploadMessages[error.message] || "Không thể xoá phiên. Vui lòng thử lại.");
+    return false;
   }
 }
 
+function resetDeleteConfirmation() {
+  currentDeleteArmed = false;
+  const current = byId("delete-upload");
+  if (current) current.textContent = "Xoá phiên";
+  for (const control of document.querySelectorAll("[data-delete-confirmed='true']")) {
+    control.dataset.deleteConfirmed = "false";
+    control.textContent = "Xoá";
+  }
+}
+
+function savedUploadRow(item) {
+  const row = make("li", undefined, "saved-upload-row");
+  const date = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" })
+    .format(new Date(item.saved_at));
+  row.append(make("span", `${item.display_name} · ${date} · ${item.applicant_count} ứng viên`, "file-name"));
+  row.append(button("Mở", "", () => {
+    location.href = `?session=${encodeURIComponent(item.session_id)}`;
+  }));
+  const remove = button("Xoá", "", async () => {
+    if (remove.dataset.deleteConfirmed !== "true") {
+      resetDeleteConfirmation();
+      remove.dataset.deleteConfirmed = "true";
+      remove.textContent = "Xác nhận xoá vĩnh viễn";
+      return;
+    }
+    try {
+      await json(`/api/uploads/${item.session_id}`, { method: "DELETE" });
+      if (uploadSessionId === item.session_id) {
+        uploadSessionId = null;
+        history.replaceState({}, "", location.pathname);
+        clearSessionUi("Đã xoá bộ hồ sơ đã lưu.");
+      }
+      await loadSavedUploads();
+    } catch (error) {
+      uploadError(uploadMessages[error.message] || "Không thể xoá bộ hồ sơ đã lưu.");
+    }
+  });
+  remove.dataset.deleteAction = "true";
+  row.append(remove);
+  return row;
+}
+
+async function loadSavedUploads() {
+  const data = await json("/api/uploads");
+  const section = byId("saved-uploads");
+  section.hidden = !data.enabled;
+  byId("saved-upload-list").replaceChildren(...data.items.map(savedUploadRow));
+}
+
 async function startUpload() {
+  resetDeleteConfirmation();
   const sheet = byId("sheet-file").files[0];
   const attachments = selectedAttachments();
   clearUploadError();
@@ -434,7 +517,7 @@ async function startUpload() {
   byId("upload-badge").textContent = "Đang tải lên";
   byId("upload-status").textContent = "Đang tạo phiên tải lên…";
   try {
-    if (uploadSessionId) await deleteUploadSession();
+    if (uploadSessionId && !currentUploadSaved && !await deleteUploadSession()) return;
     const session = await json("/api/uploads", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -468,6 +551,7 @@ async function startUpload() {
     renderUploadResult(result, true);
     byId("upload-status").textContent =
       `Đã tải lên ${files.length} tệp và hoàn tất ghép hồ sơ.`;
+    await loadSavedUploads();
     page = 1;
     await loadCandidates();
     closeDialog();
@@ -2534,6 +2618,11 @@ pdfControls[2].addEventListener("click", () => { pdfZoom -= 10; updatePdf(); });
 pdfControls[3].addEventListener("click", () => { pdfZoom += 10; updatePdf(); });
 pdfControls[4].addEventListener("click", () => { updatePdf("page-width"); });
 window.addEventListener("hashchange", routeDetail);
+document.addEventListener("click", (event) => {
+  if (event.target.id !== "delete-upload" && event.target.dataset.deleteAction !== "true") {
+    resetDeleteConfirmation();
+  }
+});
 
 for (const [kind, label] of ruleDocuments) {
   const row = make("div", undefined, "document-rule");
@@ -2875,3 +2964,4 @@ if (uploadSessionId) {
 }
 initializeDemo().catch(() => {});
 initializeStaffAuth().catch(() => {});
+loadSavedUploads().catch(() => {});

@@ -124,7 +124,7 @@ def _prepared(body, request: Request):
         store.ensure_available()
         sheet, cv, _record = store.ai_sources(body.upload_id, body.candidate_id)
     except UploadError as exc:
-        return _error(exc.code, 404)
+        return _error(exc.code, exc.status)
     return prepare_dossier(sheet, cv, request.app.state.settings.data_dir, body.candidate_id)
 
 

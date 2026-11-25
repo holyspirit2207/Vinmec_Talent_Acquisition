@@ -1678,6 +1678,9 @@ tbody tr[tabindex] {
   background: var(--coral-50);
   border-left: 4px solid var(--coral);
 }
+#saved-upload-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.saved-upload-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.saved-upload-row .file-name { flex: 1 1 220px; }
 
 :focus-visible {
   outline: 3px solid var(--focus);

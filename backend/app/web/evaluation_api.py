@@ -19,8 +19,8 @@ def _update(request, code, session_id, value):
     try:
         store.ensure_available()
         _, meta = store.get_session(session_id)
-    except UploadError:
-        return _error("upload_not_found", 404)
+    except UploadError as exc:
+        return _error(exc.code, exc.status)
     record = next((item for item in meta.get("candidate_records", [])
         if item["candidate_code"] == code), None)
     if record is None:

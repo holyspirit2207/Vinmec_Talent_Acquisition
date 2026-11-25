@@ -47,7 +47,7 @@ def database_url():
 def empty_database(database_url):
     database = _Database(database_url)
     with database.connect() as connection:
-        connection.execute("TRUNCATE vta_evaluations, vta_rules")
+        connection.execute("TRUNCATE vta_applicants, vta_uploads, vta_evaluations, vta_rules")
 
 
 def _settings(data: Path, url: str) -> Settings:

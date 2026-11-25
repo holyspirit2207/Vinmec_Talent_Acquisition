@@ -210,6 +210,32 @@ def test_delete_session_restores_complete_upload_and_session_state():
     assert "Đã xoá phiên và toàn bộ tệp đã tải lên." in JS
 
 
+def test_saved_uploads_have_truthful_retention_open_and_confirmed_delete_ui():
+    for marker in ('id="saved-uploads"', 'id="saved-upload-list"',
+            "Đã lưu · giữ đến khi bạn xoá", "loadSavedUploads", "applicant_count"):
+        assert marker in HTML + JS
+    assert JS.count("Xác nhận xoá vĩnh viễn") >= 2
+    assert "Tệp tải lên tạm thời trên máy này" in HTML
+    assert "Bộ hồ sơ giả lập này đã lưu trong cơ sở dữ liệu" in JS
+    assert "vì chưa được xác minh là dữ liệu giả lập" in JS
+    assert "Tạm thời · chưa xác minh dữ liệu giả lập" in JS
+
+
+def test_starting_upload_does_not_delete_saved_session_and_resets_confirmation():
+    assert "uploadSessionId && !currentUploadSaved && !await deleteUploadSession()" in JS
+    assert JS.index("resetDeleteConfirmation();", JS.index("async function startUpload")) \
+        < JS.index("deleteUploadSession()", JS.index("async function startUpload"))
+    armed = re.search(r'remove\.dataset\.(\w+) = "true"', JS).group(1)
+    reset = re.search(r'control\.dataset\.(\w+) = "false"', JS).group(1)
+    assert armed == reset == "deleteConfirmed"
+    assert "remove.dataset.confirmed" not in JS
+    assert "data-delete-confirmed='true'" in JS
+    row_delete = JS[JS.index('const remove = button("Xoá"'):JS.index("remove.dataset.deleteAction")]
+    assert row_delete.index("resetDeleteConfirmation()") < row_delete.index(
+        'remove.dataset.deleteConfirmed = "true"')
+    assert 'event.target.id !== "delete-upload"' in JS
+
+
 def test_update_time_only_follows_successful_upload_and_retention_is_separate():
     assert 'id="updated-at" hidden' in HTML
     assert "Tự xoá sau 60 phút không dùng" in HTML

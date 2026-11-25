@@ -54,7 +54,7 @@
           <span id="source-tag" class="tag">Chưa có dữ liệu</span>
           <strong id="source-counts">0 ứng viên · 0 tệp đính kèm · 0 tệp chưa khớp</strong>
           <small id="updated-at" hidden></small>
-          <small>Tự xoá sau 60 phút không dùng</small>
+          <small id="retention-state">Tự xoá sau 60 phút không dùng</small>
         </div>
         <div id="source-actions" class="actions"></div>
       </section>
@@ -570,6 +570,11 @@
       </footer>
       <p id="upload-status" role="status" aria-live="polite">Chưa chọn tệp để tải lên.</p>
       <p id="upload-error" role="alert" hidden></p>
+      <section id="saved-uploads" class="way" aria-labelledby="saved-uploads-title" hidden>
+        <h3 id="saved-uploads-title">Bộ hồ sơ đã lưu</h3>
+        <p>Dữ liệu giả lập đã xác minh được giữ đến khi bạn xoá. Tệp vẫn nằm trên máy này.</p>
+        <ul id="saved-upload-list"></ul>
+      </section>
       <details class="way">
         <summary>Kết nối Smartsheet</summary>
         <label for="smartsheet-token">Mã truy cập Smartsheet</label>
@@ -588,7 +593,7 @@
         </div>
         <div id="smartsheet-actions" class="actions"></div>
       </details>
-      <p class="fine">Tệp tải lên được lưu trên máy này và tự xoá sau 60 phút không sử dụng.</p>
+      <p id="upload-retention" class="fine">Tệp tải lên tạm thời trên máy này và tự xoá sau 60 phút không sử dụng.</p>
     </div>
   </div>
   <div id="ai-batch-modal" class="modal" role="dialog" aria-modal="true"
