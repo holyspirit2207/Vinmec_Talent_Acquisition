@@ -358,15 +358,24 @@ def batch_preview(body: dict, request: Request):
     if request.app.state.settings.demo_mode:
         return _error("batch_unavailable_demo", 403)
     session_id = body.get("session_id") if type(body) is dict else None
-    if type(session_id) is not str:
+    rerun = body.get("rerun", False) if type(body) is dict else False
+    count_only = body.get("count_only", False) if type(body) is dict else False
+    if (type(session_id) is not str or type(rerun) is not bool
+            or type(count_only) is not bool):
         return _error("invalid_request", 422)
     store = UploadStore(request.app.state.settings.data_dir)
     try:
-        codes = store.ai_candidate_codes(session_id)
+        all_codes = store.ai_candidate_codes(session_id)
+        pending_codes = store.ai_pending_codes(session_id)
+        codes = all_codes if rerun else pending_codes
     except UploadError as exc:
         return _error(exc.code, 404)
+    summary = {"pending": len(pending_codes),
+        "analysed": len(all_codes) - len(pending_codes), "eligible": len(codes)}
+    if count_only:
+        return summary
     if not codes:
-        return {"eligible": 0, "counts": {}, "sample": [], "text": "", "sendable": False,
+        return {**summary, "counts": {}, "sample": [], "text": "", "sendable": False,
             "reason": "no_candidates", "enabled": request.app.state.settings.ai_enabled}
     prepared = None
     for code in codes:
@@ -382,7 +391,7 @@ def batch_preview(body: dict, request: Request):
             break
     counts = dict(prepared.redacted.preview.counts) if prepared.sendable else {}
     sample = [f"[[{category.upper()}_0001]]" for category in counts]
-    return {"eligible": len(codes), "counts": counts, "sample": sample,
+    return {**summary, "counts": counts, "sample": sample,
         "text": prepared.redacted.text if prepared.sendable else "", "sendable": prepared.sendable,
         "reason": prepared.reason, "enabled": request.app.state.settings.ai_enabled}
 
@@ -401,14 +410,16 @@ def batch_start(body: dict, request: Request):
     if body.get("confirmed") is not True:
         return _error("confirmation_required")
     session_id = body.get("session_id")
-    if type(session_id) is not str:
+    rerun = body.get("rerun", False)
+    if type(session_id) is not str or type(rerun) is not bool:
         return _error("invalid_request", 422)
     state = _state(request)
     if state:
         return _error(state)
     store = UploadStore(request.app.state.settings.data_dir)
     try:
-        codes = store.ai_candidate_codes(session_id)
+        codes = (store.ai_candidate_codes(session_id) if rerun
+            else store.ai_pending_codes(session_id))
         client_value = _client(request)
         def batch_client():
             return client_value

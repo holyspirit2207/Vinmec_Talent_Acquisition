@@ -497,6 +497,13 @@ class UploadStore:
         return tuple(item["candidate_code"] for item in meta.get("candidate_records", [])
             if item.get("candidate_code"))
 
+    def ai_pending_codes(self, session_id: str) -> tuple[str, ...]:
+        """Return candidates without a saved AI result, preserving source order."""
+        _session, meta = self.get_session(session_id, touch=False)
+        saved = meta.get("ai_results", {})
+        return tuple(item["candidate_code"] for item in meta.get("candidate_records", [])
+            if item.get("candidate_code") and item["candidate_code"] not in saved)
+
     def save_ai_fit(self, session_id: str, candidate_id: str, fit: dict) -> None:
         """Keep the latest accepted estimate only inside its upload session."""
         with _lock(f"{self.root}/{session_id}"):
