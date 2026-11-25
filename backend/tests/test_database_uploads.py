@@ -1,6 +1,7 @@
 """Real PostgreSQL coverage for persistent synthetic uploads (issue #207)."""
 
 from concurrent.futures import ThreadPoolExecutor
+import asyncio
 import hashlib
 import hmac
 import json
@@ -164,3 +165,147 @@ def test_concurrent_per_applicant_ai_writes_lose_nothing(tmp_path, database_url)
     assert meta["ai_results"]["UV-00001"]["summary"] == "A"
     assert meta["ai_notes"]["UV-00001"]["notes"] == [{"text": "B"}]
     assert meta["ai_fits"]["UV-00001"] == {"percent": 80}
+
+
+def test_unsaved_ai_values_stay_local_without_database_calls(tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=False)
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    calls = []
+    monkeypatch.setattr(store.db, "transaction", lambda: calls.append(1))
+
+    assert store.save_ai_result(session_id, "UV-00001", {"summary": "Local"})["summary"] == "Local"
+    store.save_ai_notes(session_id, "UV-00001", [{"text": "Local note"}])
+    store.save_ai_fit(session_id, "UV-00001", {"percent": 55})
+
+    meta = store.get_session(session_id, touch=False)[1]
+    assert calls == []
+    assert meta["ai_results"]["UV-00001"]["summary"] == "Local"
+    assert meta["ai_notes"]["UV-00001"]["notes"] == [{"text": "Local note"}]
+    assert meta["ai_fits"]["UV-00001"] == {"percent": 55}
+
+
+def test_inflight_unverified_attachment_never_reaches_database(tmp_path, database_url):
+    data = tmp_path / "data"
+    api = _client(_settings(data, database_url))
+    template = _upload(api, data, signed=True)
+    sheet = next((data / "uploads" / template / "sheet").iterdir()).read_bytes()
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = store.create_session()["session_id"]
+
+    async def upload_together():
+        started, release = asyncio.Event(), asyncio.Event()
+        async def slow_attachment():
+            yield b"%PDF-1.4 "
+            started.set()
+            await release.wait()
+            yield b"private"
+        attachment = asyncio.create_task(store.store_stream(session_id, "attachment",
+            "PRIVATE-NAME.pdf", slow_attachment(), None))
+        await started.wait()
+        sheet_result = await store.store_stream(session_id, "sheet", "synthetic.xlsx",
+            _chunks(sheet), str(len(sheet)))
+        release.set()
+        await attachment
+        return sheet_result
+
+    result = asyncio.run(upload_together())
+    assert result["saved"] is False
+    with store.db.connect() as connection:
+        assert connection.execute("SELECT files FROM vta_uploads WHERE upload_id = %s",
+            (session_id,)).fetchone() is None
+
+
+def test_completed_unverified_attachment_before_sheet_keeps_session_local(tmp_path, database_url):
+    data = tmp_path / "data"
+    api = _client(_settings(data, database_url))
+    template = _upload(api, data, signed=True)
+    sheet = next((data / "uploads" / template / "sheet").iterdir()).read_bytes()
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = store.create_session()["session_id"]
+    asyncio.run(store.store_stream(session_id, "attachment", "PRIVATE-FIRST.pdf",
+        _chunks(b"%PDF-private"), None))
+    result = asyncio.run(store.store_stream(session_id, "sheet", "synthetic.xlsx",
+        _chunks(sheet), str(len(sheet))))
+    assert result["saved"] is False
+    with store.db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_uploads WHERE upload_id = %s",
+            (session_id,)).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("missing", ["folder", "meta"])
+def test_delete_saved_row_converges_when_local_state_is_missing(tmp_path, database_url, missing):
+    data = tmp_path / "data"
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    folder = data / "uploads" / session_id
+    if missing == "folder":
+        __import__("shutil").rmtree(folder)
+    else:
+        (folder / "meta.json").unlink()
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    store.delete_session(session_id)
+    assert not folder.exists()
+    with store.db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_uploads WHERE upload_id = %s",
+            (session_id,)).fetchone()[0] == 0
+
+
+def test_marker_write_failure_compensates_database_insert(tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    api = _client(_settings(data, database_url))
+    template = _upload(api, data, signed=True)
+    sheet = next((data / "uploads" / template / "sheet").iterdir()).read_bytes()
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = store.create_session()["session_id"]
+    monkeypatch.setattr(store, "_write_marker", lambda *_args: (_ for _ in ()).throw(OSError("x")))
+    with pytest.raises(UploadError, match="upload_store_unavailable"):
+        asyncio.run(store.store_stream(session_id, "sheet", "synthetic.xlsx",
+            _chunks(sheet), str(len(sheet))))
+    with store.db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_uploads WHERE upload_id = %s",
+            (session_id,)).fetchone()[0] == 0
+    assert "candidate_records" in json.loads(
+        (data / "uploads" / session_id / "meta.json").read_text())
+
+
+def test_lifecycle_and_request_paths_have_bounded_transactions(tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    api = _client(_settings(data, database_url))
+    session_ids = [_upload(api, data, signed=True) for _ in range(3)]
+    calls = []
+    original = _Database.transaction
+    monkeypatch.setattr(_Database, "transaction",
+        lambda database: (calls.append(1), original(database))[1])
+
+    assert api.get(f"/api/uploads/{session_ids[0]}").status_code == 200
+    assert len(calls) <= 1
+    calls.clear()
+    assert api.get("/api/uploads").status_code == 200
+    assert len(calls) == 1
+    calls.clear()
+    assert api.post("/api/uploads", json={}).status_code == 200
+    assert calls == []
+
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    calls.clear()
+    store.sweep_expired(now=10**12)
+    store.purge_all()
+    assert calls == []
+    assert store.list_positions() == []
+    assert len(calls) == 1
+
+
+def test_saved_read_cache_is_invalidated_by_delete(tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    calls = []
+    original = store.db.transaction
+    monkeypatch.setattr(store.db, "transaction", lambda: (calls.append(1), original())[1])
+    assert store.get_session(session_id, touch=False)[1]["database_saved"] is True
+    assert store.get_session(session_id, touch=False)[1]["database_saved"] is True
+    assert len(calls) == 1
+    store.delete_session(session_id)
+    assert len(calls) == 2
+    with pytest.raises(UploadError, match="upload_not_found"):
+        store.get_session(session_id, touch=False)

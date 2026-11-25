@@ -217,6 +217,16 @@ def test_saved_uploads_have_truthful_retention_open_and_confirmed_delete_ui():
     assert JS.count("Xác nhận xoá vĩnh viễn") >= 2
     assert "Tệp tải lên tạm thời trên máy này" in HTML
     assert "Bộ hồ sơ giả lập này đã lưu trong cơ sở dữ liệu" in JS
+    assert "vì chưa được xác minh là dữ liệu giả lập" in JS
+    assert "Tạm thời · chưa xác minh dữ liệu giả lập" in JS
+
+
+def test_starting_upload_does_not_delete_saved_session_and_resets_confirmation():
+    assert "uploadSessionId && !currentUploadSaved && !await deleteUploadSession()" in JS
+    assert JS.index("resetDeleteConfirmation();", JS.index("async function startUpload")) \
+        < JS.index("deleteUploadSession()", JS.index("async function startUpload"))
+    assert "data-delete-confirmed='true'" in JS
+    assert 'event.target.id !== "delete-upload"' in JS
 
 
 def test_update_time_only_follows_successful_upload_and_retention_is_separate():

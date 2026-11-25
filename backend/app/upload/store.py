@@ -219,6 +219,9 @@ class UploadStore:
             else:
                 temporary.unlink(missing_ok=True)
 
+    def _lifecycle_meta(self, session: Path) -> dict:
+        return self._read_meta(session)
+
     def _touch(self, session: Path, meta: dict) -> None:
         meta["accessed_at"] = datetime.now(timezone.utc).timestamp()
         self._write_meta(session, meta)
@@ -235,7 +238,7 @@ class UploadStore:
                 if not valid_id(path.name) or path.is_symlink() or not path.is_dir():
                     continue
                 try:
-                    if not self._read_meta(path).get("persistent"):
+                    if not self._lifecycle_meta(path).get("persistent"):
                         live.append(path)
                 except UploadError:
                     continue
@@ -653,7 +656,7 @@ class UploadStore:
                             self._unlink_root_name(path.name)
                             continue
                         session = self._session(path.name)
-                        meta = self._read_meta(session)
+                        meta = self._lifecycle_meta(session)
                     except (KeyError, TypeError, ValueError, UploadError):
                         continue
                     if not meta.get("persistent") and current - float(meta["accessed_at"]) > SESSION_IDLE_TTL_SECONDS:
@@ -679,7 +682,7 @@ class UploadStore:
                             self._unlink_root_name(path.name)
                         else:
                             try:
-                                meta = self._read_meta(self._session(path.name))
+                                meta = self._lifecycle_meta(self._session(path.name))
                             except UploadError:
                                 try:
                                     with self._open_session_file(path, ("meta.json",),

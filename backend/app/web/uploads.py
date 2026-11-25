@@ -166,13 +166,15 @@ async def put_assignment(request: Request, session_id: str, file_id: str):
 def get_upload(request: Request, session_id: str):
     try:
         _validate_ids(session_id)
-        sheet_file, meta = _store(request).open_sheet(session_id)
+        store = _store(request)
+        sheet_file, meta = store.open_sheet(session_id)
         try:
             if "candidate_records" in meta:
                 result = listing_from_records(meta["candidate_records"], meta)
             else:
                 result = candidate_listing(sheet_file, meta)
-            return {**result, "saved": bool(meta.get("database_saved"))}
+            return {**result, "saved": bool(meta.get("database_saved")),
+                "database_mode": hasattr(store, "list_saved")}
         finally:
             if sheet_file is not None:
                 sheet_file.close()
