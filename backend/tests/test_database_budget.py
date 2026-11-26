@@ -3,12 +3,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import os
+import sqlite3
 
 from pydantic import SecretStr
 import pytest
 
 import app.ai.budget as budget_policy
-from app.ai.budget import BudgetResult, STATE_FILENAME
+from app.ai.budget import BudgetResult, BudgetStore, STATE_FILENAME
 from app.config import Settings
 from app.db import DatabaseBudget, DatabaseStorage, _Database
 
@@ -139,3 +140,58 @@ def test_lost_finish_commit_reply_is_idempotent(tmp_path, database_url, monkeypa
     assert subject.finish(reserved.reservation, "upload", True, "fast").ok
     with subject.db.transaction() as connection:
         assert connection.execute("""SELECT calls FROM vta_ai_budget_candidates""").fetchone() == (1,)
+
+
+def test_reserve_and_finish_each_use_at_most_five_network_round_trips(
+        tmp_path, database_url, monkeypatch):
+    subject = DatabaseStorage(settings(tmp_path, database_url)).ai_budget
+    connection_type = type(subject.db._connection)
+    original_wait = connection_type.wait
+    waits = []
+
+    def counted_wait(connection, generator, interval=0.1, timeout=None):
+        name = getattr(getattr(generator, "gi_code", None), "co_name", "unknown")
+        if (name not in {"_execute_gen", "_enter_gen"}
+                or (name == "_execute_gen" and connection.info.pipeline_status.name == "OFF")):
+            waits.append(name)
+        return original_wait(connection, generator, interval=interval, timeout=timeout)
+
+    monkeypatch.setattr(connection_type, "wait", counted_wait)
+    reserved = subject.reserve("candidate", "upload", 1)
+    assert reserved.ok and len(waits) <= 5, waits
+    waits.clear()
+    assert subject.finish(reserved.reservation, "upload", True, "fast").ok
+    assert len(waits) <= 5
+
+
+def _refusal(subject, case):
+    if case == "invalid_request":
+        return subject.reserve(None, "upload", 1)
+    if case == "invalid_latency":
+        return subject.finish("missing", "upload", True, "invalid")
+    return subject.finish("missing", "upload", True, "fast")
+
+
+@pytest.mark.parametrize("reason", [
+    "invalid_request", "invalid_latency", "unknown_reservation"])
+def test_postgres_refusal_audit_matches_local_store(
+        tmp_path, database_url, reason):
+    now = lambda: 2_000_000_000.0
+    local = BudgetStore(tmp_path / "local", 100, now)
+    database = _Database(database_url)
+    postgres = DatabaseBudget(database, 100, now)
+
+    assert _refusal(local, reason) == _refusal(postgres, reason) == BudgetResult()
+    with sqlite3.connect(tmp_path / "local" / STATE_FILENAME) as connection:
+        local_row = connection.execute("""SELECT status, call_count, token_count,
+            latency_bucket, guardrail_decision, refusal_reason FROM audit""").fetchone()
+    with database.transaction() as connection:
+        postgres_row = connection.execute("""SELECT status, call_count, token_count,
+            latency_bucket, guardrail_decision, refusal_reason
+            FROM vta_ai_budget_audit""").fetchone()
+        stored = connection.execute("""SELECT candidate_hash, upload_hash
+            FROM vta_ai_budget_audit""").fetchone()
+    assert postgres_row == local_row
+    assert postgres_row[-1] == reason
+    assert all(len(value) == 64 for value in stored)
+    assert "missing" not in str(stored) and "upload" not in str(stored)

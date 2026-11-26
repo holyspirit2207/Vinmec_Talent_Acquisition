@@ -195,10 +195,10 @@ def test_connect_preserves_url_options_without_startup_options(database_url, mon
         "tcp_user_timeout": 10000, "keepalives": 1, "keepalives_idle": 10,
         "keepalives_interval": 5, "keepalives_count": 2})]
     assert "options" not in calls[0][1]
-    assert statements[:2] == [
-        "SET LOCAL statement_timeout = 5000", "SET LOCAL lock_timeout = 3000"]
-    assert statements[2].startswith("CREATE TABLE IF NOT EXISTS vta_evaluations")
-    assert statements[3].startswith("CREATE TABLE IF NOT EXISTS vta_rules")
+    assert "set_config('statement_timeout', '5000', true)" in statements[0]
+    assert "set_config('lock_timeout', '3000', true)" in statements[0]
+    assert statements[1].startswith("CREATE TABLE IF NOT EXISTS vta_evaluations")
+    assert statements[2].startswith("CREATE TABLE IF NOT EXISTS vta_rules")
 
 
 def test_real_transaction_timeouts_cover_table_and_operation_sql(database_url):

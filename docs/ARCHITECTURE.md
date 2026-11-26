@@ -51,7 +51,8 @@ fallback until a database rules save succeeds. Upload finalization and rule repl
 request event loop while retaining their existing threading-lock boundaries.
 
 AI budget reserve and finish operations each use one database transaction and a transaction-scoped
-advisory lock. Database failures refuse the operation without a local fallback; an ambiguous reserve
+advisory lock; pipelined command batches keep each operation to at most five network round trips.
+Database failures refuse the operation without a local fallback; an ambiguous reserve
 commit remains consumed, while retained finished reservations make finish retries idempotent. No
 database or process lock is held while an AI provider call runs.
 
