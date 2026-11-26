@@ -784,7 +784,14 @@ class DatabaseBudget:
         self.db = database
         self._policy = _policy(monthly_token_cap)
         self._clock = clock
-        self.ready = self._policy is not None and callable(clock)
+        try:
+            with database.transaction() as connection:
+                row = connection.execute("""SELECT audit_key FROM vta_ai_budget_meta
+                    WHERE singleton = true""").fetchone()
+            self._key = bytes(row[0])
+        except Exception:
+            self._key = None
+        self.ready = self._policy is not None and callable(clock) and self._key is not None
 
     @property
     def policy(self):
@@ -798,16 +805,20 @@ class DatabaseBudget:
     def _refusal(self):
         return BudgetResult(False, "", self._policy.refusal if self._policy else REFUSAL)
 
-    def _start(self, connection, pipeline) -> tuple[float, bytes]:
+    def _lock(self, connection, pipeline) -> None:
+        cursor = connection.execute("SELECT pg_advisory_xact_lock(%s)", (self._lock_id,))
+        pipeline.sync()
+        cursor.fetchone()
+
+    def _start(self, connection) -> tuple[float, object]:
         value = self._clock()
         if type(value) not in (int, float) or not 0 <= value <= self._policy.max_timestamp:
             raise ValueError
         cutoff = value - self._policy.session_ttl_seconds
         cursor = connection.execute("""WITH
-            locked AS MATERIALIZED (SELECT pg_advisory_xact_lock(%s)),
             current AS MATERIALIZED (
                 SELECT meta.audit_key, meta.last_seen
-                FROM vta_ai_budget_meta AS meta CROSS JOIN locked
+                FROM vta_ai_budget_meta AS meta
                 WHERE meta.singleton = true FOR UPDATE OF meta),
             updated AS (
                 UPDATE vta_ai_budget_meta AS meta SET last_seen = %s
@@ -839,12 +850,8 @@ class DatabaseBudget:
                 DELETE FROM vta_ai_budget_audit WHERE timestamp < %s
                 AND EXISTS (SELECT 1 FROM updated))
             SELECT audit_key FROM updated""",
-            (self._lock_id, value, value, cutoff, cutoff, cutoff))
-        pipeline.sync()
-        row = cursor.fetchone()
-        if row is None:
-            raise ValueError
-        return float(value), bytes(row[0])
+            (value, value, cutoff, cutoff, cutoff))
+        return float(value), cursor
 
     def _audit(self, connection, now, candidate_hash, upload_hash, status, calls,
             tokens, latency, decision, reason="none") -> None:
@@ -872,11 +879,15 @@ class DatabaseBudget:
         try:
             with self.db.transaction() as connection:
                 with connection.pipeline() as pipeline:
-                    now, key = self._start(connection, pipeline)
-                    candidate_hash = keyed_identifier(key,
+                    self._lock(connection, pipeline)
+                    now, state = self._start(connection)
+                    pipeline.sync()
+                    if state.fetchone() is None:
+                        raise ValueError
+                    candidate_hash = keyed_identifier(self._key,
                         candidate_id if safe_identifier(candidate_id) else "invalid",
                         self._policy.digest_bytes)
-                    upload_hash = keyed_identifier(key,
+                    upload_hash = keyed_identifier(self._key,
                         upload_id if safe_identifier(upload_id) else "invalid",
                         self._policy.digest_bytes)
                     self._audit(connection, now, candidate_hash, upload_hash, "refused",
@@ -896,10 +907,12 @@ class DatabaseBudget:
         try:
             with self.db.transaction() as connection:
                 with connection.pipeline() as pipeline:
-                    now, key = self._start(connection, pipeline)
+                    self._lock(connection, pipeline)
+                    now, state = self._start(connection)
                     candidate_hash = keyed_identifier(
-                        key, candidate_id, self._policy.digest_bytes)
-                    upload_hash = keyed_identifier(key, upload_id, self._policy.digest_bytes)
+                        self._key, candidate_id, self._policy.digest_bytes)
+                    upload_hash = keyed_identifier(
+                        self._key, upload_id, self._policy.digest_bytes)
                     instant = datetime.fromtimestamp(now, timezone.utc)
                     day, month = instant.strftime("%Y-%m-%d"), instant.strftime("%Y-%m")
                     cursor = connection.execute("""SELECT
@@ -914,6 +927,8 @@ class DatabaseBudget:
                         ("d:" + day, "m:" + month, "m:" + month,
                             candidate_hash, candidate_hash, candidate_hash))
                     pipeline.sync()
+                    if state.fetchone() is None:
+                        raise ValueError
                     (daily, monthly_calls, monthly_tokens, candidate_calls,
                         last_failure, in_flight) = cursor.fetchone()
                     over_cap = (
@@ -963,16 +978,20 @@ class DatabaseBudget:
         try:
             with self.db.transaction() as connection:
                 with connection.pipeline() as pipeline:
-                    now, key = self._start(connection, pipeline)
+                    self._lock(connection, pipeline)
+                    now, state = self._start(connection)
                     cursor = connection.execute("""SELECT candidate_hash, day, month, tokens,
                         finished FROM vta_ai_budget_reservations WHERE id = %s""",
                         (reservation,))
                     pipeline.sync()
+                    if state.fetchone() is None:
+                        raise ValueError
                     row = cursor.fetchone()
-                    upload_hash = keyed_identifier(key, upload_id, self._policy.digest_bytes)
+                    upload_hash = keyed_identifier(
+                        self._key, upload_id, self._policy.digest_bytes)
                     if row is None:
                         candidate_hash = keyed_identifier(
-                            key, reservation, self._policy.digest_bytes)
+                            self._key, reservation, self._policy.digest_bytes)
                         self._audit(connection, now, candidate_hash, upload_hash, "refused",
                             0, 0, "none", "deny", "unknown_reservation")
                         return refusal

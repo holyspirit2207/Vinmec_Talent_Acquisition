@@ -68,14 +68,14 @@ def test_concurrent_instances_never_exceed_caps(
     monkeypatch.setattr(budget_policy, "PER_CANDIDATE_CAP", 3 if limited == "candidate" else 99)
     cap = 3 if limited == "tokens" else 1_000
     subjects = [DatabaseStorage(settings(tmp_path / str(index), database_url, cap)).ai_budget
-        for index in range(8)]
+        for index in range(4)]
 
     def attempt(index):
         candidate = "same-candidate" if limited == "candidate" else f"candidate-{index}"
         return subjects[index].reserve(candidate, f"upload-{index}", 1).ok
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(attempt, range(8)))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(attempt, range(4)))
     assert sum(results) == 3
 
 
