@@ -5,11 +5,13 @@ from __future__ import annotations
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+import asyncio
 import hmac
 import json
 import os
 from pathlib import Path
 import re
+import threading
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
@@ -31,6 +33,20 @@ except ImportError:
 
 class DatabaseConfigurationError(RuntimeError):
     pass
+
+
+class _TransactionFailure(RuntimeError):
+    def __init__(self, commit_attempted: bool):
+        self.commit_attempted = commit_attempted
+        super().__init__("database_transaction_failed")
+
+
+def _transaction_error(error: Exception, commit_attempted: bool) -> Exception:
+    try:
+        error.commit_attempted = commit_attempted
+        return error
+    except Exception:
+        return _TransactionFailure(commit_attempted)
 
 
 def _checked_url(value: str, driver) -> str:
@@ -69,6 +85,8 @@ class _Database:
             raise DatabaseConfigurationError("database_driver_missing") from None
         self.driver = psycopg
         self.url = _checked_url(url, self.driver)
+        self._connection = None
+        self._lock = threading.RLock()
         try:
             with self.transaction() as connection:
                 connection.execute("""CREATE TABLE IF NOT EXISTS vta_evaluations (
@@ -98,14 +116,68 @@ class _Database:
             raise DatabaseConfigurationError("database_unavailable") from None
 
     def connect(self):
-        return self.driver.connect(self.url, connect_timeout=10)
+        return self.driver.connect(self.url, connect_timeout=10, prepare_threshold=None,
+            tcp_user_timeout=10000, keepalives=1, keepalives_idle=10,
+            keepalives_interval=5, keepalives_count=2)
+
+    def _shared_connection(self):
+        if self._connection is None or self._connection.closed:
+            self._connection = self.connect()
+        return self._connection
 
     @contextmanager
     def transaction(self):
-        with self.connect() as connection:
-            connection.execute("SET LOCAL statement_timeout = 5000")
-            connection.execute("SET LOCAL lock_timeout = 3000")
-            yield connection
+        with self._lock:
+            try:
+                connection = self._shared_connection()
+                try:
+                    connection.execute("SET LOCAL statement_timeout = 5000")
+                    connection.execute("SET LOCAL lock_timeout = 3000")
+                except Exception:
+                    try:
+                        connection.rollback()
+                    except Exception:
+                        pass
+                    try:
+                        connection.close()
+                    except Exception:
+                        pass
+                    self._connection = None
+                    connection = self._shared_connection()
+                    connection.execute("SET LOCAL statement_timeout = 5000")
+                    connection.execute("SET LOCAL lock_timeout = 3000")
+            except Exception as exc:
+                raise _transaction_error(exc, False) from None
+            try:
+                yield connection
+            except Exception as exc:
+                try:
+                    connection.rollback()
+                except Exception:
+                    try:
+                        connection.close()
+                    except Exception:
+                        pass
+                    self._connection = None
+                raise _transaction_error(exc, False) from None
+            except BaseException:
+                try:
+                    connection.rollback()
+                except Exception:
+                    pass
+                raise
+            try:
+                connection.commit()
+            except Exception as exc:
+                try:
+                    connection.rollback()
+                except Exception:
+                    try:
+                        connection.close()
+                    except Exception:
+                        pass
+                    self._connection = None
+                raise _transaction_error(exc, True) from None
 
     def __repr__(self):
         return "_Database(<configured>)"
@@ -117,6 +189,8 @@ class DatabaseEvaluations:
 
     def __init__(self, database: _Database, data_dir: Path):
         self.db, self.data_dir = database, data_dir
+        self._cache = None
+        self._lock = threading.RLock()
 
     def _key(self, create: bool = False) -> bytes | None:
         if fcntl is None:
@@ -143,20 +217,24 @@ class DatabaseEvaluations:
             raise EvaluationError("evaluation_store_unavailable") from None
 
     def snapshot(self):
-        try:
-            key = self._key()
-            with self.db.transaction() as connection:
-                rows = connection.execute(
-                    "SELECT digest, evaluation, updated_at FROM vta_evaluations").fetchall()
-            entries = {digest: {"evaluation": evaluation,
-                "updated_at": updated_at.isoformat()} for digest, evaluation, updated_at in rows}
-            if any(not re.fullmatch("[0-9a-f]{64}", digest)
-                    or not _valid_stored_evaluation(entry["evaluation"])
-                    for digest, entry in entries.items()):
-                raise ValueError
-            return key, entries
-        except Exception:
-            raise EvaluationError("evaluation_store_unavailable") from None
+        with self._lock:
+            if self._cache is not None:
+                return deepcopy(self._cache)
+            try:
+                key = self._key()
+                with self.db.transaction() as connection:
+                    rows = connection.execute(
+                        "SELECT digest, evaluation, updated_at FROM vta_evaluations").fetchall()
+                entries = {digest: {"evaluation": evaluation,
+                    "updated_at": updated_at.isoformat()} for digest, evaluation, updated_at in rows}
+                if any(not re.fullmatch("[0-9a-f]{64}", digest)
+                        or not _valid_stored_evaluation(entry["evaluation"])
+                        for digest, entry in entries.items()):
+                    raise ValueError
+                self._cache = (key, entries)
+                return deepcopy(self._cache)
+            except Exception:
+                raise EvaluationError("evaluation_store_unavailable") from None
 
     @staticmethod
     def effective(record, snapshot):
@@ -171,23 +249,37 @@ class DatabaseEvaluations:
             if not evaluation or normalized in {"chua danh gia", "chưa đánh giá"}:
                 raise EvaluationError("invalid_evaluation")
         try:
-            key = self._key(create=evaluation is not None)
-            if key is None:
-                return self.effective(record, (None, {}))
-            digest = hmac.digest(key, identity, "sha256").hex()
-            with self.db.transaction() as connection:
-                if evaluation is None:
-                    connection.execute("DELETE FROM vta_evaluations WHERE digest = %s", (digest,))
+            with self._lock:
+                key = self._key(create=evaluation is not None)
+                if key is None:
                     return self.effective(record, (None, {}))
-                now = datetime.now(timezone.utc)
-                connection.execute("""INSERT INTO vta_evaluations
-                    (digest, evaluation, updated_at) VALUES (%s, %s, %s)
-                    ON CONFLICT (digest) DO UPDATE SET evaluation = EXCLUDED.evaluation,
-                    updated_at = EXCLUDED.updated_at""", (digest, evaluation, now))
-            return evaluation, "saved"
+                digest = hmac.digest(key, identity, "sha256").hex()
+                with self.db.transaction() as connection:
+                    if evaluation is None:
+                        connection.execute("DELETE FROM vta_evaluations WHERE digest = %s", (digest,))
+                    else:
+                        now = datetime.now(timezone.utc)
+                        connection.execute("""INSERT INTO vta_evaluations
+                            (digest, evaluation, updated_at) VALUES (%s, %s, %s)
+                            ON CONFLICT (digest) DO UPDATE SET evaluation = EXCLUDED.evaluation,
+                            updated_at = EXCLUDED.updated_at""", (digest, evaluation, now))
+                if self._cache is not None:
+                    cached_key, entries = self._cache
+                    if evaluation is None:
+                        entries.pop(digest, None)
+                    else:
+                        entries[digest] = {"evaluation": evaluation,
+                            "updated_at": now.isoformat()}
+                    self._cache = (cached_key or key, entries)
+                return self.effective(record, (None, {})) if evaluation is None \
+                    else (evaluation, "saved")
         except EvaluationError:
+            with self._lock:
+                self._cache = None
             raise
         except Exception:
+            with self._lock:
+                self._cache = None
             raise EvaluationError("evaluation_store_unavailable") from None
 
 
@@ -195,28 +287,38 @@ class DatabaseRules:
     def __init__(self, database: _Database, data_dir: Path):
         self.db, self.data_dir = database, data_dir
         self.validator = RulesStore(data_dir)
+        self._cache = None
+        self._lock = threading.RLock()
 
     def load(self):
-        try:
-            with self.db.transaction() as connection:
-                row = connection.execute(
-                    "SELECT content FROM vta_rules WHERE singleton = true").fetchone()
-            empty = b'{"blocks":{},"positions":{},"aliases":{}}'
-            return load_rules(self.data_dir, empty if row is None else row[0].encode("utf-8"))
-        except CompletenessConfigError:
-            raise
-        except Exception:
-            raise CompletenessConfigError() from None
+        with self._lock:
+            if self._cache is not None:
+                return self._cache
+            try:
+                with self.db.transaction() as connection:
+                    row = connection.execute(
+                        "SELECT content FROM vta_rules WHERE singleton = true").fetchone()
+                self._cache = load_rules(self.data_dir,
+                    None if row is None else row[0].encode("utf-8"))
+                return self._cache
+            except CompletenessConfigError:
+                raise
+            except Exception:
+                raise CompletenessConfigError() from None
 
     def replace(self, content: bytes):
         normalized, encoded = self.validator.validate_bytes(content)
         try:
-            with self.db.transaction() as connection:
-                connection.execute("""INSERT INTO vta_rules (singleton, content)
-                    VALUES (true, %s) ON CONFLICT (singleton)
-                    DO UPDATE SET content = EXCLUDED.content""", (encoded.decode("utf-8"),))
-            return normalized
+            with self._lock:
+                with self.db.transaction() as connection:
+                    connection.execute("""INSERT INTO vta_rules (singleton, content)
+                        VALUES (true, %s) ON CONFLICT (singleton)
+                        DO UPDATE SET content = EXCLUDED.content""", (encoded.decode("utf-8"),))
+                self._cache = load_rules(self.data_dir, encoded)
+                return normalized
         except Exception:
+            with self._lock:
+                self._cache = None
             raise RulesStoreError("rules_write_failed") from None
 
 
@@ -231,6 +333,7 @@ class DatabaseUploadStore(UploadStore):
         self.db = database
         # shortcut: one local process owns this write-through cache to avoid batch N+1 reads.
         self._cache: dict[str, dict] = {}
+        self._persisted: dict[str, dict] = {}
 
     def _local_meta(self, session: Path) -> dict:
         try:
@@ -243,9 +346,9 @@ class DatabaseUploadStore(UploadStore):
         except (OSError, ValueError, TypeError):
             raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên") from None
 
-    def _database_meta(self, upload_id: str) -> dict:
+    def _database_meta(self, upload_id: str, *, refresh: bool = False) -> dict:
         with _lock(f"{self.root}/{upload_id}"):
-            if upload_id in self._cache:
+            if not refresh and upload_id in self._cache:
                 return deepcopy(self._cache[upload_id])
             try:
                 with self.db.transaction() as connection:
@@ -273,6 +376,7 @@ class DatabaseUploadStore(UploadStore):
                 if notes: meta["ai_notes"] = notes
                 if fits: meta["ai_fits"] = fits
                 self._cache[upload_id] = deepcopy(meta)
+                self._persisted[upload_id] = deepcopy(meta)
                 return deepcopy(meta)
             except UploadError:
                 raise
@@ -281,6 +385,11 @@ class DatabaseUploadStore(UploadStore):
 
     def _read_meta(self, session: Path) -> dict:
         local = self._local_meta(session)
+        if local.get("database_uncertain"):
+            reconciled = self._reconcile_initial_save(session, local)
+            if reconciled is None:
+                raise self.unavailable
+            return self._database_meta(session.name) if reconciled else self._local_meta(session)
         return self._database_meta(session.name) if local.get("database_saved") else local
 
     def _lifecycle_meta(self, session: Path) -> dict:
@@ -292,19 +401,78 @@ class DatabaseUploadStore(UploadStore):
             "database_saved": True}
         UploadStore._write_meta(self, session, marker)
 
+    @staticmethod
+    def _persisted_view(meta: dict) -> dict:
+        value = deepcopy(meta)
+        value["files"] = {file_id: item for file_id, item in value.get("files", {}).items()
+            if item.get("state", "ready") != "uploading"}
+        return value
+
+    def _reconcile_failed_write(self, session: Path, attempted: dict,
+            previous: dict | None, commit_attempted: bool) -> None:
+        inflight = {file_id: deepcopy(item) for file_id, item in attempted["files"].items()
+            if item.get("state") == "uploading"}
+        if not commit_attempted and previous is not None:
+            for file_id, item in attempted["files"].items():
+                if item.get("state", "ready") == "ready" and file_id not in previous["files"]:
+                    folder = "sheet" if item["kind"] == "sheet" else "attachments"
+                    try:
+                        self._unlink_session_file(session, folder,
+                            f"{item['file_id']}{item['extension']}")
+                    except OSError:
+                        pass
+        self._cache.pop(session.name, None)
+        self._persisted.pop(session.name, None)
+        certain = True
+        try:
+            authoritative = self._database_meta(session.name, refresh=True)
+        except UploadError:
+            certain = False
+            if previous is not None:
+                authoritative = deepcopy(previous)
+                self._persisted[session.name] = deepcopy(previous)
+            else:
+                return
+        authoritative["files"].update(inflight)
+        self._cache[session.name] = authoritative
+        if previous is None or not certain or not commit_attempted:
+            return
+        for file_id, item in attempted["files"].items():
+            if (item.get("state", "ready") == "ready"
+                    and file_id not in previous["files"]
+                    and file_id not in self._persisted.get(session.name, {}).get("files", {})):
+                folder = "sheet" if item["kind"] == "sheet" else "attachments"
+                try:
+                    self._unlink_session_file(session, folder,
+                        f"{item['file_id']}{item['extension']}")
+                except OSError:
+                    pass
+
     def _write_meta(self, session: Path, meta: dict) -> None:
         with _lock(f"{self.root}/{session.name}"):
             if not meta.get("database_saved"):
                 UploadStore._write_meta(self, session, meta)
                 return
+            persisted = self._persisted.get(session.name)
+            database_meta = self._persisted_view(meta)
+            unchanged = persisted is not None and persisted.get("files") == database_meta.get("files") \
+                and int(persisted.get("ai_chat_questions", 0)) == int(
+                    database_meta.get("ai_chat_questions", 0))
+            if unchanged:
+                self._cache[session.name] = deepcopy(meta)
+                return
             try:
                 with self.db.transaction() as connection:
                     connection.execute("""UPDATE vta_uploads SET files = %s,
-                        ai_chat_questions = %s WHERE upload_id = %s""", (json.dumps(meta["files"],
-                        ensure_ascii=False), int(meta.get("ai_chat_questions", 0)), session.name))
+                        ai_chat_questions = %s WHERE upload_id = %s""", (json.dumps(
+                        database_meta["files"], ensure_ascii=False),
+                        int(database_meta.get("ai_chat_questions", 0)), session.name))
                 self._write_marker(session, meta)
                 self._cache[session.name] = deepcopy(meta)
-            except Exception:
+                self._persisted[session.name] = database_meta
+            except Exception as exc:
+                self._reconcile_failed_write(session, meta, persisted,
+                    getattr(exc, "commit_attempted", True))
                 raise self.unavailable from None
 
     def _touch(self, session: Path, meta: dict) -> None:
@@ -317,6 +485,13 @@ class DatabaseUploadStore(UploadStore):
         with _lock(f"{self.root}/{session_id}"):
             session = self._session(session_id)
             local = self._local_meta(session)
+            if local.get("database_uncertain"):
+                reconciled = self._reconcile_initial_save(session, local)
+                if reconciled is None:
+                    raise self.unavailable
+                local = self._local_meta(session)
+                if reconciled:
+                    return session, self._database_meta(session_id)
             if local.get("database_saved"):
                 return session, self._database_meta(session_id)
             if touch:
@@ -346,21 +521,58 @@ class DatabaseUploadStore(UploadStore):
                         VALUES (%s, %s, %s, %s, %s)""", (session.name,
                         datetime.fromtimestamp(meta["created_at"], timezone.utc), now,
                         json.dumps(meta["files"], ensure_ascii=False), sheet["display_name"]))
-                    for ordinal, record in enumerate(records):
-                        connection.execute("""INSERT INTO vta_applicants
-                            (upload_id, candidate_id, ordinal, record) VALUES (%s, %s, %s, %s)""",
-                            (session.name, record["candidate_code"], ordinal,
-                             json.dumps(record, ensure_ascii=False)))
+                    connection.cursor().executemany("""INSERT INTO vta_applicants
+                        (upload_id, candidate_id, ordinal, record) VALUES (%s, %s, %s, %s)""",
+                        [(session.name, record["candidate_code"], ordinal,
+                          json.dumps(record, ensure_ascii=False))
+                         for ordinal, record in enumerate(records)])
                     meta["persistent"] = meta["database_saved"] = True
                     self._write_marker(session, meta)
-            except Exception:
+            except Exception as exc:
+                if getattr(exc, "commit_attempted", True):
+                    reconciled = self._reconcile_initial_save(session, local_meta)
+                    if reconciled is True:
+                        meta["persistent"] = meta["database_saved"] = True
+                        return
+                    if reconciled is None:
+                        uncertain = deepcopy(local_meta)
+                        uncertain["persistent"] = uncertain["database_uncertain"] = True
+                        try:
+                            UploadStore._write_meta(self, session, uncertain)
+                        except Exception:
+                            pass
+                        self._cache.pop(session.name, None)
+                        self._persisted.pop(session.name, None)
+                        raise self.unavailable from None
                 try:
                     UploadStore._write_meta(self, session, local_meta)
                 except Exception:
                     pass
                 self._cache.pop(session.name, None)
+                self._persisted.pop(session.name, None)
                 raise self.unavailable from None
             self._cache[session.name] = deepcopy(meta)
+            self._persisted[session.name] = deepcopy(meta)
+
+    def _reconcile_initial_save(self, session: Path, attempted: dict) -> bool | None:
+        self._cache.pop(session.name, None)
+        self._persisted.pop(session.name, None)
+        try:
+            authoritative = self._database_meta(session.name, refresh=True)
+        except UploadError as exc:
+            if exc.code != "upload_not_found":
+                return None
+            restored = deepcopy(attempted)
+            restored.pop("database_uncertain", None)
+            restored["persistent"] = False
+            UploadStore._write_meta(self, session, restored)
+            return False
+        expected_files = self._persisted_view(attempted)["files"]
+        if (authoritative.get("files") != expected_files
+                or authoritative.get("candidate_records") != attempted.get("candidate_records", [])):
+            return None
+        self._write_marker(session, authoritative)
+        return True
 
     def _maybe_save_session(self, session_id: str) -> bool:
         with _lock(f"{self.root}/{session_id}"):
@@ -368,6 +580,13 @@ class DatabaseUploadStore(UploadStore):
             meta = self._local_meta(session)
             if meta.get("database_saved"):
                 return True
+            if meta.get("database_uncertain"):
+                reconciled = self._reconcile_initial_save(session, meta)
+                if reconciled is None:
+                    raise self.unavailable
+                if reconciled:
+                    return True
+                meta = self._local_meta(session)
             if any(item["kind"] == "sheet" for item in meta["files"].values()) \
                     and self._all_files_synthetic(session, meta):
                 self._save_session(session, meta)
@@ -377,7 +596,8 @@ class DatabaseUploadStore(UploadStore):
     async def store_stream(self, session_id: str, kind: str, name: str, stream,
             content_length: str | None) -> dict:
         local = self._local_meta(self._session(session_id))
-        if local.get("database_saved") and kind == "attachment":
+        database_attachment = local.get("database_saved") and kind == "attachment"
+        if database_attachment:
             try:
                 declared = int(content_length) if content_length is not None else None
             except ValueError:
@@ -401,8 +621,13 @@ class DatabaseUploadStore(UploadStore):
                 yield bytes(payload)
             stream = replay()
             content_length = str(len(payload))
-        result = await super().store_stream(session_id, kind, name, stream, content_length)
-        saved = self._maybe_save_session(session_id)
+            def store_attachment():
+                return asyncio.run(super(DatabaseUploadStore, self).store_stream(
+                    session_id, kind, name, stream, content_length))
+            result = await asyncio.to_thread(store_attachment)
+        else:
+            result = await super().store_stream(session_id, kind, name, stream, content_length)
+        saved = await asyncio.to_thread(self._maybe_save_session, session_id)
         if kind == "sheet":
             result = {**result, "saved": saved}
         return result
@@ -494,7 +719,8 @@ class DatabaseUploadStore(UploadStore):
                 local = self._local_meta(session)
             except UploadError:
                 local = None
-            if local is not None and not local.get("database_saved"):
+            if local is not None and not (local.get("database_saved")
+                    or local.get("database_uncertain")):
                 return super().delete_session(session_id)
             try:
                 with self.db.transaction() as connection:
@@ -503,6 +729,7 @@ class DatabaseUploadStore(UploadStore):
             except Exception:
                 raise self.unavailable from None
             self._cache.pop(session_id, None)
+            self._persisted.pop(session_id, None)
             if not session.exists():
                 if deleted is None:
                     raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")

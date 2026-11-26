@@ -1,5 +1,6 @@
 """Loopback-only completeness rules read/replace API."""
 from __future__ import annotations
+import asyncio
 from urllib.parse import urlsplit
 import re
 from fastapi import APIRouter, Request
@@ -46,5 +47,6 @@ async def put_rules(request: Request):
     async for chunk in request.stream():
         body.extend(chunk)
         if len(body) > MAX_RULES_BYTES: return _error("rules_too_large", 413)
-    try: return {"rules": request.app.state.storage.rules.replace(bytes(body))}
+    try: return {"rules": await asyncio.to_thread(
+        request.app.state.storage.rules.replace, bytes(body))}
     except RulesStoreError as exc: return _error(exc.code, 413 if exc.code == "rules_too_large" else 400 if exc.code == "rules_invalid" or exc.code.startswith("fit_") else 409)

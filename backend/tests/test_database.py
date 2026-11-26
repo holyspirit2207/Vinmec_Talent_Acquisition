@@ -1,12 +1,15 @@
 """Real PostgreSQL and fail-closed database storage coverage for issue #206."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import asyncio
 import builtins
 import hashlib
 import hmac
 import json
 import os
 from pathlib import Path
+import threading
 
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -151,15 +154,20 @@ def test_corrupt_database_rules_match_corrupt_local_semantics(tmp_path, database
         store.rules.load()
 
 
-def test_database_defaults_do_not_migrate_adjacent_local_rules(tmp_path, database_url):
+def test_database_uses_local_rules_until_database_rules_are_saved(tmp_path, database_url):
     data = tmp_path / "data"
     local = {"blocks": {}, "positions": {"Local only": ["cv"]}, "aliases": {}}
     RulesStore(data).replace(_rules_bytes(local))
     stored = DatabaseStorage(_settings(data, database_url)).rules.load()
-    assert "Local only" not in stored["positions"]
+    assert "Local only" in stored["positions"]
     database = _Database(database_url)
     with database.connect() as connection:
         assert connection.execute("SELECT count(*) FROM vta_rules").fetchone()[0] == 0
+    database_rules = {"blocks": {}, "positions": {"Database only": ["degree"]}, "aliases": {}}
+    storage = DatabaseStorage(_settings(data, database_url))
+    storage.rules.replace(_rules_bytes(database_rules))
+    assert "Database only" in storage.rules.load()["positions"]
+    assert "Local only" not in storage.rules.load()["positions"]
 
 
 def test_connect_preserves_url_options_without_startup_options(database_url, monkeypatch):
@@ -167,11 +175,13 @@ def test_connect_preserves_url_options_without_startup_options(database_url, mon
 
     calls, statements = [], []
     class Connection:
-        def __enter__(self): return self
-        def __exit__(self, *_args): return None
+        closed = False
         def execute(self, statement, _parameters=None):
             statements.append(statement)
             return self
+        def commit(self): pass
+        def rollback(self): pass
+        def close(self): self.closed = True
     def connect(*args, **kwargs):
         calls.append((args, kwargs))
         return Connection()
@@ -181,7 +191,9 @@ def test_connect_preserves_url_options_without_startup_options(database_url, mon
     configured = database_url + separator + "options=-c%20search_path%3Dpublic"
     _Database(configured)
 
-    assert calls == [((configured,), {"connect_timeout": 10})]
+    assert calls == [((configured,), {"connect_timeout": 10, "prepare_threshold": None,
+        "tcp_user_timeout": 10000, "keepalives": 1, "keepalives_idle": 10,
+        "keepalives_interval": 5, "keepalives_count": 2})]
     assert "options" not in calls[0][1]
     assert statements[:2] == [
         "SET LOCAL statement_timeout = 5000", "SET LOCAL lock_timeout = 3000"]
@@ -203,12 +215,134 @@ def test_real_transaction_timeouts_cover_table_and_operation_sql(database_url):
 
 def test_database_request_failure_has_fixed_code_and_no_local_fallback(tmp_path, database_url, monkeypatch):
     storage = DatabaseStorage(_settings(tmp_path / "data", database_url))
+    storage.evaluations.db._connection.close()
     monkeypatch.setattr(storage.evaluations.db, "connect",
         lambda: (_ for _ in ()).throw(RuntimeError("PRIVATE password=secret")))
     with pytest.raises(EvaluationError, match="^evaluation_store_unavailable$") as caught:
         storage.evaluations.update(RECORD, SAVED)
     assert "PRIVATE" not in repr(caught.value)
     assert not (tmp_path / "data" / "hr-evaluations.json").exists()
+
+
+def test_reused_connection_recovers_closed_and_failed_transactions(database_url):
+    database = _Database(database_url)
+    database._connection.close()
+    with database.transaction() as connection:
+        connection.execute("INSERT INTO vta_evaluations VALUES (%s, %s, now())",
+            ("a" * 64, SAVED))
+    with pytest.raises(Exception):
+        with database.transaction() as connection:
+            connection.execute("SELECT missing_column FROM vta_evaluations")
+    with database.transaction() as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM vta_evaluations WHERE digest = %s", ("a" * 64,)).fetchone() == (1,)
+
+
+def test_transaction_failure_reports_whether_commit_started(database_url, monkeypatch):
+    database = _Database(database_url)
+    database._connection.close()
+    monkeypatch.setattr(database, "connect", lambda: (_ for _ in ()).throw(
+        RuntimeError("PRIVATE unavailable")))
+    with pytest.raises(Exception) as before_commit:
+        with database.transaction():
+            pytest.fail("transaction body must not run")
+    assert before_commit.value.commit_attempted is False
+
+    database = _Database(database_url)
+    original_commit = database._connection.commit
+    monkeypatch.setattr(database._connection, "commit", lambda: (_ for _ in ()).throw(
+        RuntimeError("PRIVATE lost reply")))
+    with pytest.raises(Exception) as during_commit:
+        with database.transaction() as connection:
+            connection.execute("SELECT 1")
+    assert during_commit.value.commit_attempted is True
+    monkeypatch.setattr(database._connection, "commit", original_commit)
+
+
+def test_rules_and_evaluations_cache_successful_reads_and_writes(tmp_path, database_url, monkeypatch):
+    storage = DatabaseStorage(_settings(tmp_path / "data", database_url))
+    calls = []
+    original = storage.evaluations.db.transaction
+    monkeypatch.setattr(storage.evaluations.db, "transaction",
+        lambda: (calls.append(1), original())[1])
+
+    first_snapshot = storage.evaluations.snapshot()
+    storage.rules.load()
+    assert len(calls) == 2
+    storage.evaluations.snapshot()
+    storage.rules.load()
+    assert len(calls) == 2
+    storage.evaluations.update(RECORD, SAVED)
+    storage.rules.replace(_rules_bytes())
+    assert storage.evaluations.effective(RECORD, storage.evaluations.snapshot()) == (SAVED, "saved")
+    assert "Hỗ trợ" in storage.rules.load()["blocks"]
+    assert len(calls) == 4
+    assert first_snapshot == (None, {})
+
+
+def test_rule_cache_invalidates_after_ambiguous_commit(tmp_path, database_url, monkeypatch):
+    rules = DatabaseStorage(_settings(tmp_path / "data", database_url)).rules
+    assert rules.load()["positions"] == {}
+    original = rules.db.transaction
+    @contextmanager
+    def committed_then_lost():
+        with original() as connection:
+            yield connection
+        raise RuntimeError("PRIVATE lost reply")
+    monkeypatch.setattr(rules.db, "transaction", committed_then_lost)
+    with pytest.raises(Exception, match="rules_write_failed"):
+        rules.replace(_rules_bytes(
+            {"blocks": {}, "positions": {"Database only": ["cv"]}, "aliases": {}}))
+    monkeypatch.setattr(rules.db, "transaction", original)
+    assert "Database only" in rules.load()["positions"]
+
+
+def test_evaluation_cache_invalidates_after_ambiguous_commit(tmp_path, database_url, monkeypatch):
+    evaluations = DatabaseStorage(_settings(tmp_path / "data", database_url)).evaluations
+    assert evaluations.effective(RECORD, evaluations.snapshot()) == (None, "sheet")
+    original = evaluations.db.transaction
+    @contextmanager
+    def committed_then_lost():
+        with original() as connection:
+            yield connection
+        raise RuntimeError("PRIVATE lost reply")
+    monkeypatch.setattr(evaluations.db, "transaction", committed_then_lost)
+    with pytest.raises(EvaluationError, match="evaluation_store_unavailable"):
+        evaluations.update(RECORD, SAVED)
+    monkeypatch.setattr(evaluations.db, "transaction", original)
+    assert evaluations.effective(RECORD, evaluations.snapshot()) == (SAVED, "saved")
+
+
+def test_rules_api_replace_does_not_block_event_loop():
+    from app.web import rules_api
+
+    entered, release = threading.Event(), threading.Event()
+    class Rules:
+        def replace(self, _body):
+            entered.set()
+            if not release.wait(1):
+                raise AssertionError("event loop blocked")
+            return {"blocks": {}, "positions": {}, "aliases": {}}
+    class Request:
+        method = "PUT"
+        client = type("Client", (), {"host": "127.0.0.1"})()
+        headers = {"host": "127.0.0.1:8000", "content-type": "application/json"}
+        app = type("App", (), {"state": type("State", (), {
+            "settings": type("Settings", (), {"demo_mode": False,
+                "ui_real_data_enabled": True})(),
+            "storage": type("Storage", (), {"rules": Rules()})()})()})()
+        async def stream(self):
+            yield _rules_bytes()
+
+    async def exercise():
+        task = asyncio.create_task(rules_api.put_rules(Request()))
+        await asyncio.to_thread(entered.wait)
+        heartbeat = asyncio.Event()
+        asyncio.get_running_loop().call_soon(heartbeat.set)
+        await asyncio.wait_for(heartbeat.wait(), 0.5)
+        release.set()
+        return await task
+    assert asyncio.run(exercise()) == {"rules": {"blocks": {}, "positions": {}, "aliases": {}}}
 
 
 def test_tls_override_rejection_and_errors_are_secret_safe(tmp_path, monkeypatch):
