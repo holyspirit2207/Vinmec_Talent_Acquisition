@@ -11,12 +11,16 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import threading
+import time
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 from .config import Settings
 from .storage import LocalStorage
+from .ai.audit import audit_values_valid, keyed_identifier, safe_identifier
+from .ai.budget import BudgetResult, REFUSAL, _policy
 from .ai.synthetic_gate import verify_synthetic_file
 from .upload.store import ATTACHMENT_MAX_BYTES, UploadError, UploadStore, _lock, valid_id
 from .upload.completeness import CompletenessConfigError, load_rules
@@ -112,6 +116,32 @@ class _Database:
                     ai_notes text,
                     ai_fit text,
                     PRIMARY KEY (upload_id, candidate_id))""")
+                connection.execute("""CREATE TABLE IF NOT EXISTS vta_ai_budget_meta (
+                    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+                    audit_key bytea NOT NULL CHECK (octet_length(audit_key) = 32),
+                    last_seen double precision NOT NULL CHECK (last_seen >= 0))""")
+                connection.execute("""CREATE TABLE IF NOT EXISTS vta_ai_budget_counters (
+                    window_key text PRIMARY KEY, calls integer NOT NULL CHECK (calls >= 0),
+                    tokens integer NOT NULL CHECK (tokens >= 0))""")
+                connection.execute("""CREATE TABLE IF NOT EXISTS vta_ai_budget_candidates (
+                    candidate_hash char(64) PRIMARY KEY,
+                    calls integer NOT NULL CHECK (calls >= 0),
+                    last_failure double precision,
+                    touched double precision NOT NULL)""")
+                connection.execute("""CREATE TABLE IF NOT EXISTS vta_ai_budget_reservations (
+                    id char(32) PRIMARY KEY, candidate_hash char(64) NOT NULL,
+                    day char(10) NOT NULL, month char(7) NOT NULL,
+                    tokens integer NOT NULL CHECK (tokens > 0),
+                    created double precision NOT NULL, finished boolean NOT NULL DEFAULT false)""")
+                connection.execute("""CREATE TABLE IF NOT EXISTS vta_ai_budget_audit (
+                    sequence bigserial PRIMARY KEY, timestamp double precision NOT NULL,
+                    candidate_hash char(64) NOT NULL, upload_hash char(64) NOT NULL,
+                    status text NOT NULL, call_count integer NOT NULL,
+                    token_count integer NOT NULL, latency_bucket text NOT NULL,
+                    guardrail_decision text NOT NULL, refusal_reason text NOT NULL)""")
+                connection.execute("""INSERT INTO vta_ai_budget_meta
+                    (singleton, audit_key, last_seen) VALUES (true, %s, 0)
+                    ON CONFLICT (singleton) DO NOTHING""", (secrets.token_bytes(32),))
         except Exception:
             raise DatabaseConfigurationError("database_unavailable") from None
 
@@ -743,12 +773,192 @@ class DatabaseUploadStore(UploadStore):
         return super().purge_all()
 
 
+class DatabaseBudget:
+    """The local budget policy with counters serialized in PostgreSQL."""
+
+    _lock_id = 2_082_026
+
+    def __init__(self, database: _Database, monthly_token_cap: object, clock):
+        self.db = database
+        self._policy = _policy(monthly_token_cap)
+        self._clock = clock
+        self.ready = self._policy is not None and callable(clock)
+
+    @property
+    def policy(self):
+        return self._policy
+
+    def __repr__(self):
+        return "DatabaseBudget(redacted)"
+
+    __str__ = __repr__
+
+    def _refusal(self):
+        return BudgetResult(False, "", self._policy.refusal if self._policy else REFUSAL)
+
+    def _now(self, connection) -> float:
+        value = self._clock()
+        if type(value) not in (int, float) or not 0 <= value <= self._policy.max_timestamp:
+            raise ValueError
+        row = connection.execute("""SELECT last_seen FROM vta_ai_budget_meta
+            WHERE singleton = true FOR UPDATE""").fetchone()
+        if row is None or value < row[0]:
+            raise ValueError
+        connection.execute("UPDATE vta_ai_budget_meta SET last_seen = %s", (value,))
+        return float(value)
+
+    def _cleanup(self, connection, now: float) -> None:
+        cutoff = now - self._policy.session_ttl_seconds
+        stale = connection.execute("""SELECT day, month, tokens
+            FROM vta_ai_budget_reservations
+            WHERE created < %s AND finished = false""", (cutoff,)).fetchall()
+        for day, month, tokens in stale:
+            connection.execute("""UPDATE vta_ai_budget_counters SET calls = calls - 1
+                WHERE window_key = %s""", ("d:" + day,))
+            connection.execute("""UPDATE vta_ai_budget_counters
+                SET calls = calls - 1, tokens = tokens - %s WHERE window_key = %s""",
+                (tokens, "m:" + month))
+        connection.execute("DELETE FROM vta_ai_budget_reservations WHERE created < %s", (cutoff,))
+        connection.execute("DELETE FROM vta_ai_budget_candidates WHERE touched < %s", (cutoff,))
+        connection.execute("DELETE FROM vta_ai_budget_audit WHERE timestamp < %s", (cutoff,))
+
+    def _audit(self, connection, now, candidate_hash, upload_hash, status, calls,
+            tokens, latency, decision, reason="none") -> None:
+        if (not audit_values_valid(status, decision, latency, calls, tokens,
+                self._policy.audit_statuses, self._policy.audit_decisions,
+                self._policy.latency_buckets)
+                or reason not in self._policy.refusal_reasons):
+            raise ValueError
+        connection.execute("""INSERT INTO vta_ai_budget_audit
+            (timestamp, candidate_hash, upload_hash, status, call_count, token_count,
+             latency_bucket, guardrail_decision, refusal_reason)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (now, candidate_hash, upload_hash, status, calls, tokens, latency, decision, reason))
+        connection.execute("""DELETE FROM vta_ai_budget_audit WHERE sequence IN
+            (SELECT sequence FROM vta_ai_budget_audit ORDER BY sequence DESC
+             OFFSET %s)""", (self._policy.audit_max_rows,))
+
+    def reserve(self, candidate_id: object, upload_id: object,
+            token_count: object) -> BudgetResult:
+        refusal = self._refusal()
+        if (not self.ready or not safe_identifier(candidate_id)
+                or not safe_identifier(upload_id) or type(token_count) is not int
+                or token_count <= 0):
+            return refusal
+        try:
+            with self.db.transaction() as connection:
+                connection.execute("SELECT pg_advisory_xact_lock(%s)", (self._lock_id,))
+                now = self._now(connection)
+                self._cleanup(connection, now)
+                key = bytes(connection.execute("""SELECT audit_key FROM vta_ai_budget_meta
+                    WHERE singleton = true""").fetchone()[0])
+                candidate_hash = keyed_identifier(
+                    key, candidate_id, self._policy.digest_bytes)
+                upload_hash = keyed_identifier(key, upload_id, self._policy.digest_bytes)
+                instant = datetime.fromtimestamp(now, timezone.utc)
+                day, month = instant.strftime("%Y-%m-%d"), instant.strftime("%Y-%m")
+                daily = connection.execute("""SELECT calls FROM vta_ai_budget_counters
+                    WHERE window_key = %s""", ("d:" + day,)).fetchone()
+                monthly = connection.execute("""SELECT calls, tokens FROM vta_ai_budget_counters
+                    WHERE window_key = %s""", ("m:" + month,)).fetchone()
+                candidate = connection.execute("""SELECT calls, last_failure
+                    FROM vta_ai_budget_candidates WHERE candidate_hash = %s""",
+                    (candidate_hash,)).fetchone()
+                in_flight = connection.execute("""SELECT count(*)
+                    FROM vta_ai_budget_reservations
+                    WHERE candidate_hash = %s AND finished = false""",
+                    (candidate_hash,)).fetchone()[0]
+                over_cap = (
+                    (daily and daily[0] >= self._policy.daily_call_cap)
+                    or (monthly and monthly[0] >= self._policy.monthly_call_cap)
+                    or (monthly and monthly[1] + token_count > self._policy.monthly_token_cap)
+                    or token_count > self._policy.monthly_token_cap
+                    or (candidate[0] if candidate else 0) + in_flight
+                        >= self._policy.per_candidate_cap)
+                cooldown = (candidate and candidate[1] is not None
+                    and now < candidate[1] + self._policy.cooldown_seconds)
+                if over_cap or cooldown:
+                    self._audit(connection, now, candidate_hash, upload_hash, "refused",
+                        0, 0, "none", "deny", "cooldown" if cooldown else "over_cap")
+                    return refusal
+                reservation = secrets.token_hex(16)
+                connection.execute("""INSERT INTO vta_ai_budget_counters
+                    VALUES (%s, 1, 0) ON CONFLICT (window_key) DO UPDATE
+                    SET calls = vta_ai_budget_counters.calls + 1""", ("d:" + day,))
+                connection.execute("""INSERT INTO vta_ai_budget_counters
+                    VALUES (%s, 1, %s) ON CONFLICT (window_key) DO UPDATE SET
+                    calls = vta_ai_budget_counters.calls + 1,
+                    tokens = vta_ai_budget_counters.tokens + EXCLUDED.tokens""",
+                    ("m:" + month, token_count))
+                connection.execute("""INSERT INTO vta_ai_budget_reservations
+                    (id, candidate_hash, day, month, tokens, created)
+                    VALUES (%s, %s, %s, %s, %s, %s)""",
+                    (reservation, candidate_hash, day, month, token_count, now))
+                self._audit(connection, now, candidate_hash, upload_hash, "reserved",
+                    1, token_count, "none", "allow")
+            return BudgetResult(True, reservation, self._policy.refusal)
+        except Exception:
+            return refusal
+
+    def finish(self, reservation: object, upload_id: object, success: object,
+            latency_bucket: object = "none") -> BudgetResult:
+        refusal = self._refusal()
+        if (not self.ready or not safe_identifier(reservation)
+                or not safe_identifier(upload_id) or type(success) is not bool
+                or latency_bucket not in self._policy.latency_buckets):
+            return refusal
+        try:
+            with self.db.transaction() as connection:
+                connection.execute("SELECT pg_advisory_xact_lock(%s)", (self._lock_id,))
+                now = self._now(connection)
+                self._cleanup(connection, now)
+                row = connection.execute("""SELECT candidate_hash, day, month, tokens,
+                    finished FROM vta_ai_budget_reservations WHERE id = %s""",
+                    (reservation,)).fetchone()
+                if row is None:
+                    return refusal
+                if row[4]:
+                    return BudgetResult(True, "", self._policy.refusal)
+                candidate_hash, day, month, tokens, _finished = row
+                key = bytes(connection.execute("""SELECT audit_key FROM vta_ai_budget_meta
+                    WHERE singleton = true""").fetchone()[0])
+                upload_hash = keyed_identifier(key, upload_id, self._policy.digest_bytes)
+                if success:
+                    connection.execute("""INSERT INTO vta_ai_budget_candidates
+                        VALUES (%s, 1, NULL, %s) ON CONFLICT (candidate_hash) DO UPDATE
+                        SET calls = vta_ai_budget_candidates.calls + 1,
+                            touched = EXCLUDED.touched""", (candidate_hash, now))
+                    status, decision = "committed", "allow"
+                else:
+                    connection.execute("""UPDATE vta_ai_budget_counters SET calls = calls - 1
+                        WHERE window_key = %s""", ("d:" + day,))
+                    connection.execute("""UPDATE vta_ai_budget_counters
+                        SET calls = calls - 1, tokens = tokens - %s WHERE window_key = %s""",
+                        (tokens, "m:" + month))
+                    connection.execute("""INSERT INTO vta_ai_budget_candidates
+                        VALUES (%s, 0, %s, %s) ON CONFLICT (candidate_hash) DO UPDATE
+                        SET last_failure = EXCLUDED.last_failure,
+                            touched = EXCLUDED.touched""", (candidate_hash, now, now))
+                    status, decision = "released", "deny"
+                connection.execute("""UPDATE vta_ai_budget_reservations SET finished = true
+                    WHERE id = %s""", (reservation,))
+                self._audit(connection, now, candidate_hash, upload_hash, status,
+                    1 if success else 0, tokens if success else 0,
+                    latency_bucket, decision)
+            return BudgetResult(True, "", self._policy.refusal)
+        except Exception:
+            return refusal
+
+
 class DatabaseStorage(LocalStorage):
-    """Local uploads/budget with only evaluations and rules in PostgreSQL."""
+    """PostgreSQL-backed durable stores with local attachment files."""
 
     def __init__(self, settings: Settings, *, ai_budget=None):
-        super().__init__(settings, ai_budget=ai_budget)
+        super().__init__(settings, ai_budget=ai_budget if ai_budget is not None else False)
         database = _Database(settings.database_url.get_secret_value())
         self.uploads = DatabaseUploadStore(settings.data_dir, database)
         self.evaluations = DatabaseEvaluations(database, self.data_dir)
         self.rules = DatabaseRules(database, self.data_dir)
+        if ai_budget is None:
+            self.ai_budget = (DatabaseBudget(database, settings.ai_monthly_token_cap, time.time)
+                if settings.ai_enabled and settings.ai_monthly_token_cap is not None else None)

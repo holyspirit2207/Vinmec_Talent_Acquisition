@@ -27,8 +27,10 @@ implementation remains the same local files; their layout, formats, permissions,
 and startup purge are unchanged.
 
 When `DATABASE_URL` is configured outside demo mode, HR evaluations, completeness rules, and
-verified synthetic upload and applicant records use PostgreSQL. Upload files, the evaluation
-identity HMAC key, and AI budget/audit data stay local. Saved synthetic sessions are kept until an
+verified synthetic upload and applicant records use PostgreSQL. AI budget counters, reservations,
+cooldowns, and their hashed-identity audit rows also use PostgreSQL, so limits are shared across
+instances and survive restarts. Existing local budget counts are not migrated. Upload files and the
+evaluation identity HMAC key stay local. Saved synthetic sessions are kept until an
 operator deletes them; unsaved sessions retain the local 60-minute expiry. Database writes are
 allowed only after the existing synthetic marker check. The `vta_` tables are created idempotently
 at startup; there is no ORM, migration, pool, Blob storage, or fallback to local saved records.
@@ -47,6 +49,11 @@ reads are cached only after successful database reads/writes; ambiguous write er
 relevant cache. If the database has no rules row, the existing local rules file remains the read-only
 fallback until a database rules save succeeds. Upload finalization and rule replacement run off the
 request event loop while retaining their existing threading-lock boundaries.
+
+AI budget reserve and finish operations each use one database transaction and a transaction-scoped
+advisory lock. Database failures refuse the operation without a local fallback; an ambiguous reserve
+commit remains consumed, while retained finished reservations make finish retries idempotent. No
+database or process lock is held while an AI provider call runs.
 
 This phase deliberately preserves local path and open-handle signatures. A future Blob-backed
 implementation must replace `UploadStorage.get_session` (session `Path`), `find_file` (open file
