@@ -238,6 +238,27 @@ def test_reused_connection_recovers_closed_and_failed_transactions(database_url)
             "SELECT count(*) FROM vta_evaluations WHERE digest = %s", ("a" * 64,)).fetchone() == (1,)
 
 
+def test_transaction_failure_reports_whether_commit_started(database_url, monkeypatch):
+    database = _Database(database_url)
+    database._connection.close()
+    monkeypatch.setattr(database, "connect", lambda: (_ for _ in ()).throw(
+        RuntimeError("PRIVATE unavailable")))
+    with pytest.raises(Exception) as before_commit:
+        with database.transaction():
+            pytest.fail("transaction body must not run")
+    assert before_commit.value.commit_attempted is False
+
+    database = _Database(database_url)
+    original_commit = database._connection.commit
+    monkeypatch.setattr(database._connection, "commit", lambda: (_ for _ in ()).throw(
+        RuntimeError("PRIVATE lost reply")))
+    with pytest.raises(Exception) as during_commit:
+        with database.transaction() as connection:
+            connection.execute("SELECT 1")
+    assert during_commit.value.commit_attempted is True
+    monkeypatch.setattr(database._connection, "commit", original_commit)
+
+
 def test_rules_and_evaluations_cache_successful_reads_and_writes(tmp_path, database_url, monkeypatch):
     storage = DatabaseStorage(_settings(tmp_path / "data", database_url))
     calls = []

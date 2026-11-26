@@ -39,7 +39,10 @@ transaction-pooler compatibility; connection, TCP user, and keepalive timeouts b
 waits, while each transaction reapplies statement and lock timeouts and rolls back on failure.
 Saved-upload reservations remain memory-only, accepted attachments use one final write, and
 applicant rows are batched. Failed upload writes reload the authoritative row before deciding
-whether an attachment file is uncommitted and safe to remove. Rules, evaluations, and saved-session
+whether an attachment file is uncommitted and safe to remove; failures before commit are marked
+definite so cleanup does not depend on a reconciliation query. An initial saved-session commit with
+an unreadable outcome keeps a local uncertainty marker, preventing duplicate inserts until the
+database can be reconciled or the session is deleted. Rules, evaluations, and saved-session
 reads are cached only after successful database reads/writes; ambiguous write errors invalidate the
 relevant cache. If the database has no rules row, the existing local rules file remains the read-only
 fallback until a database rules save succeeds. Upload finalization and rule replacement run off the

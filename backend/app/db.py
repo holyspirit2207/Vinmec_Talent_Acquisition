@@ -35,6 +35,20 @@ class DatabaseConfigurationError(RuntimeError):
     pass
 
 
+class _TransactionFailure(RuntimeError):
+    def __init__(self, commit_attempted: bool):
+        self.commit_attempted = commit_attempted
+        super().__init__("database_transaction_failed")
+
+
+def _transaction_error(error: Exception, commit_attempted: bool) -> Exception:
+    try:
+        error.commit_attempted = commit_attempted
+        return error
+    except Exception:
+        return _TransactionFailure(commit_attempted)
+
+
 def _checked_url(value: str, driver) -> str:
     try:
         if "PGHOSTADDR" in os.environ or "PGSERVICE" in os.environ:
@@ -114,27 +128,29 @@ class _Database:
     @contextmanager
     def transaction(self):
         with self._lock:
-            connection = self._shared_connection()
             try:
-                connection.execute("SET LOCAL statement_timeout = 5000")
-                connection.execute("SET LOCAL lock_timeout = 3000")
-            except Exception:
-                try:
-                    connection.rollback()
-                except Exception:
-                    pass
-                try:
-                    connection.close()
-                except Exception:
-                    pass
-                self._connection = None
                 connection = self._shared_connection()
-                connection.execute("SET LOCAL statement_timeout = 5000")
-                connection.execute("SET LOCAL lock_timeout = 3000")
+                try:
+                    connection.execute("SET LOCAL statement_timeout = 5000")
+                    connection.execute("SET LOCAL lock_timeout = 3000")
+                except Exception:
+                    try:
+                        connection.rollback()
+                    except Exception:
+                        pass
+                    try:
+                        connection.close()
+                    except Exception:
+                        pass
+                    self._connection = None
+                    connection = self._shared_connection()
+                    connection.execute("SET LOCAL statement_timeout = 5000")
+                    connection.execute("SET LOCAL lock_timeout = 3000")
+            except Exception as exc:
+                raise _transaction_error(exc, False) from None
             try:
                 yield connection
-                connection.commit()
-            except BaseException:
+            except Exception as exc:
                 try:
                     connection.rollback()
                 except Exception:
@@ -143,7 +159,25 @@ class _Database:
                     except Exception:
                         pass
                     self._connection = None
+                raise _transaction_error(exc, False) from None
+            except BaseException:
+                try:
+                    connection.rollback()
+                except Exception:
+                    pass
                 raise
+            try:
+                connection.commit()
+            except Exception as exc:
+                try:
+                    connection.rollback()
+                except Exception:
+                    try:
+                        connection.close()
+                    except Exception:
+                        pass
+                    self._connection = None
+                raise _transaction_error(exc, True) from None
 
     def __repr__(self):
         return "_Database(<configured>)"
@@ -351,6 +385,11 @@ class DatabaseUploadStore(UploadStore):
 
     def _read_meta(self, session: Path) -> dict:
         local = self._local_meta(session)
+        if local.get("database_uncertain"):
+            reconciled = self._reconcile_initial_save(session, local)
+            if reconciled is None:
+                raise self.unavailable
+            return self._database_meta(session.name) if reconciled else self._local_meta(session)
         return self._database_meta(session.name) if local.get("database_saved") else local
 
     def _lifecycle_meta(self, session: Path) -> dict:
@@ -370,9 +409,18 @@ class DatabaseUploadStore(UploadStore):
         return value
 
     def _reconcile_failed_write(self, session: Path, attempted: dict,
-            previous: dict | None) -> None:
+            previous: dict | None, commit_attempted: bool) -> None:
         inflight = {file_id: deepcopy(item) for file_id, item in attempted["files"].items()
             if item.get("state") == "uploading"}
+        if not commit_attempted and previous is not None:
+            for file_id, item in attempted["files"].items():
+                if item.get("state", "ready") == "ready" and file_id not in previous["files"]:
+                    folder = "sheet" if item["kind"] == "sheet" else "attachments"
+                    try:
+                        self._unlink_session_file(session, folder,
+                            f"{item['file_id']}{item['extension']}")
+                    except OSError:
+                        pass
         self._cache.pop(session.name, None)
         self._persisted.pop(session.name, None)
         certain = True
@@ -387,7 +435,7 @@ class DatabaseUploadStore(UploadStore):
                 return
         authoritative["files"].update(inflight)
         self._cache[session.name] = authoritative
-        if previous is None or not certain:
+        if previous is None or not certain or not commit_attempted:
             return
         for file_id, item in attempted["files"].items():
             if (item.get("state", "ready") == "ready"
@@ -422,8 +470,9 @@ class DatabaseUploadStore(UploadStore):
                 self._write_marker(session, meta)
                 self._cache[session.name] = deepcopy(meta)
                 self._persisted[session.name] = database_meta
-            except Exception:
-                self._reconcile_failed_write(session, meta, persisted)
+            except Exception as exc:
+                self._reconcile_failed_write(session, meta, persisted,
+                    getattr(exc, "commit_attempted", True))
                 raise self.unavailable from None
 
     def _touch(self, session: Path, meta: dict) -> None:
@@ -436,6 +485,13 @@ class DatabaseUploadStore(UploadStore):
         with _lock(f"{self.root}/{session_id}"):
             session = self._session(session_id)
             local = self._local_meta(session)
+            if local.get("database_uncertain"):
+                reconciled = self._reconcile_initial_save(session, local)
+                if reconciled is None:
+                    raise self.unavailable
+                local = self._local_meta(session)
+                if reconciled:
+                    return session, self._database_meta(session_id)
             if local.get("database_saved"):
                 return session, self._database_meta(session_id)
             if touch:
@@ -472,15 +528,51 @@ class DatabaseUploadStore(UploadStore):
                          for ordinal, record in enumerate(records)])
                     meta["persistent"] = meta["database_saved"] = True
                     self._write_marker(session, meta)
-            except Exception:
+            except Exception as exc:
+                if getattr(exc, "commit_attempted", True):
+                    reconciled = self._reconcile_initial_save(session, local_meta)
+                    if reconciled is True:
+                        meta["persistent"] = meta["database_saved"] = True
+                        return
+                    if reconciled is None:
+                        uncertain = deepcopy(local_meta)
+                        uncertain["persistent"] = uncertain["database_uncertain"] = True
+                        try:
+                            UploadStore._write_meta(self, session, uncertain)
+                        except Exception:
+                            pass
+                        self._cache.pop(session.name, None)
+                        self._persisted.pop(session.name, None)
+                        raise self.unavailable from None
                 try:
                     UploadStore._write_meta(self, session, local_meta)
                 except Exception:
                     pass
                 self._cache.pop(session.name, None)
+                self._persisted.pop(session.name, None)
                 raise self.unavailable from None
             self._cache[session.name] = deepcopy(meta)
             self._persisted[session.name] = deepcopy(meta)
+
+    def _reconcile_initial_save(self, session: Path, attempted: dict) -> bool | None:
+        self._cache.pop(session.name, None)
+        self._persisted.pop(session.name, None)
+        try:
+            authoritative = self._database_meta(session.name, refresh=True)
+        except UploadError as exc:
+            if exc.code != "upload_not_found":
+                return None
+            restored = deepcopy(attempted)
+            restored.pop("database_uncertain", None)
+            restored["persistent"] = False
+            UploadStore._write_meta(self, session, restored)
+            return False
+        expected_files = self._persisted_view(attempted)["files"]
+        if (authoritative.get("files") != expected_files
+                or authoritative.get("candidate_records") != attempted.get("candidate_records", [])):
+            return None
+        self._write_marker(session, authoritative)
+        return True
 
     def _maybe_save_session(self, session_id: str) -> bool:
         with _lock(f"{self.root}/{session_id}"):
@@ -488,6 +580,13 @@ class DatabaseUploadStore(UploadStore):
             meta = self._local_meta(session)
             if meta.get("database_saved"):
                 return True
+            if meta.get("database_uncertain"):
+                reconciled = self._reconcile_initial_save(session, meta)
+                if reconciled is None:
+                    raise self.unavailable
+                if reconciled:
+                    return True
+                meta = self._local_meta(session)
             if any(item["kind"] == "sheet" for item in meta["files"].values()) \
                     and self._all_files_synthetic(session, meta):
                 self._save_session(session, meta)
@@ -620,7 +719,8 @@ class DatabaseUploadStore(UploadStore):
                 local = self._local_meta(session)
             except UploadError:
                 local = None
-            if local is not None and not local.get("database_saved"):
+            if local is not None and not (local.get("database_saved")
+                    or local.get("database_uncertain")):
                 return super().delete_session(session_id)
             try:
                 with self.db.transaction() as connection:

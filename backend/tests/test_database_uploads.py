@@ -10,10 +10,12 @@ import json
 import os
 import threading
 
+from fastapi.testclient import TestClient
 import pytest
 
 from app.ai.synthetic_gate import KEY_FILENAME, MARKER_PREFIX
 from app.db import DatabaseStorage, _Database
+from app.main import create_app
 from app.upload import store as store_module
 from app.upload.store import SESSION_IDLE_TTL_SECONDS, UploadError
 from tests.test_database import RECORD, _client, _settings, _upload
@@ -296,6 +298,36 @@ def test_failed_attachment_write_cleans_everything_and_retry_succeeds(
     assert retried["state"] == "ready"
 
 
+def test_persistent_precommit_outage_removes_finalized_attachment(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    before = store.get_session(session_id, touch=False)[1]
+    calls = []
+    @contextmanager
+    def unavailable():
+        calls.append(1)
+        error = RuntimeError("PRIVATE persistent outage")
+        error.commit_attempted = False
+        raise error
+        yield
+    monkeypatch.setattr(store.db, "transaction", unavailable)
+    payload = _sign(data, b"%PDF-synthetic-outage")
+    with pytest.raises(UploadError, match="^upload_store_unavailable$") as caught:
+        asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+            _chunks(payload), str(len(payload))))
+
+    assert caught.value.status == 503 and len(calls) == 2
+    assert list((data / "uploads" / session_id / "attachments").iterdir()) == []
+    recovered = store.get_session(session_id, touch=False)[1]
+    assert recovered["files"] == before["files"]
+    with _Database(database_url).connect() as connection:
+        saved = json.loads(connection.execute(
+            "SELECT files FROM vta_uploads WHERE upload_id = %s", (session_id,)).fetchone()[0])
+    assert saved == before["files"]
+
+
 def test_failed_assignment_and_chat_reload_db_but_keep_inflight_reservation(
         tmp_path, database_url, monkeypatch):
     data = tmp_path / "data"
@@ -359,30 +391,146 @@ def test_ambiguous_attachment_commit_reconciles_and_keeps_file(
     assert attachment["file_id"] in store.get_session(session_id, touch=False)[1]["files"]
 
 
-def test_slow_attachment_database_write_does_not_block_event_loop(
+def _new_signed_sheet(data, database_url):
+    template = _upload(_client(_settings(data, database_url)), data, signed=True)
+    return next((data / "uploads" / template / "sheet").iterdir()).read_bytes()
+
+
+def test_initial_save_commit_lost_reply_reconciles_without_duplicate(
         tmp_path, database_url, monkeypatch):
     data = tmp_path / "data"
+    sheet = _new_signed_sheet(data, database_url)
     store = DatabaseStorage(_settings(data, database_url)).uploads
-    session_id = _upload(_client(_settings(data, database_url)), data, signed=True)
+    session_id = store.create_session()["session_id"]
+    original = store.db.transaction
+    first = True
+    @contextmanager
+    def commit_then_lose_reply():
+        nonlocal first
+        with original() as connection:
+            yield connection
+        if first:
+            first = False
+            error = RuntimeError("PRIVATE lost reply")
+            error.commit_attempted = True
+            raise error
+    monkeypatch.setattr(store.db, "transaction", commit_then_lose_reply)
+
+    result = asyncio.run(store.store_stream(session_id, "sheet", "synthetic.xlsx",
+        _chunks(sheet), str(len(sheet))))
+    assert result["saved"] is True
+    assert store.get_session(session_id, touch=False)[1]["database_saved"] is True
+    with store.db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_uploads WHERE upload_id = %s",
+            (session_id,)).fetchone() == (1,)
+        assert connection.execute("SELECT count(*) FROM vta_applicants WHERE upload_id = %s",
+            (session_id,)).fetchone() == (1,)
+
+
+def test_uncertain_initial_save_recovers_without_duplicate(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    sheet = _new_signed_sheet(data, database_url)
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = store.create_session()["session_id"]
+    original = store.db.transaction
+    calls = 0
+    @contextmanager
+    def commit_then_reconciliation_outage():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            with original() as connection:
+                yield connection
+            error = RuntimeError("PRIVATE lost reply")
+            error.commit_attempted = True
+            raise error
+        if calls == 2:
+            raise RuntimeError("PRIVATE reconciliation outage")
+        with original() as connection:
+            yield connection
+    monkeypatch.setattr(store.db, "transaction", commit_then_reconciliation_outage)
+
+    with pytest.raises(UploadError, match="upload_store_unavailable"):
+        asyncio.run(store.store_stream(session_id, "sheet", "synthetic.xlsx",
+            _chunks(sheet), str(len(sheet))))
+    local = json.loads((data / "uploads" / session_id / "meta.json").read_text())
+    assert local["database_uncertain"] is True
+    assert store.get_session(session_id, touch=False)[1]["database_saved"] is True
+    with store.db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_uploads WHERE upload_id = %s",
+            (session_id,)).fetchone() == (1,)
+        assert connection.execute("SELECT count(*) FROM vta_applicants WHERE upload_id = %s",
+            (session_id,)).fetchone() == (1,)
+
+
+def test_delete_uncertain_initial_save_removes_database_rows(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    sheet = _new_signed_sheet(data, database_url)
+    store = DatabaseStorage(_settings(data, database_url)).uploads
+    session_id = store.create_session()["session_id"]
+    original = store.db.transaction
+    calls = 0
+    @contextmanager
+    def commit_then_reconciliation_outage():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            with original() as connection:
+                yield connection
+            error = RuntimeError("PRIVATE lost reply")
+            error.commit_attempted = True
+            raise error
+        if calls == 2:
+            raise RuntimeError("PRIVATE reconciliation outage")
+        with original() as connection:
+            yield connection
+    monkeypatch.setattr(store.db, "transaction", commit_then_reconciliation_outage)
+    with pytest.raises(UploadError, match="upload_store_unavailable"):
+        asyncio.run(store.store_stream(session_id, "sheet", "synthetic.xlsx",
+            _chunks(sheet), str(len(sheet))))
+
+    store.delete_session(session_id)
+    assert not (data / "uploads" / session_id).exists()
+    with store.db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM vta_uploads WHERE upload_id = %s",
+            (session_id,)).fetchone() == (0,)
+        assert connection.execute("SELECT count(*) FROM vta_applicants WHERE upload_id = %s",
+            (session_id,)).fetchone() == (0,)
+
+
+def test_unrelated_http_request_completes_during_slow_upload_database_write(
+        tmp_path, database_url, monkeypatch):
+    data = tmp_path / "data"
+    storage = DatabaseStorage(_settings(data, database_url))
+    store = storage.uploads
+    app = create_app(_settings(data, database_url), storage=storage)
+    async def local(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("127.0.0.1", 50000)}
+        await app(scope, receive, send)
     entered, release = threading.Event(), threading.Event()
     original = store._write_meta
     def blocked(session, meta):
         entered.set()
         release.wait()
         return original(session, meta)
-    monkeypatch.setattr(store, "_write_meta", blocked)
     payload = _sign(data, b"%PDF-synthetic-slow")
-
-    async def exercise():
-        upload = asyncio.create_task(store.store_stream(session_id, "attachment", "cv.pdf",
-            _chunks(payload), str(len(payload))))
-        await asyncio.to_thread(entered.wait)
-        heartbeat = asyncio.Event()
-        asyncio.get_running_loop().call_soon(heartbeat.set)
-        await asyncio.wait_for(heartbeat.wait(), 1)
-        release.set()
-        return await upload
-    assert asyncio.run(exercise())["state"] == "ready"
+    with TestClient(local, base_url="http://127.0.0.1:8000") as api:
+        session_id = _upload(api, data, signed=True)
+        monkeypatch.setattr(store, "_write_meta", blocked)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            upload = pool.submit(api.put, f"/api/uploads/{session_id}/attachments",
+                params={"name": "cv.pdf"}, content=payload,
+                headers={"content-type": "application/octet-stream"})
+            assert entered.wait(1)
+            health = pool.submit(api.get, "/api/health")
+            assert health.result(timeout=1).json() == {"status": "ok"}
+            assert not upload.done()
+            release.set()
+            response = upload.result(timeout=2)
+    assert response.status_code == 200 and response.json()["state"] == "ready"
 
 
 def test_concurrent_per_applicant_ai_writes_lose_nothing(tmp_path, database_url):
