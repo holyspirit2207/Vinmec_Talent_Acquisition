@@ -18,7 +18,10 @@ def test_position_navigation_and_distinct_screen_exist():
 
 def test_loaded_positions_have_candidate_counts_and_keyboard_selection():
     assert 'id="position-rows"' in HTML
-    assert 'loadedRuleCandidates' in JS and 'counts.set(item.position' in JS
+    assert 'json(`/api/candidates/position-counts?${params}`)' in JS
+    assert "new Map(Object.entries(ruleCandidateCounts))" in JS
+    assert "page_size" not in JS[JS.index("async function loadRuleCandidateCounts"):
+        JS.index("async function loadRulesScreen")]
     assert 'row.tabIndex = 0' in JS
     assert 'event.key === "Enter"' in JS
     assert '`${position}, ${counts.get(position) || 0} ứng viên`' in JS
@@ -48,10 +51,11 @@ def test_copy_rule_updates_form_without_saving_implicitly():
     assert "Hãy chọn Lưu để xác nhận." in JS
 
 
-def test_alias_preview_uses_only_candidates_already_loaded_by_screen():
+def test_alias_preview_uses_only_counts_already_loaded_by_screen():
     assert 'id="alias-preview"' in HTML
-    assert 'loadedRuleCandidates.filter((item) => item.position === alias).length' in JS
-    preview = JS[JS.index("function updateAliasPreview"):JS.index("async function loadAllRuleCandidates")]
+    assert 'ruleCandidateCounts[alias] || 0' in JS
+    preview = JS[JS.index("function updateAliasPreview"):
+        JS.index("async function loadRuleCandidateCounts")]
     assert "fetch(" not in preview and "json(" not in preview
     assert "ứng viên sẽ được gộp" in preview
 

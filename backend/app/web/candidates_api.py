@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 
 from app.contracts import (CandidateAIFit, CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
-    CandidateListResponse, CandidateRequirements, FrozenModel)
+    CandidateListResponse, CandidatePositionCounts, CandidateRequirements, FrozenModel)
 from app.upload.candidates import attachment_owner, candidate_code_lookup
 from app.upload.completeness import CompletenessConfigError, completeness, fold, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience
@@ -25,6 +25,20 @@ from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, valid_id
 router = APIRouter(prefix="/api/candidates", tags=["candidates"])
 CHECKLIST_ORDER = ("cv", "degree", "practising_certificate", "health_certificate",
     "recommendation_letter")
+
+
+@router.get("/position-counts", response_model=CandidatePositionCounts)
+def position_counts(request: Request, session_id: str):
+    try:
+        if not valid_id(session_id):
+            raise UploadError(404, "upload_not_found", "")
+        request.app.state.storage.uploads.ensure_available()
+        _session, meta = request.app.state.storage.uploads.get_session(session_id, touch=False)
+    except UploadError as exc:
+        return _error(exc.status, exc.code)
+    counts = Counter(record.get("position") for record in meta.get("candidate_records", [])
+        if isinstance(record.get("position"), str) and record["position"])
+    return CandidatePositionCounts(counts=dict(counts))
 
 
 class CandidateExperience(FrozenModel):

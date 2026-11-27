@@ -67,7 +67,7 @@ let activeFile = null;
 let pdfPage = 1;
 let pdfZoom = 100;
 let rulesData = null;
-let loadedRuleCandidates = [];
+let ruleCandidateCounts = {};
 let activePosition = null;
 let aiCandidate = null;
 let aiPreviewReady = false;
@@ -1498,11 +1498,7 @@ function updateFitState() {
 }
 
 function candidateCounts() {
-  const counts = new Map();
-  for (const item of loadedRuleCandidates) {
-    counts.set(item.position, (counts.get(item.position) || 0) + 1);
-  }
-  return counts;
+  return new Map(Object.entries(ruleCandidateCounts));
 }
 
 function ruleFor(position) {
@@ -1598,30 +1594,23 @@ function renderPositions() {
 
 function updateAliasPreview() {
   const alias = byId("alias-name").value;
-  const count = loadedRuleCandidates.filter((item) => item.position === alias).length;
+  const count = ruleCandidateCounts[alias] || 0;
   byId("alias-preview").textContent = alias
     ? `${count} ứng viên sẽ được gộp vào “${activePosition}” khi lưu.`
     : "Chưa chọn tên biến thể.";
 }
 
-async function loadAllRuleCandidates() {
-  if (!uploadSessionId) return [];
-  const items = [];
-  for (let current = 1; ; current += 1) {
-    const params = new URLSearchParams({
-      session_id: uploadSessionId, page: String(current), page_size: "100"
-    });
-    const data = await json(`/api/candidates?${params}`);
-    items.push(...data.items);
-    if (items.length >= data.total) return items;
-  }
+async function loadRuleCandidateCounts() {
+  if (!uploadSessionId) return {};
+  const params = new URLSearchParams({ session_id: uploadSessionId });
+  return (await json(`/api/candidates/position-counts?${params}`)).counts;
 }
 
 async function loadRulesScreen() {
   byId("rules-load-error").hidden = true;
   try {
-    [rulesData, loadedRuleCandidates] = await Promise.all([
-      json("/api/rules"), loadAllRuleCandidates()
+    [rulesData, ruleCandidateCounts] = await Promise.all([
+      json("/api/rules"), loadRuleCandidateCounts()
     ]);
     renderPositions();
     const readOnly = Boolean(rulesData.read_only);

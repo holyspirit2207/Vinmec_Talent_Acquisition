@@ -50,11 +50,11 @@ class PreparedDossier:
 
 
 def prepare_dossier(sheet: Path | None, cv: Path | None, data_dir: Path,
-        candidate_id: str) -> PreparedDossier:
+        candidate_id: str, *, sheet_gate: SyntheticGateResult | None = None) -> PreparedDossier:
     """Gate, rebuild, normalize and redact the same dossier used by both routes."""
     if sheet is None:
         return PreparedDossier(None, None, "synthetic_only")
-    sheet_gate = verify_synthetic_file(sheet, data_dir)
+    sheet_gate = sheet_gate or verify_synthetic_file(sheet, data_dir)
     if not sheet_gate.allowed:
         return PreparedDossier(None, None, "synthetic_only")
     cv_gate = verify_synthetic_file(cv, data_dir) if cv is not None else None

@@ -7,6 +7,7 @@ import app.web.ai as ai_web
 from fastapi.testclient import TestClient
 
 from app.ai.batch import BatchManager
+from app.ai.synthetic_gate import SyntheticGateResult
 from app.config import Settings
 from app.main import create_app
 from app.upload.store import UploadStore
@@ -95,10 +96,18 @@ def test_default_batch_runs_three_and_rerun_runs_all_five_with_matching_counts(
     store = UploadStore(tmp_path / "data")
     session_id = session(store)
     saved_two(store, session_id)
+    path, meta = store.get_session(session_id, touch=False)
+    sheet_id = "1" * 32
+    (path / "sheet" / f"{sheet_id}.xlsx").write_bytes(b"synthetic")
+    meta["files"][sheet_id] = {"file_id": sheet_id, "kind": "sheet",
+        "extension": ".xlsx", "display_name": "synthetic.xlsx", "state": "ready"}
+    store._write_meta(path, meta)
     calls = []
     monkeypatch.setattr(ai_web, "_batch_manager", BatchManager(pause=lambda _seconds: None))
+    monkeypatch.setattr(ai_web, "verify_synthetic_file",
+        lambda *_args: SyntheticGateResult(True, "synthetic_gate_allowed"))
     monkeypatch.setattr(ai_web, "_analyze_candidate",
-        lambda _session, code, *_args: (calls.append(code) or "ok", None))
+        lambda _session, code, *_args, **_kwargs: (calls.append(code) or "ok", None))
 
     first = api.post("/api/ui/ai/batch", json={
         "session_id": session_id, "confirmed": True}).json()
