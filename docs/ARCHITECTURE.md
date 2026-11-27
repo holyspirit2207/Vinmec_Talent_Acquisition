@@ -26,6 +26,12 @@ application go through its typed operation-specific interfaces. Without `DATABAS
 implementation remains the same local files; their layout, formats, permissions, locks, expiry,
 and startup purge are unchanged.
 
+Candidate-list requests build an ordered, request-local lookup from candidate codes and scan each
+attachment once. The lookup preserves the first code for duplicate sanitized forms; explicit
+attachment ownership still takes precedence and unknown explicit owners remain unmatched. Read
+requests refresh temporary-session access metadata at most once per minute, while every write keeps
+its immediate metadata update and unsaved sessions retain the same 60-minute idle lifetime.
+
 When `DATABASE_URL` is configured outside demo mode, HR evaluations, completeness rules, and
 verified synthetic upload and applicant records use PostgreSQL. AI budget counters, reservations,
 cooldowns, and their hashed-identity audit rows also use PostgreSQL, so limits are shared across

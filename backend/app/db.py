@@ -527,7 +527,7 @@ class DatabaseUploadStore(UploadStore):
             if local.get("database_saved"):
                 return session, self._database_meta(session_id)
             if touch:
-                super()._touch(session, local)
+                super()._touch_read(session, local)
             return session, local
 
     def _all_files_synthetic(self, session: Path, meta: dict) -> bool:

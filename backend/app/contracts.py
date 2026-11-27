@@ -126,6 +126,11 @@ class CandidateCounts(FrozenModel):
     can_bo_sung: int = Field(ge=0)
 
 
+class CandidateEvaluationCounts(FrozenModel):
+    da_danh_gia: int = Field(ge=0)
+    chua_danh_gia: int = Field(ge=0)
+
+
 class CandidateListResponse(FrozenModel):
     items: list[CandidateListItem]
     total: int = Field(ge=0)
@@ -133,6 +138,7 @@ class CandidateListResponse(FrozenModel):
     page_size: int = Field(ge=1, le=100)
     facets: CandidateFacets
     counts: CandidateCounts
+    evaluation_counts: CandidateEvaluationCounts
 
 
 class CandidateDetailFile(FrozenModel):

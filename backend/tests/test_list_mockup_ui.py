@@ -16,9 +16,10 @@ def test_evaluation_tabs_have_counts_pressed_state_and_select_sync():
     assert 'control.setAttribute("role", "tab")' in JS
     assert 'control.setAttribute("aria-selected"' in JS
     assert 'byId("evaluation").value = control.dataset.evaluation' in JS
-    assert 'evaluationParams.delete("cv_evaluation")' in JS
-    assert "cv_evaluation=da_danh_gia" in JS
-    assert "evaluated.total" in JS and "unevaluated.total" in JS
+    load = JS[JS.index("async function loadCandidates"):JS.index("function dialogFocusables")]
+    assert load.count("json(`/api/candidates?") == 2  # one list request plus AI-chat pagination
+    assert "evaluationParams" not in load
+    assert "data.evaluationCounts = data.evaluation_counts" in load
     assert 'value="dat">Đạt</option>' in HTML
 
 

@@ -28,6 +28,7 @@ SESSION_MAX_BYTES = 1024 * 1024 * 1024
 ATTACHMENT_MAX_COUNT = 500
 MAX_LIVE_SESSIONS = 3
 SESSION_IDLE_TTL_SECONDS = 60 * 60
+READ_TOUCH_INTERVAL_SECONDS = 60
 ZIP_MAX_ENTRIES = 1000
 ZIP_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 _LOCKS: dict[str, threading.RLock] = {}
@@ -226,6 +227,13 @@ class UploadStore:
         meta["accessed_at"] = datetime.now(timezone.utc).timestamp()
         self._write_meta(session, meta)
 
+    def _touch_read(self, session: Path, meta: dict) -> None:
+        now = datetime.now(timezone.utc).timestamp()
+        interval = min(READ_TOUCH_INTERVAL_SECONDS, SESSION_IDLE_TTL_SECONDS / 10)
+        if now - float(meta["accessed_at"]) >= interval:
+            meta["accessed_at"] = now
+            self._write_meta(session, meta)
+
     def create_session(self, *, session_id: str | None = None,
             persistent: bool = False) -> dict[str, str]:
         self.ensure_available()
@@ -269,7 +277,7 @@ class UploadStore:
             session = self._session(session_id)
             meta = self._read_meta(session)
             if touch:
-                self._touch(session, meta)
+                self._touch_read(session, meta)
         return session, meta
 
     @staticmethod
@@ -492,7 +500,7 @@ class UploadStore:
     def ai_sources(self, session_id: str, candidate_id: str) -> tuple[Path | None, Path | None, dict]:
         """Resolve one candidate's sheet and first CV using server-owned metadata only."""
         from app.upload.completeness import type_documents
-        from app.upload.candidates import attachment_owner
+        from app.upload.candidates import attachment_owner, candidate_code_lookup
 
         session, meta = self.get_session(session_id, touch=False)
         record = next((item for item in meta.get("candidate_records", [])
@@ -505,10 +513,11 @@ class UploadStore:
             return None, None, record
         sheet_path = session / "sheet" / f"{sheet['file_id']}{sheet['extension']}"
         self._regular(sheet_path)
-        codes = [item["candidate_code"] for item in meta.get("candidate_records", [])]
+        lookup = candidate_code_lookup(item["candidate_code"]
+            for item in meta.get("candidate_records", []))
         attachments = [item for item in meta["files"].values()
             if item["kind"] == "attachment" and item.get("state", "ready") == "ready"
-            and attachment_owner(item, codes) == candidate_id]
+            and attachment_owner(item, lookup) == candidate_id]
         cv_names = set(type_documents([item["display_name"] for item in attachments])["cv"])
         cv = next((item for item in attachments if item["display_name"] in cv_names), None)
         cv_path = None

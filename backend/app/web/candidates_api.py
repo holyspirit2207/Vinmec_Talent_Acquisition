@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from app.contracts import (CandidateAIFit, CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
     CandidateListResponse, CandidateRequirements, FrozenModel)
-from app.upload.candidates import attachment_owner
+from app.upload.candidates import attachment_owner, candidate_code_lookup
 from app.upload.completeness import CompletenessConfigError, completeness, fold, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience
 from app.upload.evaluation_store import EvaluationError
@@ -210,15 +210,19 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     records = meta.get("candidate_records", [])
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
-    codes = [record["candidate_code"] for record in records]
+    lookup = candidate_code_lookup(record["candidate_code"] for record in records)
+    attachments_by_code = {record["candidate_code"]: [] for record in records}
+    for item in attachments:
+        owner = attachment_owner(item, lookup)
+        if owner is not None:
+            attachments_by_code[owner].append(item)
     try:
         evaluations = request.app.state.storage.evaluations.snapshot()
     except EvaluationError:
         return _error(503, "evaluation_store_unavailable")
     entries = []
     for record in records:
-        files = [item for item in attachments
-            if attachment_owner(item, codes) == record["candidate_code"]]
+        files = attachments_by_code[record["candidate_code"]]
         status = completeness(record["block"], record["position"],
             [item["display_name"] for item in files], rules)["doc_status"]
         _checklist, doc_done, doc_total, needs = _document_state(
@@ -246,9 +250,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     needle = _fold(q.strip())
     selections = {"school": school, "major": major, "highest_degree": degree,
         "hospital": hospital, "channel": channel, "work_type": work_type, "gender": gender}
-    entries = [(record, item) for record, item in entries if (not needle or needle in _fold(item.name)
+    entries_without_evaluation = [(record, item) for record, item in entries if (not needle or needle in _fold(item.name)
         or needle in _fold(item.code)) and (position is None or item.position == position)
-        and _evaluation_matches(item.cv_evaluation, cv_evaluation)
         and all(not values or record.get(field, "") in values
             for field, values in selections.items())
         and (certificate in (None, "") or record.get("practising_certificate") == {
@@ -261,11 +264,18 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             (_available_date(record.get("available_from")) is not None
                 and _available_date(record.get("available_from")) <= available_by_value))]
     if max_km_value is not None:
-        entries = [(record, item) for record, item in entries
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
             if item.distance_km is not None and item.distance_km <= max_km_value]
     if min_fit_value is not None:
-        entries = [(record, item) for record, item in entries
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
             if item.fit.percent is not None and item.fit.percent >= min_fit_value]
+    evaluation_entries = [(record, item) for record, item in entries_without_evaluation
+        if doc_status is None or item.doc_status == doc_status]
+    evaluation_counts = {
+        "da_danh_gia": sum(bool(item.cv_evaluation) for _, item in evaluation_entries),
+        "chua_danh_gia": sum(not item.cv_evaluation for _, item in evaluation_entries)}
+    entries = [(record, item) for record, item in entries_without_evaluation
+        if _evaluation_matches(item.cv_evaluation, cv_evaluation)]
     counts = {"all": len(entries),
         "du_ho_so": sum(item.doc_status == "du_ho_so" for _, item in entries),
         "can_bo_sung": sum(item.doc_status == "can_bo_sung" for _, item in entries)}
@@ -286,7 +296,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             direction * ((item.ai_fit.percent if ai_sort else item.fit.percent) or 0)))
     start = (page - 1) * page_size_value
     return CandidateListResponse(items=items[start:start + page_size_value], total=len(items),
-        page=page, page_size=page_size_value, facets=facets, counts=counts)
+        page=page, page_size=page_size_value, facets=facets, counts=counts,
+        evaluation_counts=evaluation_counts)
 
 
 @router.get("/{code}", response_model=CandidateDetailWithExperience)
@@ -307,10 +318,11 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         if item["candidate_code"] == code), None)
     if record is None:
         return _error(404, "candidate_not_found")
-    codes = [item["candidate_code"] for item in meta.get("candidate_records", [])]
+    lookup = candidate_code_lookup(item["candidate_code"]
+        for item in meta.get("candidate_records", []))
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"
-        and attachment_owner(item, codes) == code]
+        and attachment_owner(item, lookup) == code]
     status = completeness(record["block"], record["position"],
         [item["display_name"] for item in attachments], rules)["doc_status"]
 
