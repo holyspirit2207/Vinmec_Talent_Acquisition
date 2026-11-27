@@ -82,7 +82,10 @@ def test_large_upload_listing_sanitizes_14000_codes_and_50_folders_once(tmp_path
 
 
 def test_evaluation_counts_match_old_requests_with_combined_filters(tmp_path):
-    api, _store, session, _meta = prepared(tmp_path, count=40, attachments=2)
+    api, store, session, _meta = prepared(tmp_path, count=40, attachments=2)
+    path, meta = store.get_session(session, touch=False)
+    meta["candidate_records"][1]["cv_evaluation"] = "chua_danh_gia"
+    store._write_meta(path, meta)
     params = {"session_id": session, "doc_status": "can_bo_sung", "min_fit": 0,
         "max_km": 25, "position": "Điều phối", "cv_evaluation": "Đạt"}
     result = api.get("/api/candidates", params=params).json()

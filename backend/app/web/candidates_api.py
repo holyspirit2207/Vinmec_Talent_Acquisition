@@ -272,8 +272,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     evaluation_entries = [(record, item) for record, item in entries_without_evaluation
         if doc_status is None or item.doc_status == doc_status]
     evaluation_counts = {
-        "da_danh_gia": sum(bool(item.cv_evaluation) for _, item in evaluation_entries),
-        "chua_danh_gia": sum(not item.cv_evaluation for _, item in evaluation_entries)}
+        selected: sum(_evaluation_matches(item.cv_evaluation, selected)
+            for _, item in evaluation_entries)
+        for selected in ("da_danh_gia", "chua_danh_gia")}
     entries = [(record, item) for record, item in entries_without_evaluation
         if _evaluation_matches(item.cv_evaluation, cv_evaluation)]
     counts = {"all": len(entries),
