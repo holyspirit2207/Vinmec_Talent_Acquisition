@@ -1,12 +1,15 @@
 """Large-list regressions for bounded rules and AI batch work."""
 
+import asyncio
 import os
+import time
 
+import app.ai.pipeline as ai_pipeline
 import app.web.ai as ai_web
 from app.ai.batch import BatchManager
 from app.config import Settings
 from app.main import create_app
-from app.upload.store import UploadStore
+from app.upload.store import UploadError, UploadStore
 from fastapi.testclient import TestClient
 import pytest
 from tests.test_ai_routes import FakeClient, analyze_body, api as ai_api
@@ -47,6 +50,34 @@ def large_session(tmp_path, size=14_000):
         for index in range(1, size + 1)]
     store._write_meta(session, meta)
     return store, session_id
+
+
+def finished(api, job_id):
+    for _ in range(200):
+        result = api.get(f"/api/ui/ai/batch/{job_id}").json()
+        if not result["running"]:
+            return result
+        time.sleep(.005)
+    raise AssertionError("batch did not finish")
+
+
+def two_candidates(tmp_path, fake):
+    api, _budget = ai_api(tmp_path, fake=fake, cap=100_000)
+    body = analyze_body(tmp_path, candidate_id="UV-00002")
+    store = UploadStore(tmp_path / "data")
+    session, meta = store.get_session(body["upload_id"], touch=False)
+    original_cv = next(item for item in meta["files"].values()
+        if item["kind"] == "attachment")
+    first_cv_id = "3" * 32
+    original_path = session / "attachments" / f"{original_cv['file_id']}{original_cv['extension']}"
+    (session / "attachments" / f"{first_cv_id}{original_cv['extension']}").write_bytes(
+        original_path.read_bytes())
+    meta["files"][first_cv_id] = {**original_cv, "file_id": first_cv_id,
+        "candidate_folder": "UV-00001"}
+    meta["candidate_records"].insert(0, {"candidate_code": "UV-00001",
+        "full_name": "Ứng viên giả lập 1", "block": "Chuyên môn", "position": ""})
+    store._write_meta(session, meta)
+    return api, store, body["upload_id"]
 
 
 def test_position_counts_are_exact_for_14000_without_candidate_pages(tmp_path):
@@ -141,16 +172,102 @@ def test_modified_cv_is_still_refused_individually_in_verified_batch(tmp_path):
     assert result["reason"] == "synthetic_only"
 
 
+def test_batch_reverifies_current_sheet_and_cv_before_each_applicant(
+        tmp_path, monkeypatch):
+    fake = FakeClient()
+    api, store, session_id = two_candidates(tmp_path, fake)
+    sheet, _cv, _record = store.ai_sources(session_id, "UV-00002")
+    verified = []
+    original_verify = ai_pipeline.verify_synthetic_file
+
+    def recording_verify(path, data_dir):
+        verified.append(path)
+        return original_verify(path, data_dir)
+
+    def replace_sheet(_seconds):
+        sheet.write_bytes(sheet.read_bytes()[:-98])
+
+    monkeypatch.setattr(ai_pipeline, "verify_synthetic_file", recording_verify)
+    monkeypatch.setattr(ai_web, "_batch_manager", BatchManager(pause=replace_sheet))
+    started = api.post("/api/ui/ai/batch", json={
+        "session_id": session_id, "confirmed": True}).json()
+    result = finished(api, started["job_id"])
+    assert result["statuses"]["UV-00001"] == {"status": "ok"}
+    assert result["statuses"]["UV-00002"] == {
+        "status": "failed", "reason": "synthetic_only"}
+    assert verified.count(sheet) == 2
+    assert len([path for path in verified if path != sheet]) == 1
+    assert len(fake.calls) == 2
+
+
+def test_missing_cv_is_one_applicant_failure_and_other_applicants_continue(
+        tmp_path, monkeypatch):
+    fake = FakeClient()
+    api, store, session_id = two_candidates(tmp_path, fake)
+    _sheet, cv, _record = store.ai_sources(session_id, "UV-00002")
+    cv.unlink()
+    session, meta = store.get_session(session_id, touch=False)
+    meta["candidate_records"].reverse()
+    store._write_meta(session, meta)
+    monkeypatch.setattr(ai_web, "_batch_manager", BatchManager(pause=lambda _seconds: None))
+    response = api.post("/api/ui/ai/batch", json={
+        "session_id": session_id, "confirmed": True})
+    assert response.status_code == 200
+    result = finished(api, response.json()["job_id"])
+    assert result["statuses"]["UV-00002"] == {
+        "status": "failed", "reason": "upload_not_found"}
+    assert result["statuses"]["UV-00001"] == {"status": "ok"}
+    assert len(fake.calls) == 2
+
+
+def test_missing_cv_preview_preserves_request_level_file_error(tmp_path):
+    api, store, session_id = two_candidates(tmp_path, FakeClient())
+    _sheet, cv, _record = store.ai_sources(session_id, "UV-00002")
+    cv.unlink()
+    session, meta = store.get_session(session_id, touch=False)
+    meta["candidate_records"].reverse()
+    store._write_meta(session, meta)
+    response = api.post("/api/ui/ai/batch/preview", json={"session_id": session_id})
+    assert response.status_code == 404
+    assert response.json() == {"error": {"code": "upload_not_found"}}
+
+
+def test_modified_cv_batch_start_refuses_without_provider_call(tmp_path, monkeypatch):
+    fake = FakeClient()
+    api, _budget = ai_api(tmp_path, fake=fake)
+    body = analyze_body(tmp_path)
+    store = UploadStore(tmp_path / "data")
+    _sheet, cv, _record = store.ai_sources(body["upload_id"], body["candidate_id"])
+    cv.write_bytes(cv.read_bytes()[:-1] + b"x")
+    monkeypatch.setattr(ai_web, "_batch_manager", BatchManager(pause=lambda _seconds: None))
+    started = api.post("/api/ui/ai/batch", json={
+        "session_id": body["upload_id"], "confirmed": True}).json()
+    result = finished(api, started["job_id"])
+    assert result["statuses"][body["candidate_id"]] == {
+        "status": "failed", "reason": "synthetic_only"}
+    assert fake.calls == []
+
+
 def test_saved_database_upload_uses_the_same_batch_snapshot(tmp_path, database_url):
     from app.db import DatabaseStorage
     from tests.test_database import _client, _settings, _upload
+    from tests.test_database_uploads import _chunks, _sign
 
     data = tmp_path / "data"
     settings = _settings(data, database_url)
     session_id = _upload(_client(settings), data, signed=True)
     store = DatabaseStorage(settings).uploads
+    payload = _sign(data, b"%PDF-synthetic")
+    attachment = asyncio.run(store.store_stream(session_id, "attachment", "cv.pdf",
+        _chunks(payload), str(len(payload))))
+    store.assign_attachment(session_id, attachment["file_id"], "UV-00001")
     _session, meta = store.get_session(session_id, touch=False)
     assert meta["database_saved"] is True
     sheet, sources, pending = store.ai_batch_sources(session_id)
     assert sheet is not None and sheet.name.endswith(".xlsx")
     assert tuple(sources) == pending == ("UV-00001",)
+    cv, _record = sources["UV-00001"]
+    cv.unlink()
+    _sheet, missing_sources, _pending = store.ai_batch_sources(session_id)
+    with pytest.raises(UploadError, match="upload_not_found"):
+        store.validate_ai_source(missing_sources["UV-00001"][0])

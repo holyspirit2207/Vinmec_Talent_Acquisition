@@ -556,8 +556,6 @@ class UploadStore:
             cv_names = set(type_documents([item["display_name"] for item in owned])["cv"])
             cv = next((item for item in owned if item["display_name"] in cv_names), None)
             cv_path = None if cv is None else session / "attachments" / f"{cv['file_id']}{cv['extension']}"
-            if cv_path is not None:
-                self._regular(cv_path)
             sources[code] = (cv_path, record)
         sheet = next((item for item in meta["files"].values()
             if item["kind"] == "sheet" and item.get("state", "ready") == "ready"), None)
@@ -568,6 +566,10 @@ class UploadStore:
         pending = tuple(item["candidate_code"] for item in records
             if item["candidate_code"] not in saved)
         return sheet_path, sources, pending
+
+    def validate_ai_source(self, path: Path) -> None:
+        """Require a snapshotted AI source to still be a regular file before use."""
+        self._regular(path)
 
     def ai_pending_codes(self, session_id: str) -> tuple[str, ...]:
         """Return candidates without a saved AI result, preserving source order."""

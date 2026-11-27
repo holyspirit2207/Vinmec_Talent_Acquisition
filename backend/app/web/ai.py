@@ -144,6 +144,12 @@ def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source
         sheet, cv, record = store.ai_sources(upload_id, candidate_id)
     else:
         sheet, cv, record = source
+        try:
+            store.validate_ai_source(sheet)
+            if cv is not None:
+                store.validate_ai_source(cv)
+        except UploadError:
+            return "upload_not_found", None
     prepared = prepare_dossier(sheet, cv, settings.data_dir, candidate_id,
         sheet_gate=sheet_gate)
     if prepared.reason in {"synthetic_only", "blocked_injection"}:
@@ -393,8 +399,13 @@ def batch_preview(body: dict, request: Request):
     prepared = None
     for code in codes:
         cv, _record = sources[code]
-        candidate = prepare_dossier(sheet, cv, request.app.state.settings.data_dir, code,
-            sheet_gate=sheet_gate)
+        try:
+            if cv is not None:
+                store.validate_ai_source(cv)
+            candidate = prepare_dossier(sheet, cv, request.app.state.settings.data_dir, code,
+                sheet_gate=sheet_gate)
+        except UploadError as exc:
+            return _error(exc.code, exc.status)
         if prepared is None or candidate.sendable:
             prepared = candidate
         if candidate.sendable:
@@ -441,7 +452,7 @@ def batch_start(body: dict, request: Request):
         job = _batch_manager.start(session_id, codes,
             lambda code: _analyze_candidate(session_id, code, request.app.state.settings,
                 request.app.state.storage, batch_client,
-                source=(sheet, *sources[code]), sheet_gate=sheet_gate)[0], store)
+                source=(sheet, *sources[code]))[0], store)
     except UploadError as exc:
         return _error(exc.code, 404)
     except BatchError as exc:
