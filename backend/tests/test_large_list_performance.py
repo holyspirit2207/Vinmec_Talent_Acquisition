@@ -200,6 +200,77 @@ def test_batch_reverifies_current_sheet_and_cv_before_each_applicant(
     assert len(fake.calls) == 2
 
 
+def test_batch_resolves_reassigned_current_cv_before_later_applicant(
+        tmp_path, monkeypatch):
+    fake = FakeClient()
+    api, store, session_id = two_candidates(tmp_path, fake)
+    sheet, old_cv, _record = store.ai_sources(session_id, "UV-00002")
+    _sheet, current_cv, _record = store.ai_sources(session_id, "UV-00001")
+    verified = []
+    original_verify = ai_pipeline.verify_synthetic_file
+
+    def recording_verify(path, data_dir):
+        verified.append(path)
+        return original_verify(path, data_dir)
+
+    def reassign_cv(_seconds):
+        verified.clear()
+        current_cv.write_bytes(current_cv.read_bytes()[:-98])
+        session, meta = store.get_session(session_id, touch=False)
+        old_id = old_cv.stem
+        current_id = current_cv.stem
+        meta["files"][old_id]["candidate_folder"] = ""
+        meta["files"][current_id]["candidate_folder"] = "UV-00002"
+        store._write_meta(session, meta)
+
+    monkeypatch.setattr(ai_pipeline, "verify_synthetic_file", recording_verify)
+    monkeypatch.setattr(ai_web, "_batch_manager", BatchManager(pause=reassign_cv))
+    started = api.post("/api/ui/ai/batch", json={
+        "session_id": session_id, "confirmed": True}).json()
+    result = finished(api, started["job_id"])
+    assert result["statuses"]["UV-00001"] == {"status": "ok"}
+    assert result["statuses"]["UV-00002"] == {
+        "status": "failed", "reason": "synthetic_only"}
+    assert sheet in verified and current_cv in verified and old_cv not in verified
+    assert len(fake.calls) == 2
+
+
+def test_batch_resolves_replaced_sheet_metadata_before_later_applicant(
+        tmp_path, monkeypatch):
+    fake = FakeClient()
+    api, store, session_id = two_candidates(tmp_path, fake)
+    old_sheet, _cv, _record = store.ai_sources(session_id, "UV-00002")
+    new_sheet_id = "4" * 32
+    new_sheet = old_sheet.with_name(f"{new_sheet_id}.xlsx")
+    verified = []
+    original_verify = ai_pipeline.verify_synthetic_file
+
+    def recording_verify(path, data_dir):
+        verified.append(path)
+        return original_verify(path, data_dir)
+
+    def replace_sheet_record(_seconds):
+        verified.clear()
+        unsigned = old_sheet.read_bytes()[:-98]
+        new_sheet.write_bytes(unsigned)
+        session, meta = store.get_session(session_id, touch=False)
+        old = meta["files"].pop(old_sheet.stem)
+        meta["files"][new_sheet_id] = {**old, "file_id": new_sheet_id,
+            "size": len(unsigned)}
+        store._write_meta(session, meta)
+
+    monkeypatch.setattr(ai_pipeline, "verify_synthetic_file", recording_verify)
+    monkeypatch.setattr(ai_web, "_batch_manager", BatchManager(pause=replace_sheet_record))
+    started = api.post("/api/ui/ai/batch", json={
+        "session_id": session_id, "confirmed": True}).json()
+    result = finished(api, started["job_id"])
+    assert result["statuses"]["UV-00001"] == {"status": "ok"}
+    assert result["statuses"]["UV-00002"] == {
+        "status": "failed", "reason": "synthetic_only"}
+    assert new_sheet in verified and old_sheet not in verified
+    assert len(fake.calls) == 2
+
+
 def test_missing_cv_is_one_applicant_failure_and_other_applicants_continue(
         tmp_path, monkeypatch):
     fake = FakeClient()

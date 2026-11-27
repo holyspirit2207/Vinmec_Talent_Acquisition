@@ -69,6 +69,6 @@ handle), `open_sheet` (open file handle), `ai_sources` (sheet/CV `Path` values),
 arguments passed from those results into candidate detail and AI dossier parsing. The rules screen
 reads a bounded position-count response instead of paging candidate details. Batch preview/start
 uses one early sheet check to reject an ineligible upload; every asynchronous applicant step
-revalidates current paths and verifies the current sheet and CV with `verify_synthetic_file` before
-they are sendable.
+re-resolves the applicant's current sources and verifies the current sheet and CV with
+`verify_synthetic_file` before they are sendable.
 No generic key-value interface or storage-selection setting is introduced here.

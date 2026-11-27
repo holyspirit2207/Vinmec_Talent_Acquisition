@@ -137,21 +137,10 @@ def _criteria(record: dict, rules_store) -> tuple[object, ...]:
     return tuple(rule.get("fit_criteria", ())) if rule else ()
 
 
-def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source,
-        *, source=None, sheet_gate=None):
+def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source):
     store = storage.uploads
-    if source is None:
-        sheet, cv, record = store.ai_sources(upload_id, candidate_id)
-    else:
-        sheet, cv, record = source
-        try:
-            store.validate_ai_source(sheet)
-            if cv is not None:
-                store.validate_ai_source(cv)
-        except UploadError:
-            return "upload_not_found", None
-    prepared = prepare_dossier(sheet, cv, settings.data_dir, candidate_id,
-        sheet_gate=sheet_gate)
+    sheet, cv, record = store.ai_sources(upload_id, candidate_id)
+    prepared = prepare_dossier(sheet, cv, settings.data_dir, candidate_id)
     if prepared.reason in {"synthetic_only", "blocked_injection"}:
         return prepared.reason, None
     if not prepared.sendable:
@@ -449,10 +438,16 @@ def batch_start(body: dict, request: Request):
         client_value = _client(request)
         def batch_client():
             return client_value
+
+        def batch_analyze(code):
+            try:
+                return _analyze_candidate(session_id, code, request.app.state.settings,
+                    request.app.state.storage, batch_client)[0]
+            except UploadError:
+                return "upload_not_found"
+
         job = _batch_manager.start(session_id, codes,
-            lambda code: _analyze_candidate(session_id, code, request.app.state.settings,
-                request.app.state.storage, batch_client,
-                source=(sheet, *sources[code]))[0], store)
+            batch_analyze, store)
     except UploadError as exc:
         return _error(exc.code, 404)
     except BatchError as exc:
