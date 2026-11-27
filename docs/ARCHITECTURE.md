@@ -64,6 +64,10 @@ database or process lock is held while an AI provider call runs.
 
 This phase deliberately preserves local path and open-handle signatures. A future Blob-backed
 implementation must replace `UploadStorage.get_session` (session `Path`), `find_file` (open file
-handle), `open_sheet` (open file handle), and `ai_sources` (sheet/CV `Path` values), together with
-the current path arguments passed from those results into candidate detail and AI dossier parsing.
+handle), `open_sheet` (open file handle), `ai_sources` (sheet/CV `Path` values), and
+`ai_batch_sources` (one request-scoped sheet/candidate snapshot), together with the current path
+arguments passed from those results into candidate detail and AI dossier parsing. The rules screen
+reads a bounded position-count response instead of paging candidate details. Batch preview/start
+verifies the sheet once per request; CVs remain individually verified by `verify_synthetic_file`
+before they are sendable.
 No generic key-value interface or storage-selection setting is introduced here.

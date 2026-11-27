@@ -32,6 +32,7 @@ from app.ai.notes import fold
 from app.ai.prompt import MAX_TOKENS
 from app.ai.notes import run_notes
 from app.ai.pipeline import prepare_dossier, run_prepared
+from app.ai.synthetic_gate import verify_synthetic_file
 from app.config import env_source
 from app.contracts import (
     AIAnalyzeRequest,
@@ -136,13 +137,15 @@ def _criteria(record: dict, rules_store) -> tuple[object, ...]:
     return tuple(rule.get("fit_criteria", ())) if rule else ()
 
 
-def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source):
+def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source,
+        *, source=None, sheet_gate=None):
     store = storage.uploads
-    try:
+    if source is None:
         sheet, cv, record = store.ai_sources(upload_id, candidate_id)
-    except UploadError:
-        raise
-    prepared = prepare_dossier(sheet, cv, settings.data_dir, candidate_id)
+    else:
+        sheet, cv, record = source
+    prepared = prepare_dossier(sheet, cv, settings.data_dir, candidate_id,
+        sheet_gate=sheet_gate)
     if prepared.reason in {"synthetic_only", "blocked_injection"}:
         return prepared.reason, None
     if not prepared.sendable:
@@ -366,26 +369,32 @@ def batch_preview(body: dict, request: Request):
         return _error("invalid_request", 422)
     store = request.app.state.storage.uploads
     try:
-        all_codes = store.ai_candidate_codes(session_id)
-        pending_codes = store.ai_pending_codes(session_id)
+        if count_only:
+            all_codes = store.ai_candidate_codes(session_id)
+            pending_codes = store.ai_pending_codes(session_id)
+            return {"pending": len(pending_codes),
+                "analysed": len(all_codes) - len(pending_codes),
+                "eligible": len(all_codes if rerun else pending_codes)}
+        sheet, sources, pending_codes = store.ai_batch_sources(session_id)
+        all_codes = tuple(sources)
         codes = all_codes if rerun else pending_codes
     except UploadError as exc:
         return _error(exc.code, 404)
     summary = {"pending": len(pending_codes),
         "analysed": len(all_codes) - len(pending_codes), "eligible": len(codes)}
-    if count_only:
-        return summary
     if not codes:
         return {**summary, "counts": {}, "sample": [], "text": "", "sendable": False,
             "reason": "no_candidates", "enabled": request.app.state.settings.ai_enabled}
+    sheet_gate = (verify_synthetic_file(sheet, request.app.state.settings.data_dir)
+        if sheet is not None else None)
+    if sheet_gate is None or not sheet_gate.allowed:
+        return {**summary, "counts": {}, "sample": [], "text": "", "sendable": False,
+            "reason": "synthetic_only", "enabled": request.app.state.settings.ai_enabled}
     prepared = None
     for code in codes:
-        class Body:
-            upload_id = session_id
-            candidate_id = code
-        candidate = _prepared(Body, request)
-        if isinstance(candidate, JSONResponse):
-            return candidate
+        cv, _record = sources[code]
+        candidate = prepare_dossier(sheet, cv, request.app.state.settings.data_dir, code,
+            sheet_gate=sheet_gate)
         if prepared is None or candidate.sendable:
             prepared = candidate
         if candidate.sendable:
@@ -419,14 +428,20 @@ def batch_start(body: dict, request: Request):
         return _error(state)
     store = request.app.state.storage.uploads
     try:
-        codes = (store.ai_candidate_codes(session_id) if rerun
-            else store.ai_pending_codes(session_id))
+        sheet, sources, pending_codes = store.ai_batch_sources(session_id)
+        codes = tuple(sources) if rerun else pending_codes
+        sheet_gate = (verify_synthetic_file(sheet, request.app.state.settings.data_dir)
+            if sheet is not None else None)
+        if sheet_gate is None or not sheet_gate.allowed:
+            return _batch_manager.view(_batch_manager.refused(
+                session_id, codes, "synthetic_only"))
         client_value = _client(request)
         def batch_client():
             return client_value
         job = _batch_manager.start(session_id, codes,
             lambda code: _analyze_candidate(session_id, code, request.app.state.settings,
-                request.app.state.storage, batch_client)[0], store)
+                request.app.state.storage, batch_client,
+                source=(sheet, *sources[code]), sheet_gate=sheet_gate)[0], store)
     except UploadError as exc:
         return _error(exc.code, 404)
     except BatchError as exc:

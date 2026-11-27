@@ -532,6 +532,43 @@ class UploadStore:
         return tuple(item["candidate_code"] for item in meta.get("candidate_records", [])
             if item.get("candidate_code"))
 
+    def ai_batch_sources(self, session_id: str) -> tuple[Path | None,
+            dict[str, tuple[Path | None, dict]], tuple[str, ...]]:
+        """Resolve one request's batch inputs from one upload-record read."""
+        from app.upload.completeness import type_documents
+        from app.upload.candidates import attachment_owner, candidate_code_lookup
+
+        session, meta = self.get_session(session_id, touch=False)
+        records = [item for item in meta.get("candidate_records", [])
+            if item.get("candidate_code")]
+        lookup = candidate_code_lookup(item["candidate_code"] for item in records)
+        attachments = [item for item in meta["files"].values()
+            if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
+        by_code = {item["candidate_code"]: [] for item in records}
+        for item in attachments:
+            owner = attachment_owner(item, lookup)
+            if owner is not None:
+                by_code[owner].append(item)
+        sources = {}
+        for record in records:
+            code = record["candidate_code"]
+            owned = by_code[code]
+            cv_names = set(type_documents([item["display_name"] for item in owned])["cv"])
+            cv = next((item for item in owned if item["display_name"] in cv_names), None)
+            cv_path = None if cv is None else session / "attachments" / f"{cv['file_id']}{cv['extension']}"
+            if cv_path is not None:
+                self._regular(cv_path)
+            sources[code] = (cv_path, record)
+        sheet = next((item for item in meta["files"].values()
+            if item["kind"] == "sheet" and item.get("state", "ready") == "ready"), None)
+        sheet_path = None if sheet is None else session / "sheet" / f"{sheet['file_id']}{sheet['extension']}"
+        if sheet_path is not None:
+            self._regular(sheet_path)
+        saved = meta.get("ai_results", {})
+        pending = tuple(item["candidate_code"] for item in records
+            if item["candidate_code"] not in saved)
+        return sheet_path, sources, pending
+
     def ai_pending_codes(self, session_id: str) -> tuple[str, ...]:
         """Return candidates without a saved AI result, preserving source order."""
         _session, meta = self.get_session(session_id, touch=False)

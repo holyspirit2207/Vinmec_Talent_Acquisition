@@ -131,6 +131,10 @@ class CandidateEvaluationCounts(FrozenModel):
     chua_danh_gia: int = Field(ge=0)
 
 
+class CandidatePositionCounts(FrozenModel):
+    counts: dict[str, int]
+
+
 class CandidateListResponse(FrozenModel):
     items: list[CandidateListItem]
     total: int = Field(ge=0)

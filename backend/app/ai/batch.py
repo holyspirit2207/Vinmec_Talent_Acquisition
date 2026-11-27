@@ -50,6 +50,17 @@ class BatchManager:
             daemon=True).start()
         return job
 
+    def refused(self, session_id: str, codes: tuple[str, ...], reason: str) -> BatchJob:
+        """Create the same completed batch view without per-candidate preparation."""
+        with self.lock:
+            self.jobs = {key: value for key, value in self.jobs.items() if value.running}
+            if any(job.running and job.session_id == session_id for job in self.jobs.values()):
+                raise BatchError("batch_running")
+            job = BatchJob(uuid4().hex, session_id, codes, running=False,
+                statuses={code: {"status": "failed", "reason": reason} for code in codes})
+            self.jobs[job.job_id] = job
+        return job
+
     def get(self, job_id: str, store: UploadStore) -> BatchJob:
         with self.lock:
             job = self.jobs.get(job_id)
