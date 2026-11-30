@@ -68,6 +68,18 @@ def _fold(value: str) -> str:
         if unicodedata.category(char) != "Mn")
 
 
+def _experience_years(value: object) -> float | int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = _fold(value).replace("đ", "d").strip()
+        if normalized == "duoi 1 nam":
+            return 0.5
+        if normalized == "tren 20 nam":
+            return 20.5
+    return None
+
+
 def _error(status: int, code: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code}}, status_code=status)
 
@@ -271,9 +283,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         and (certificate in (None, "") or record.get("practising_certificate") == {
             "co": True, "chua": False, "khong_ro": None}[certificate])
         and (years_min_value is None and years_max_value is None or
-            isinstance(record.get("experience_years"), int)
-            and (years_min_value is None or record["experience_years"] >= years_min_value)
-            and (years_max_value is None or record["experience_years"] <= years_max_value))
+            (experience_years := _experience_years(record.get("experience_years"))) is not None
+            and (years_min_value is None or experience_years >= years_min_value)
+            and (years_max_value is None or experience_years <= years_max_value))
         and (available_by_value is None or
             (_available_date(record.get("available_from")) is not None
                 and _available_date(record.get("available_from")) <= available_by_value))]
@@ -297,9 +309,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     items = [item for _, item in entries if doc_status is None or item.doc_status == doc_status]
     if sort and sort.startswith("years_"):
         direction = -1 if sort.endswith("desc") else 1
-        items.sort(key=lambda item: (not isinstance(item.years_experience, (int, float)),
-            direction * item.years_experience
-            if isinstance(item.years_experience, (int, float)) else 0))
+        items.sort(key=lambda item: ((experience_years := _experience_years(
+            item.years_experience)) is None, direction * experience_years
+            if experience_years is not None else 0))
     elif sort and sort.startswith("distance_"):
         direction = -1 if sort.endswith("desc") else 1
         items.sort(key=lambda item: (item.distance_km is None,
