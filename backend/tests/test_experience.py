@@ -128,6 +128,7 @@ def test_repr_and_flags_never_include_source_fragments():
     ("Kinh nghiệm: 03/2018 - 05/2020", 27),
     ("Worked 01/2019 to now", 95),
     ("từ tháng 3/2018 đến nay", 105),
+    ("từ tháng 3/2018 đến hiện nay", 105),
     ("T3.2018 – T5.2020", 27),
     ("01/01/2019 - 30/06/2020", 18),
 ])
@@ -150,10 +151,31 @@ def test_actual_reader_fails_closed_for_incomplete_or_unsafe_ranges(text):
     assert read_actual_experience(text, "2026-11-01", 2).total_months is None
 
 
-def test_actual_reader_excludes_study_and_certificate_periods():
+def test_actual_reader_fails_closed_when_any_dated_context_is_excluded():
     result = read_actual_experience("Study 01/2018 - 12/2019; Certificate 01/2020 - 12/2020;"
         " Làm việc 01/2021 - now", "2026-11-01", 5)
-    assert (result.total_months, result.periods) == (71, (experience.ExperienceRange("2021-01", "2026-11"),))
+    assert (result.total_months, result.verdict, result.periods) == (
+        None, "Không đủ mốc thời gian", ())
+
+
+@pytest.mark.parametrize("text", [
+    "Đại học Y 09/2008 - 06/2014\n07/2022 - 07/2023 Bác sĩ tại BV A",
+    "Khoa học xét nghiệm, BV B 01/2012 - 12/2019\n01/2022 - 12/2022 BV C",
+    "Thực hành tại BV A 01/2018 - 06/2019",
+    "03/2015 - 02/2016 BV A, từ 03/2018 làm tại BV B",
+    "2010 - 05/2014 BV A, 06/2020 - 05/2021 BV B",
+])
+def test_actual_reader_fails_closed_for_operator_reproductions(text):
+    result = read_actual_experience(text, "2026-08-04", 8)
+    assert (result.total_months, result.verdict, result.periods) == (
+        None, "Không đủ mốc thời gian", ())
+
+
+def test_actual_reader_ignores_undated_exclusion_words_and_caches_digest_only():
+    text = "Sinh viên; 01/2020 - 12/2020"
+    result = read_actual_experience(text, "2026-11-01", 1)
+    assert (result.total_months, result.verdict) == (12, "Khớp")
+    assert all(text not in key for key in experience._ACTUAL_CACHE)
 
 
 def test_actual_reader_requires_submission_date_and_bounds_input():

@@ -27,7 +27,7 @@ def test_sort_headers_toggle_and_sync_with_existing_select():
     assert '<th scope="col">Kinh nghiệm</th>' in HTML
     assert '<th scope="col">Tiêu chí</th>' in HTML
     assert '[2, "years", "Kinh nghiệm"]' in JS
-    assert '[4, "fit", "Tiêu chí"]' in JS
+    assert '[5, "fit", "Tiêu chí"]' in JS
     assert 'value="years_desc"' in HTML and 'value="years_asc"' in HTML
     assert 'heading.setAttribute("aria-sort", direction)' in JS
     assert 'byId("fit-sort").value === `${field}_desc`' in JS
@@ -51,11 +51,12 @@ def test_row_criteria_strip_and_caption_legend_have_text_alternatives():
 def test_panel_open_table_fits_and_keeps_action_column_visible():
     desktop = CSS[CSS.index("@media (min-width: 1181px)"):CSS.index("@media (min-width: 861px)")]
     assert "table-layout: fixed" in desktop and "overflow-x: hidden" in desktop
-    assert "th:nth-child(8)" in desktop and "td:nth-child(8)" in desktop
-    assert "th:nth-child(4)" in desktop and 'td[data-label="Khoảng cách"]' in desktop
+    assert "th:nth-child(9)" in desktop and "td:nth-child(9)" in desktop
+    assert "th:nth-child(5)" in desktop and 'td[data-label="Khoảng cách"]' in desktop
     hidden_rules = desktop[desktop.index("/* Legacy test markers"):desktop.index("display: none")]
     assert ".panel-open th:nth-child(3)" not in hidden_rules
     assert 'td[data-label="Kinh nghiệm"]' not in hidden_rules
+    assert 'td[data-label="Kinh nghiệm thực tế"]' not in hidden_rules
     assert re.search(r"\.candidate-list-layout\.panel-open th:first-child,[\s\S]+?min-width:\s*0", desktop)
 
 

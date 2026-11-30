@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from functools import lru_cache
+from collections import OrderedDict
+from hashlib import sha256
 import re
 import unicodedata
 
@@ -57,13 +58,17 @@ class ActualExperience:
 
 _FREE_MONTH = (r"(?:\d{1,2}[/.]\d{4}|\d{1,2}/\d{1,2}/\d{4}|t\s*\d{1,2}[/.]\d{4}|"
     rf"thang\s+\d{{1,2}}[/.]\d{{4}}|{_MONTH_WORD}\s+\d{{4}})")
+_FREE_OPEN = r"(?:nay|hien\s+tai|hien\s+nay|now|present)"
 _FREE_RANGE = re.compile(rf"(?P<start>{_FREE_MONTH})\s*(?:-|–|—|den|to)\s*"
-    rf"(?P<end>{_FREE_MONTH}|{_OPEN})")
+    rf"(?P<end>{_FREE_MONTH}|{_FREE_OPEN})")
 _YEAR_RANGE = re.compile(rf"(?<![/.])\b(?:19|20)\d{{2}}\s*(?:-|–|—|den|to)\s*"
-    rf"(?:(?:19|20)\d{{2}}|{_OPEN})\b")
+    rf"(?:(?:19|20)\d{{2}}|{_FREE_OPEN})\b")
 _DATE_LIKE = re.compile(rf"{_FREE_MONTH}|\b(?:19|20)\d{{2}}\b")
 _EXCLUDED_CONTEXT = re.compile(
-    r"\b(?:hoc|dao tao|thuc tap|study|training|internship|intern|practice|practicum|certificate|chung chi)\b")
+    r"\b(?:hoc|dao tao|thuc tap|thuc hanh|sinh vien|tot nghiep|nien khoa|cchn|"
+    r"study|training|internship|intern|practice|practicum|certificate|chung chi)\b")
+_ACTUAL_CACHE: OrderedDict[tuple[bytes, str, str], ActualExperience] = OrderedDict()
+_ACTUAL_CACHE_SIZE = 20_000
 
 
 def _fold(value: str) -> str:
@@ -199,7 +204,7 @@ def compare_experience(result: ExperienceResult, stated: object,
 
 def _free_month(value: str, reference: date) -> tuple[int, int] | None:
     value = value.strip()
-    if re.fullmatch(_OPEN, value):
+    if re.fullmatch(_FREE_OPEN, value):
         return reference.year, reference.month
     if value.startswith("t") and not value.startswith("thang "):
         value = value[1:].strip()
@@ -228,8 +233,7 @@ def _actual_stated(value: object) -> float | str | None:
     return comparison.stated_years
 
 
-@lru_cache(maxsize=20_000)
-def _read_actual_cached(text: str, reference_iso: str, stated_text: str) -> ActualExperience:
+def _read_actual(text: str, reference_iso: str, stated_text: str) -> ActualExperience:
     try:
         reference = date.fromisoformat(reference_iso)
     except ValueError:
@@ -240,10 +244,14 @@ def _read_actual_cached(text: str, reference_iso: str, stated_text: str) -> Actu
     ranges: list[tuple[int, int, ExperienceRange]] = []
     saw_date = False
     for sentence in re.split(r"[\n;]+", normalized):
-        if not sentence.strip() or _EXCLUDED_CONTEXT.search(sentence):
+        dated = list(_DATE_LIKE.finditer(sentence))
+        if not sentence.strip():
             continue
         matches = list(_FREE_RANGE.finditer(sentence))
-        if _YEAR_RANGE.search(sentence) or (_DATE_LIKE.search(sentence) and not matches):
+        if dated and _EXCLUDED_CONTEXT.search(sentence):
+            return ActualExperience(None, "Không đủ mốc thời gian", ())
+        if _YEAR_RANGE.search(sentence) or any(not any(match.start() <= token.start()
+                and token.end() <= match.end() for match in matches) for token in dated):
             return ActualExperience(None, "Không đủ mốc thời gian", ())
         for match in matches:
             saw_date = True
@@ -257,7 +265,7 @@ def _read_actual_cached(text: str, reference_iso: str, stated_text: str) -> Actu
                 return ActualExperience(None, "Không đủ mốc thời gian", ())
             ranges.append((start_index, end_index, ExperienceRange(
                 f"{start[0]:04d}-{start[1]:02d}",
-                None if re.fullmatch(_OPEN, match["end"]) else f"{finish[0]:04d}-{finish[1]:02d}")))
+                None if re.fullmatch(_FREE_OPEN, match["end"]) else f"{finish[0]:04d}-{finish[1]:02d}")))
     if not saw_date:
         return ActualExperience(None, "Không đủ mốc thời gian", ())
     ordered = sorted(ranges, key=lambda item: item[:2])
@@ -288,5 +296,16 @@ def read_actual_experience(text: object, submission_date: object, stated: object
     """Read free-text month ranges without changing parsing used by scoring."""
     if not isinstance(text, str) or not isinstance(submission_date, str):
         return ActualExperience(None, "Không đủ mốc thời gian", ())
+    if len(text) > MAX_TEXT_LENGTH:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
     stated_text = stated if isinstance(stated, str) else "" if stated is None else str(stated)
-    return _read_actual_cached(text, submission_date, stated_text)
+    key = (sha256(text.encode("utf-8")).digest(), submission_date, stated_text)
+    cached = _ACTUAL_CACHE.get(key)
+    if cached is not None:
+        _ACTUAL_CACHE.move_to_end(key)
+        return cached
+    result = _read_actual(text, submission_date, stated_text)
+    _ACTUAL_CACHE[key] = result
+    if len(_ACTUAL_CACHE) > _ACTUAL_CACHE_SIZE:
+        _ACTUAL_CACHE.popitem(last=False)
+    return result

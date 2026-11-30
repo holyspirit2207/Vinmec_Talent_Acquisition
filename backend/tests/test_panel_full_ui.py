@@ -55,7 +55,7 @@ def test_panel_is_sticky_only_above_1180_and_list_columns_shrink():
                      r"top:\s*16px;[^}]*max-height:\s*calc\(100vh - 32px\);[^}]*"
                      r"overflow-y:\s*auto", desktop, re.S)
     assert "grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 420px)" in desktop
-    assert "th:nth-child(3)" in desktop and "th:nth-child(6)" in desktop
+    assert "th:nth-child(5)" in desktop and "th:nth-child(7)" in desktop
     narrow = CSS[CSS.index("@media (min-width: 861px) and (max-width: 1180px)"):
                  CSS.index("table {")]
     assert "grid-template-columns: minmax(0, 1fr)" in narrow

@@ -16,8 +16,9 @@ def test_stacked_columns_and_no_rules_presentation():
     assert ".candidate-list-layout table { table-layout: fixed; }" in stacked
     hidden = re.search(r"([^{}]+)\{ display: none; \}", stacked)[1]
     assert re.findall(r"(th|td):nth-child\((\d+)\)", hidden) == [
-        ("th", "4"), ("td", "4"), ("th", "6"), ("td", "6"),
+        ("th", "5"), ("td", "5"), ("th", "7"), ("td", "7"),
     ]
+    assert "nth-child(4)" not in hidden
 
     assert ".document-summary .warn { color: var(--amber-dark); }" in css
     desktop = css.split("@media (max-width: 860px)", 1)[0]

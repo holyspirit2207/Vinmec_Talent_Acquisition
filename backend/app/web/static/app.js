@@ -2790,7 +2790,7 @@ function updateSortHeadings() {
 
 const listHeadings = document.querySelectorAll(".table-scroll thead th");
 for (const [index, field, label] of [
-  [2, "years", "Kinh nghiệm"], [4, "fit", "Tiêu chí"]
+  [2, "years", "Kinh nghiệm"], [5, "fit", "Tiêu chí"]
 ]) {
   const heading = listHeadings[index];
   const control = make("button", label, "sort-heading");

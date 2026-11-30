@@ -41,8 +41,9 @@ requests refresh temporary-session access metadata at most once per minute, whil
 its immediate metadata update and unsaved sessions retain the same 60-minute idle lifetime.
 
 The candidate list also has a bounded, process-local cache for advisory actual-experience readings.
-It keys the capped free-text summary, submission date, and declared value, so repeat list requests
-reuse a derived month total, verdict, and merged period labels without exposing the source summary.
+It keys a digest of the capped free-text summary with the submission date and declared value, so
+repeat list requests reuse a derived month total, verdict, and merged period labels without retaining
+or exposing the source summary.
 This display-only reader does not feed fit scoring, AI inputs, stored records, or document status.
 
 When `DATABASE_URL` is configured outside demo mode, HR evaluations, completeness rules, and
