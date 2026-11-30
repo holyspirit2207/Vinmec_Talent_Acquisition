@@ -152,6 +152,27 @@ def test_actual_reader_fails_closed_for_incomplete_or_unsafe_ranges(text):
     assert read_actual_experience(text, "2026-11-01", 2).total_months is None
 
 
+@pytest.mark.parametrize("text", [
+    "01/2020 - 12/2020; 03-18 - 05-22",
+    "01/2020 - 12/2020; \'18 - \'22",
+    "01/2020 - 12/2020; ’18 - ’22",
+    "01/2020 - 12/2020; 18-22",
+    "01/2020 - 12/2020; từ năm 18 đến năm 22",
+    "01/2020 - 12/2020; T3-18 đến nay",
+    "01/2020 - 12/2020; 05/2018 - 22",
+])
+def test_actual_reader_fails_closed_for_every_short_year_range_form(text):
+    assert read_actual_experience(text, "2026-11-01", 2).total_months is None
+
+
+@pytest.mark.parametrize("text", [
+    "01/2020 - 12/2020; ca 24/7", "01/2020 - 12/2020; khoa Nội 1",
+    "01/2020 - 12/2020; 5 năm kinh nghiệm",
+])
+def test_actual_reader_ignores_ordinary_number_phrases(text):
+    assert read_actual_experience(text, "2026-11-01", 1).total_months == 12
+
+
 def test_actual_reader_fails_closed_when_any_dated_context_is_excluded():
     result = read_actual_experience("Study 01/2018 - 12/2019; Certificate 01/2020 - 12/2020;"
         " Làm việc 01/2021 - now", "2026-11-01", 5)
@@ -187,6 +208,15 @@ def test_actual_reader_requires_submission_date_and_bounds_input():
 def test_actual_reader_skips_folding_when_no_date_digit_exists(monkeypatch):
     monkeypatch.setattr(experience, "_actual_fold", lambda _text: (_ for _ in ()).throw(AssertionError))
     assert read_actual_experience("synthetic text only", "2026-11-01", 2).total_months is None
+
+
+@pytest.mark.parametrize("text", ["từ tháng 3/2018 đến nay", "từ tháng 3/2018 đến nay"])
+def test_actual_fold_preserves_composed_and_decomposed_vietnamese_date_reading(text):
+    assert read_actual_experience(text, "2026-11-01", 3).total_months == 105
+
+
+def test_fold_preserves_supported_vietnamese_output():
+    assert experience._fold("Chăm sóc người bệnh ở khoa Nội") == "cham soc nguoi benh o khoa noi"
 
 
 @pytest.mark.parametrize(("stated", "months", "verdict"), [
