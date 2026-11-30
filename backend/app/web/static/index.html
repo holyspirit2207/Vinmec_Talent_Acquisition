@@ -145,6 +145,16 @@
               <option value="100">100%</option>
             </select>
           </label>
+          <label for="actual-experience">Kinh nghiệm thực tế
+            <select id="actual-experience">
+              <option value="">Tất cả kết quả</option>
+              <option value="khop">Khớp</option>
+              <option value="ngan_hon">Ngắn hơn số năm khai</option>
+              <option value="dai_hon">Dài hơn số năm khai</option>
+              <option value="chua_khai">Chưa khai số năm</option>
+              <option value="khong_du">Không đủ mốc thời gian</option>
+            </select>
+          </label>
           <div class="facet-filter" data-facet-filter>
             <span>Trường học</span><details><summary>Trường học</summary>
               <div id="school" class="facet-options" role="group" aria-label="Trường học"></div>
@@ -214,6 +224,7 @@
           Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng
         </p>
         <p class="fit-advisory">AI ước tính tham khảo, không phải quyết định tuyển dụng</p>
+        <p class="fit-advisory">Kinh nghiệm thực tế tham khảo, không phải quyết định tuyển dụng</p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="list-caption">
           <span>Ô tiêu chí theo thứ tự của vị trí</span>
@@ -231,6 +242,7 @@
                 <th scope="col">Ứng viên</th>
                 <th scope="col">Vị trí</th>
                 <th scope="col">Kinh nghiệm</th>
+                <th scope="col">Kinh nghiệm thực tế</th>
                 <th scope="col">Khoảng cách</th>
                 <th scope="col">Tiêu chí</th>
                 <th scope="col">AI ước tính</th>

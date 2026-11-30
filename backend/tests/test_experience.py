@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from app.upload import experience
-from app.upload.experience import compare_experience, parse_experience
+from app.upload.experience import compare_experience, parse_experience, read_actual_experience
 
 
 TODAY = date(2026, 8, 4)
@@ -122,3 +122,56 @@ def test_repr_and_flags_never_include_source_fragments():
     secret = "PRIVATE-SYNTHETIC-FRAGMENT"
     result = parse_experience(secret, TODAY)
     assert secret not in repr(result) and secret not in str(result) and result.flags == ("unparsed_segments",)
+
+
+@pytest.mark.parametrize(("text", "months"), [
+    ("Kinh nghiệm: 03/2018 - 05/2020", 27),
+    ("Worked 01/2019 to now", 95),
+    ("từ tháng 3/2018 đến nay", 105),
+    ("T3.2018 – T5.2020", 27),
+    ("01/01/2019 - 30/06/2020", 18),
+])
+def test_actual_reader_finds_month_ranges_anywhere(text, months):
+    result = read_actual_experience(text, "2026-11-01", 3)
+    assert result.total_months == months
+
+
+def test_actual_reader_merges_overlaps_and_keeps_gaps_out():
+    result = read_actual_experience("01/2019 - 06/2019; 05/2019 - 08/2019; 10/2019 - 10/2019",
+        "2026-11-01", 1)
+    assert result.total_months == 9
+    assert result.periods == (experience.ExperienceRange("2019-01", "2019-08"),
+        experience.ExperienceRange("2019-10", "2019-10"))
+
+
+@pytest.mark.parametrize("text", ["2019 - 2020", "01/2019 -", "06/2020 - 05/2020",
+    "01/2027 - now", "không có ngày"])
+def test_actual_reader_fails_closed_for_incomplete_or_unsafe_ranges(text):
+    assert read_actual_experience(text, "2026-11-01", 2).total_months is None
+
+
+def test_actual_reader_excludes_study_and_certificate_periods():
+    result = read_actual_experience("Study 01/2018 - 12/2019; Certificate 01/2020 - 12/2020;"
+        " Làm việc 01/2021 - now", "2026-11-01", 5)
+    assert (result.total_months, result.periods) == (71, (experience.ExperienceRange("2021-01", "2026-11"),))
+
+
+def test_actual_reader_requires_submission_date_and_bounds_input():
+    assert read_actual_experience("01/2020 - now", None, 2).total_months is None
+    assert read_actual_experience("x" * 4097, "2026-11-01", 2).total_months is None
+
+
+@pytest.mark.parametrize(("stated", "months", "verdict"), [
+    (3, 48, "Khớp"), (3, 20, "Ngắn hơn số năm khai"), (3, 50, "Dài hơn số năm khai"),
+    ("Dưới 1 năm", 24, "Khớp"), ("Trên 20 năm", 228, "Khớp"),
+])
+def test_actual_reader_uses_twelve_month_allowance_and_bands(stated, months, verdict):
+    start_index = 2026 * 12 + 10 - months + 1
+    result = read_actual_experience(f"{start_index % 12 + 1}/{start_index // 12} - now",
+        "2026-11-01", stated)
+    assert result.verdict == verdict
+
+
+def test_actual_reader_marks_missing_declaration_without_losing_total():
+    result = read_actual_experience("01/2020 - 12/2020", "2026-11-01", None)
+    assert (result.total_months, result.verdict) == (12, "Chưa khai số năm")

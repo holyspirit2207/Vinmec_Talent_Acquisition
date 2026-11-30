@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 import re
 import unicodedata
 
@@ -44,6 +45,25 @@ class ExperienceResult:
 class ExperienceComparison:
     stated_years: float | str | None
     statuses: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ActualExperience:
+    """A cautious, display-only reading of date ranges embedded in free text."""
+    total_months: int | None
+    verdict: str
+    periods: tuple[ExperienceRange, ...]
+
+
+_FREE_MONTH = (r"(?:\d{1,2}[/.]\d{4}|\d{1,2}/\d{1,2}/\d{4}|t\s*\d{1,2}[/.]\d{4}|"
+    rf"thang\s+\d{{1,2}}[/.]\d{{4}}|{_MONTH_WORD}\s+\d{{4}})")
+_FREE_RANGE = re.compile(rf"(?P<start>{_FREE_MONTH})\s*(?:-|–|—|den|to)\s*"
+    rf"(?P<end>{_FREE_MONTH}|{_OPEN})")
+_YEAR_RANGE = re.compile(rf"(?<![/.])\b(?:19|20)\d{{2}}\s*(?:-|–|—|den|to)\s*"
+    rf"(?:(?:19|20)\d{{2}}|{_OPEN})\b")
+_DATE_LIKE = re.compile(rf"{_FREE_MONTH}|\b(?:19|20)\d{{2}}\b")
+_EXCLUDED_CONTEXT = re.compile(
+    r"\b(?:hoc|dao tao|thuc tap|study|training|internship|intern|practice|practicum|certificate|chung chi)\b")
 
 
 def _fold(value: str) -> str:
@@ -175,3 +195,98 @@ def compare_experience(result: ExperienceResult, stated: object,
             statuses.append("meets_minimum" if min_months + TOLERANCE_MONTHS >= minimum_years * 12
                 else "below_minimum")
     return ExperienceComparison(stated_years, tuple(statuses))
+
+
+def _free_month(value: str, reference: date) -> tuple[int, int] | None:
+    value = value.strip()
+    if re.fullmatch(_OPEN, value):
+        return reference.year, reference.month
+    if value.startswith("t") and not value.startswith("thang "):
+        value = value[1:].strip()
+    if value.startswith("thang "):
+        value = value[6:]
+    parts = re.split(r"[/.]", value)
+    try:
+        if len(parts) == 3:
+            day, month, year = map(int, parts)
+            date(year, month, day)
+        elif len(parts) == 2 and parts[0].isdigit():
+            month, year = map(int, parts)
+        else:
+            month_text, year_text = value.split()
+            month, year = _MONTHS[month_text], int(year_text)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (1 <= month <= 12 and 1950 <= year <= reference.year
+            and (year, month) <= (reference.year, reference.month)):
+        return None
+    return year, month
+
+
+def _actual_stated(value: object) -> float | str | None:
+    comparison = compare_experience(ExperienceResult((), 0, ()), value, None)
+    return comparison.stated_years
+
+
+@lru_cache(maxsize=20_000)
+def _read_actual_cached(text: str, reference_iso: str, stated_text: str) -> ActualExperience:
+    try:
+        reference = date.fromisoformat(reference_iso)
+    except ValueError:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    if len(text) > MAX_TEXT_LENGTH:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    normalized = _fold(text)
+    ranges: list[tuple[int, int, ExperienceRange]] = []
+    saw_date = False
+    for sentence in re.split(r"[\n;]+", normalized):
+        if not sentence.strip() or _EXCLUDED_CONTEXT.search(sentence):
+            continue
+        matches = list(_FREE_RANGE.finditer(sentence))
+        if _YEAR_RANGE.search(sentence) or (_DATE_LIKE.search(sentence) and not matches):
+            return ActualExperience(None, "Không đủ mốc thời gian", ())
+        for match in matches:
+            saw_date = True
+            start = _free_month(match["start"], reference)
+            finish = _free_month(match["end"], reference)
+            if start is None or finish is None:
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
+            start_index = start[0] * 12 + start[1] - 1
+            end_index = finish[0] * 12 + finish[1] - 1
+            if end_index < start_index:
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
+            ranges.append((start_index, end_index, ExperienceRange(
+                f"{start[0]:04d}-{start[1]:02d}",
+                None if re.fullmatch(_OPEN, match["end"]) else f"{finish[0]:04d}-{finish[1]:02d}")))
+    if not saw_date:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    ordered = sorted(ranges, key=lambda item: item[:2])
+    merged: list[list[int]] = []
+    for start, finish, _period in ordered:
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], finish)
+        else:
+            merged.append([start, finish])
+    total = sum(finish - start + 1 for start, finish in merged)
+    stated = _actual_stated(stated_text or None)
+    if stated is None:
+        verdict = "Chưa khai số năm"
+    elif stated == "Dưới 1 năm":
+        verdict = "Khớp" if total <= 24 else "Dài hơn số năm khai"
+    elif stated == "Trên 20 năm":
+        verdict = "Khớp" if total >= 228 else "Ngắn hơn số năm khai"
+    else:
+        delta = total - stated * 12
+        verdict = "Khớp" if abs(delta) <= 12 else (
+            "Dài hơn số năm khai" if delta > 0 else "Ngắn hơn số năm khai")
+    return ActualExperience(total, verdict, tuple(ExperienceRange(
+        f"{start // 12:04d}-{start % 12 + 1:02d}",
+        f"{finish // 12:04d}-{finish % 12 + 1:02d}") for start, finish in merged))
+
+
+def read_actual_experience(text: object, submission_date: object, stated: object) -> ActualExperience:
+    """Read free-text month ranges without changing parsing used by scoring."""
+    if not isinstance(text, str) or not isinstance(submission_date, str):
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    stated_text = stated if isinstance(stated, str) else "" if stated is None else str(stated)
+    return _read_actual_cached(text, submission_date, stated_text)

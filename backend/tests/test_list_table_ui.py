@@ -57,8 +57,8 @@ def _mobile_css() -> str:
     return CSS[start:next_media] if next_media != -1 else CSS[start:]
 
 
-def test_eight_columns_preserved_in_order_and_row_interactions():
-    """Preserve exactly the eight approved columns in the same order with click/enter behavior."""
+def test_nine_columns_preserved_in_order_and_row_interactions():
+    """Preserve the approved columns plus advisory actual experience."""
     # Find candidate table headers in index.html
     table_start = HTML.index('class="table-scroll"')
     table_end = HTML.index('</table>', table_start)
@@ -70,7 +70,7 @@ def test_eight_columns_preserved_in_order_and_row_interactions():
     th_headers = [
         (tag, attrs) for tag, attrs in parser.tags if tag == "th"
     ]
-    assert len(th_headers) == 8, f"Expected 8 columns in candidate table, found {len(th_headers)}"
+    assert len(th_headers) == 9, f"Expected 9 columns in candidate table, found {len(th_headers)}"
     for _, attrs in th_headers:
         assert attrs.get("scope") == "col"
 
@@ -79,6 +79,7 @@ def test_eight_columns_preserved_in_order_and_row_interactions():
         "Ứng viên",
         "Vị trí",
         "Kinh nghiệm",
+        "Kinh nghiệm thực tế",
         "Khoảng cách",
         "Tiêu chí",
         "AI ước tính",
@@ -272,10 +273,10 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
 // Candidate 1: criteria remain in source order and expose labels/states
 {
   const cells = rows[0].children;
-  const summary = cells[4].children[0];
+  const summary = cells[5].children[0];
   const strip = summary.children[0];
-  const aiChip = cells[5].children[0];
-  const dossier = cells[6].children[0].children[0];
+  const aiChip = cells[6].children[0];
+  const dossier = cells[7].children[0].children[0];
   if (strip.role !== "img" || strip.children[0].className !== "met" ||
       strip.children[1].className !== "unknown" ||
       strip.children[0].title !== "Kinh nghiệm: đạt" ||
@@ -297,10 +298,10 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
 // Candidate 2: not-met remains first and missing labels stay in the merged column
 {
   const cells = rows[1].children;
-  const summary = cells[4].children[0];
+  const summary = cells[5].children[0];
   const strip = summary.children[0];
-  const aiChip = cells[5].children[0];
-  const dossier = cells[6].children[0].children[0];
+  const aiChip = cells[6].children[0];
+  const dossier = cells[7].children[0].children[0];
   if (strip.children[0].className !== "not_met" || strip.children[1].className !== "met" ||
       summary.children[1].textContent !== "1/2") {
     console.error("Row 1 criteria order fail");
@@ -319,8 +320,8 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
 // Candidate 3: AI coral and explicit no-rule dossier text
 {
   const cells = rows[2].children;
-  const aiChip = cells[5].children[0];
-  const dossier = cells[6].children[0].children[0];
+  const aiChip = cells[6].children[0];
+  const dossier = cells[7].children[0].children[0];
   if (!aiChip.className.includes("chip coral") || aiChip.textContent !== "59%") {
     console.error("Row 2 aiChip fail:", aiChip.className, aiChip.textContent);
     process.exit(8);
@@ -334,8 +335,8 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
 // Candidate 4: no criteria uses the existing reason as its title
 {
   const cells = rows[3].children;
-  const summary = cells[4].children[0];
-  const aiChip = cells[5].children[0];
+  const summary = cells[5].children[0];
+  const aiChip = cells[6].children[0];
   if (summary.children[0].textContent !== "—" ||
       summary.title !== "Chưa có tiêu chí cho vị trí này") {
     console.error("Row 3 no-criteria fail");
@@ -350,8 +351,8 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
 // AI and dossier states keep visible text; criteria have group labels and per-cell titles.
 for (let i = 0; i < rows.length; i++) {
   const cells = rows[i].children;
-  const aiChip = cells[5].children[0];
-  const dossier = cells[6].children[0].children[0];
+  const aiChip = cells[6].children[0];
+  const dossier = cells[7].children[0].children[0];
   if (!aiChip.textContent.trim() || !dossier.textContent.trim()) {
     console.error("Row " + i + " has empty visible state text");
     process.exit(12);
@@ -517,8 +518,8 @@ if (rows.length !== 25) {
   process.exit(1);
 }
 for (let i = 0; i < rows.length; i++) {
-  if (rows[i].children.length !== 8) {
-    console.error("Row " + i + " does not have 8 cells, got " + rows[i].children.length);
+      if (rows[i].children.length !== 9) {
+        console.error("Row " + i + " does not have 9 cells, got " + rows[i].children.length);
     process.exit(2);
   }
 }
