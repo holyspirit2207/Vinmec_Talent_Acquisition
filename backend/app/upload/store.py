@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from copy import deepcopy
 from datetime import datetime, timezone
 from io import BytesIO
 import json
@@ -33,9 +35,40 @@ ZIP_MAX_ENTRIES = 1000
 ZIP_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 _LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
+_RECORD_CACHE: OrderedDict[tuple, list] = OrderedDict()
+_RECORD_CACHE_LOCK = threading.RLock()
+_RECORD_CACHE_LIMIT = 4
 _BLOCKED_INNER_SUFFIXES = {".xls", ".xlsx", ".xlsm", ".csv", ".doc", ".docx",
     ".pdf", ".html", ".svg", ".zip", ".exe"}
 AI_RESULT_KEYS = ("summary", "evidence", "confidence", "uncertainty", "criteria", "notes", "fit")
+
+
+class _FrozenDict(dict):
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("cached applicant records are immutable")
+
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _immutable
+
+    def __deepcopy__(self, memo):
+        return {deepcopy(key, memo): deepcopy(value, memo) for key, value in self.items()}
+
+
+class _FrozenList(list):
+    def _immutable(self, *_args, **_kwargs):
+        raise TypeError("cached applicant records are immutable")
+
+    __setitem__ = __delitem__ = append = clear = extend = insert = pop = remove = reverse = sort = __iadd__ = __imul__ = _immutable
+
+    def __deepcopy__(self, memo):
+        return [deepcopy(value, memo) for value in self]
+
+
+def _freeze_records(value):
+    if isinstance(value, dict):
+        return _FrozenDict({key: _freeze_records(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return _FrozenList(_freeze_records(item) for item in value)
+    return value
 
 
 def valid_id(value: str) -> bool:
@@ -142,6 +175,26 @@ class UploadStore:
         finally:
             os.close(session_fd)
 
+    def _drop_record_file(self, session: Path, filename: str | None) -> None:
+        if not filename:
+            return
+        with _RECORD_CACHE_LOCK:
+            for key in tuple(_RECORD_CACHE):
+                if key[0] == str(session / filename):
+                    _RECORD_CACHE.pop(key, None)
+        try:
+            self._unlink_session_file(session, ".", filename)
+        except (OSError, UploadError):
+            pass
+
+    def _fsync_session(self, session: Path) -> None:
+        if os.name == "posix":
+            descriptor = self._session_fd(session)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+
     def _unlink_root_name(self, name: str) -> None:
         if os.name != "posix":
             (self.root / name).unlink()
@@ -181,6 +234,32 @@ class UploadStore:
             self._regular(session / "meta.json")
             with self._open_session_file(session, ("meta.json",), os.O_RDONLY) as handle:
                 meta = json.loads(handle.read().decode("utf-8"))
+            if not isinstance(meta, dict):
+                raise ValueError
+            records_name = meta.get("records_file")
+            if records_name is not None:
+                if (not isinstance(records_name, str)
+                        or not re.fullmatch(r"records-[0-9a-f]{32}\.json", records_name)):
+                    raise ValueError
+                records_path = session / records_name
+                self._regular(records_path)
+                info = records_path.stat(follow_symlinks=False)
+                key = (str(records_path), info.st_dev, info.st_ino,
+                    info.st_size, info.st_mtime_ns)
+                with _RECORD_CACHE_LOCK:
+                    records = _RECORD_CACHE.get(key)
+                    if records is None:
+                        with self._open_session_file(session, (records_name,), os.O_RDONLY) as handle:
+                            records = json.loads(handle.read().decode("utf-8"))
+                        if not isinstance(records, list):
+                            raise ValueError
+                        records = _freeze_records(records)
+                        _RECORD_CACHE[key] = records
+                        while len(_RECORD_CACHE) > _RECORD_CACHE_LIMIT:
+                            _RECORD_CACHE.popitem(last=False)
+                    else:
+                        _RECORD_CACHE.move_to_end(key)
+                    meta["candidate_records"] = records
             if meta.get("database_saved"):
                 raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
             return meta
@@ -194,6 +273,50 @@ class UploadStore:
         path = session / "meta.json"
         temporary_name = f".meta-{uuid4().hex}.tmp"
         temporary = session / temporary_name
+        meta = dict(meta)
+        records = meta.pop("candidate_records", None)
+        old_records_name = meta.get("records_file")
+        new_records_name = None
+        if records is not None:
+            same_records = False
+            if old_records_name:
+                try:
+                    old_path = session / old_records_name
+                    info = old_path.stat(follow_symlinks=False)
+                    cache_key = (str(old_path), info.st_dev, info.st_ino,
+                        info.st_size, info.st_mtime_ns)
+                    with _RECORD_CACHE_LOCK:
+                        cached = _RECORD_CACHE.get(cache_key)
+                        same_records = cached is records or (cached is not None and cached == records)
+                except OSError:
+                    same_records = False
+            if same_records:
+                records_size = meta.get("records_size", 0)
+                raw_records = None
+            else:
+                raw_records = json.dumps(records, ensure_ascii=False,
+                    separators=(",", ":")).encode("utf-8")
+                records_size = len(raw_records)
+            other_bytes = sum(item.get("reserved_size", item.get("size", 0))
+                for item in meta.get("files", {}).values())
+            if other_bytes + records_size > SESSION_MAX_BYTES:
+                raise UploadError(413, "upload_too_large", "Tệp tải lên vượt giới hạn")
+            meta["records_size"] = records_size
+            if not same_records:
+                records_name = f"records-{uuid4().hex}.json"
+                new_records_name = records_name
+                with self._open_session_file(session, (records_name,),
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
+                    handle.write(raw_records)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                try:
+                    self._fsync_session(session)
+                except OSError:
+                    self._drop_record_file(session, records_name)
+                    raise
+                meta["records_file"] = records_name
+        metadata_replaced = False
         try:
             with self._open_session_file(session, (temporary_name,),
                     os.O_WRONLY | os.O_CREAT | os.O_EXCL) as handle:
@@ -204,11 +327,21 @@ class UploadStore:
                 session_fd = self._session_fd(session)
                 try:
                     os.replace(temporary_name, "meta.json", src_dir_fd=session_fd, dst_dir_fd=session_fd)
+                    metadata_replaced = True
+                    if new_records_name:
+                        os.fsync(session_fd)
                 finally:
                     os.close(session_fd)
             else:
                 self._regular(temporary)
                 os.replace(temporary, path)
+        except BaseException:
+            if new_records_name and not metadata_replaced:
+                try:
+                    self._unlink_session_file(session, ".", new_records_name)
+                except (OSError, UploadError):
+                    pass
+            raise
         finally:
             if os.name == "posix":
                 session_fd = self._session_fd(session)
@@ -219,6 +352,20 @@ class UploadStore:
                     os.close(session_fd)
             else:
                 temporary.unlink(missing_ok=True)
+        if records is not None and not same_records:
+            if old_records_name and old_records_name != meta.get("records_file"):
+                self._drop_record_file(session, old_records_name)
+            with _RECORD_CACHE_LOCK:
+                records_path = session / meta["records_file"]
+                info = records_path.stat(follow_symlinks=False)
+                cache_key = (str(records_path), info.st_dev, info.st_ino,
+                    info.st_size, info.st_mtime_ns)
+                _RECORD_CACHE[cache_key] = _freeze_records(records)
+                _RECORD_CACHE.move_to_end(cache_key)
+                while len(_RECORD_CACHE) > _RECORD_CACHE_LIMIT:
+                    _RECORD_CACHE.popitem(last=False)
+        elif records is None and old_records_name and "records_file" not in meta:
+            self._drop_record_file(session, old_records_name)
 
     def _lifecycle_meta(self, session: Path) -> dict:
         return self._read_meta(session)
@@ -276,6 +423,8 @@ class UploadStore:
         with _lock(f"{self.root}/{session_id}"):
             session = self._session(session_id)
             meta = self._read_meta(session)
+            if "candidate_records" in meta:
+                meta["candidate_records"] = deepcopy(meta["candidate_records"])
             if touch:
                 self._touch_read(session, meta)
         return session, meta
@@ -343,8 +492,8 @@ class UploadStore:
                 raise UploadError(409, "sheet_exists", "Phiên đã có tệp bảng tính")
             if kind == "attachment" and len(relevant) >= ATTACHMENT_MAX_COUNT:
                 raise UploadError(409, "attachment_limit", "Đã đạt giới hạn tệp đính kèm")
-            reserved_total = sum(item.get("reserved_size", item.get("size", 0))
-                for item in files.values())
+            reserved_total = meta.get("records_size", 0) + sum(
+                item.get("reserved_size", item.get("size", 0)) for item in files.values())
             if reserved_total + reservation > SESSION_MAX_BYTES:
                 raise UploadError(413, "upload_too_large", "Tệp tải lên vượt giới hạn")
             parent = re.split(r"[/\\]", unicodedata.normalize("NFC", name.replace("\x00", "")))
@@ -671,6 +820,10 @@ class UploadStore:
             return
         if not stat.S_ISDIR(mode):
             raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên")
+        with _RECORD_CACHE_LOCK:
+            for key in tuple(_RECORD_CACHE):
+                if key[0].startswith(str(session) + os.sep):
+                    _RECORD_CACHE.pop(key, None)
         if os.name == "posix":
             root_fd = os.open(self.root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
                 | getattr(os, "O_NOFOLLOW", 0))

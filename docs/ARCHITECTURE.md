@@ -26,6 +26,14 @@ application go through its typed operation-specific interfaces. Without `DATABAS
 implementation remains the same local files; their layout, formats, permissions, locks, expiry,
 and startup purge are unchanged.
 
+Temporary upload sessions store parsed applicant records in a private, atomically replaced JSON
+sidecar referenced by `meta.json`; legacy sessions with inline records remain readable. The sidecar
+is opened with the same no-follow checks and 0600 permissions as other session files, contributes
+to the session byte limit, and is removed with the session. A four-entry identity-keyed process
+cache avoids reparsing it for each attachment update; cached records are immutable to callers. The
+metadata pointer changes only after the sidecar is durable, so interrupted replacement leaves the
+previous records visible.
+
 Candidate-list requests build an ordered, request-local lookup from candidate codes and scan each
 attachment once. The lookup preserves the first code for duplicate sanitized forms; explicit
 attachment ownership still takes precedence and unknown explicit owners remain unmatched. Read

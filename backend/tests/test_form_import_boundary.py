@@ -274,7 +274,9 @@ def test_synthetic_form_upload_stores_only_records(tmp_path, count):
     assert response.json() == {"kind": "form", "record_count": count}
     session = data_dir / "uploads" / session_id
     meta = json.loads((session / "meta.json").read_text(encoding="utf-8"))
-    assert len(meta["candidate_records"]) == count
+    assert len(store_module.UploadStore(data_dir).get_session(
+        session_id, touch=False)[1]["candidate_records"]) == count
+    assert meta["records_file"].startswith("records-")
     assert meta["files"] == {} and list((session / "sheet").iterdir()) == []
 
 
