@@ -1,5 +1,9 @@
+import re
+from unittest.mock import patch
+
 import pytest
 
+from app.upload import address_area
 from app.upload.address_area import distance_to_hospital, haversine_km, parse_address_area
 
 
@@ -92,3 +96,77 @@ def test_short_address_forms_and_aliases():
     assert parse_address_area("Sài Gòn") is None
     assert parse_address_area("HN") is None
     assert parse_address_area("SG") is None
+
+
+def _old_parse_address_area(address):
+    """Reference implementation retained to prove matching semantics."""
+    folded = address_area._fold(address)
+    if not folded:
+        return None
+    segments = [address_area._fold(part) for part in address.split(",")]
+    provinces = address_area._data()["provinces"]
+    province_matches = [province for province in provinces
+        if any(segment in address_area._province_names(province) or
+            re.fullmatch(rf"(?:tp|thanh pho|tinh) {re.escape(address_area._bare(province['name']))}", segment)
+            for segment in segments)]
+    if len(province_matches) != 1:
+        return None
+    province = province_matches[0]
+    prefixes = "(?:tp|thanh pho|quan|q|huyen|h|thi xa|tx|phuong|p|xa|x)"
+    matched_segments = []
+    for segment in segments:
+        if segment in address_area._province_names(province) or re.fullmatch(
+            rf"(?:tp|thanh pho|tinh) {re.escape(address_area._bare(province['name']))}", segment
+        ):
+            continue
+        matches = [area for area in province["areas"] if
+            segment == address_area._bare(area["name"]) or
+            re.fullmatch(rf"{prefixes} {re.escape(address_area._bare(area['name']))}", segment)]
+        unique = {area["name"]: area for area in matches}
+        if len(unique) == 1:
+            matched_segments.append(next(iter(unique.values())))
+        if len(unique) > 1:
+            return None
+    unique = {area["name"]: area for area in matched_segments}
+    if len(unique) != 1:
+        return None
+    area = next(iter(unique.values()))
+    return f"{province['name']} · {area['name']}", area["lat"], area["lon"]
+
+
+def test_generated_province_area_and_prefix_results_match_previous_logic():
+    data = address_area._data()
+    prefixes = ("tp", "thanh pho", "tinh", "quan", "q", "huyen", "h",
+                "thi xa", "tx", "phuong", "p", "xa", "x")
+    samples = ["", "Unknown", "Hà Nội", "Cầu Giấy, HN", "Q. 1, Hồ Chí Minh",
+               "Q. 1, TP Hồ Chí Minh, Hà Nội", "P. unknown, TP HCM"]
+    for province in data["provinces"]:
+        pname = province["name"]
+        for index, area in enumerate(province["areas"]):
+            samples.extend((f"{area['name']}, {pname}",
+                            f"{prefixes[index % len(prefixes)]} {area['name']}, {pname}"))
+        samples.extend((f"{prefix} {pname}" for prefix in ("tp", "thanh pho", "tinh")))
+    for address in samples:
+        assert parse_address_area(address) == _old_parse_address_area(address), address
+
+
+def test_dataset_name_normalization_occurs_once_for_many_rows():
+    address_area._matching_data.cache_clear()
+    original = address_area._bare
+    with patch.object(address_area, "_bare", wraps=original) as normalize:
+        parse_address_area("Q.1, TP HCM")
+        built_count = normalize.call_count
+        assert built_count > 0
+        for _ in range(1000):
+            parse_address_area("Q.1, TP HCM")
+        assert normalize.call_count == built_count
+
+
+def test_repeated_addresses_are_still_parsed_each_time():
+    address_area._matching_data.cache_clear()
+    with patch.object(address_area, "_fold", wraps=address_area._fold) as fold:
+        first = parse_address_area("Q.1, TP HCM")
+        after_first = fold.call_count
+        second = parse_address_area("Q.1, TP HCM")
+        assert first == second
+        assert fold.call_count > after_first
