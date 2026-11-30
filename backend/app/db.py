@@ -374,6 +374,8 @@ class DatabaseUploadStore(UploadStore):
                 value = json.loads(handle.read().decode("utf-8"))
             if not isinstance(value, dict):
                 raise ValueError
+            if value.get("records_file") and not value.get("database_saved"):
+                return UploadStore._read_meta(self, session)
             return value
         except (OSError, ValueError, TypeError):
             raise UploadError(404, "upload_not_found", "Không tìm thấy phiên tải lên") from None
@@ -543,6 +545,7 @@ class DatabaseUploadStore(UploadStore):
     def _save_session(self, session: Path, meta: dict) -> None:
         with _lock(f"{self.root}/{session.name}"):
             local_meta = deepcopy(meta)
+            records_file = local_meta.get("records_file")
             records = meta.get("candidate_records", [])
             sheet = next(item for item in meta["files"].values() if item["kind"] == "sheet")
             now = datetime.now(timezone.utc)
@@ -565,6 +568,7 @@ class DatabaseUploadStore(UploadStore):
                     reconciled = self._reconcile_initial_save(session, local_meta)
                     if reconciled is True:
                         meta["persistent"] = meta["database_saved"] = True
+                        self._drop_record_file(session, records_file)
                         return
                     if reconciled is None:
                         uncertain = deepcopy(local_meta)
@@ -583,6 +587,7 @@ class DatabaseUploadStore(UploadStore):
                 self._cache.pop(session.name, None)
                 self._persisted.pop(session.name, None)
                 raise self.unavailable from None
+            self._drop_record_file(session, records_file)
             self._cache[session.name] = deepcopy(meta)
             self._persisted[session.name] = deepcopy(meta)
 
@@ -604,6 +609,7 @@ class DatabaseUploadStore(UploadStore):
                 or authoritative.get("candidate_records") != attempted.get("candidate_records", [])):
             return None
         self._write_marker(session, authoritative)
+        self._drop_record_file(session, attempted.get("records_file"))
         return True
 
     def _maybe_save_session(self, session_id: str) -> bool:

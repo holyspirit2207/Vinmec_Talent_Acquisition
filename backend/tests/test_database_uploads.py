@@ -68,6 +68,7 @@ def test_saved_upload_survives_restart_expiry_and_lists_without_applicant_values
     assert meta["candidate_records"][0]["full_name"] == RECORD["full_name"]
     local = json.loads((data / "uploads" / session_id / "meta.json").read_text())
     assert set(local) == {"accessed_at", "created_at", "database_saved", "persistent", "session_id"}
+    assert list((data / "uploads" / session_id).glob("records-*.json")) == []
 
 
 def test_attachment_ai_notes_fit_and_chat_count_survive_restart(tmp_path, database_url):
@@ -730,7 +731,7 @@ def test_marker_write_failure_compensates_database_insert(tmp_path, database_url
     with store.db.connect() as connection:
         assert connection.execute("SELECT count(*) FROM vta_uploads WHERE upload_id = %s",
             (session_id,)).fetchone()[0] == 0
-    assert "candidate_records" in json.loads(
+    assert "records_file" in json.loads(
         (data / "uploads" / session_id / "meta.json").read_text())
 
 
