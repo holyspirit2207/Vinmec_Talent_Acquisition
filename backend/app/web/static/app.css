@@ -334,6 +334,13 @@ h1 {
   background: var(--coral-50);
 }
 
+.table-scroll td[data-label="Kinh nghiệm thực tế"] .chip {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .detail-head .crumb {
   margin-bottom: 8px; color: var(--muted);
 }
@@ -1507,7 +1514,7 @@ tbody tr[tabindex] {
     min-width: 190px;
   }
 
-  .table-scroll td:nth-child(8) {
+  .table-scroll td:nth-child(9) {
     max-width: 180px;
     font-size: 13px;
     line-height: 1.35;

@@ -57,6 +57,8 @@ def test_panel_open_table_fits_and_keeps_action_column_visible():
     assert ".panel-open th:nth-child(3)" not in hidden_rules
     assert 'td[data-label="Kinh nghiệm"]' not in hidden_rules
     assert 'td[data-label="Kinh nghiệm thực tế"]' not in hidden_rules
+    assert 'td[data-label="Kinh nghiệm thực tế"] .chip' in CSS
+    assert "white-space: normal" in CSS[CSS.index('td[data-label="Kinh nghiệm thực tế"] .chip'):]
     assert re.search(r"\.candidate-list-layout\.panel-open th:first-child,[\s\S]+?min-width:\s*0", desktop)
 
 

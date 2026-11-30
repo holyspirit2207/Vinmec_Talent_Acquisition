@@ -146,7 +146,8 @@ def test_actual_reader_merges_overlaps_and_keeps_gaps_out():
 
 
 @pytest.mark.parametrize("text", ["2019 - 2020", "01/2019 -", "06/2020 - 05/2020",
-    "01/2027 - now", "không có ngày"])
+    "01/2027 - now", "01/2020 - 12/2020; 03/18 - 05/22",
+    "01/2020 - 12/2020; T3/18 đến nay", "không có ngày"])
 def test_actual_reader_fails_closed_for_incomplete_or_unsafe_ranges(text):
     assert read_actual_experience(text, "2026-11-01", 2).total_months is None
 
@@ -181,6 +182,11 @@ def test_actual_reader_ignores_undated_exclusion_words_and_caches_digest_only():
 def test_actual_reader_requires_submission_date_and_bounds_input():
     assert read_actual_experience("01/2020 - now", None, 2).total_months is None
     assert read_actual_experience("x" * 4097, "2026-11-01", 2).total_months is None
+
+
+def test_actual_reader_skips_folding_when_no_date_digit_exists(monkeypatch):
+    monkeypatch.setattr(experience, "_actual_fold", lambda _text: (_ for _ in ()).throw(AssertionError))
+    assert read_actual_experience("synthetic text only", "2026-11-01", 2).total_months is None
 
 
 @pytest.mark.parametrize(("stated", "months", "verdict"), [

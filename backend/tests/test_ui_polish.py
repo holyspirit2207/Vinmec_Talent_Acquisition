@@ -72,6 +72,8 @@ def test_panel_open_column_rules():
     assert "th:nth-child(7)" in media_block and "td:nth-child(7)" in media_block
     assert "th:nth-child(9)" in media_block and "td:nth-child(9)" in media_block
     assert "th:nth-child(4)" not in media_block
+    assert "td:nth-child(8)" not in CSS[CSS.index("@media (min-width: 861px)"):]
+    assert "td:nth-child(9)" in CSS
     assert "display: none" in media_block
 
     # Verifies JS toggles panel-open class on open and close

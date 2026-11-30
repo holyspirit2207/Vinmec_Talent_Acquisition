@@ -63,7 +63,9 @@ _FREE_RANGE = re.compile(rf"(?P<start>{_FREE_MONTH})\s*(?:-|–|—|den|to)\s*"
     rf"(?P<end>{_FREE_MONTH}|{_FREE_OPEN})")
 _YEAR_RANGE = re.compile(rf"(?<![/.])\b(?:19|20)\d{{2}}\s*(?:-|–|—|den|to)\s*"
     rf"(?:(?:19|20)\d{{2}}|{_FREE_OPEN})\b")
-_DATE_LIKE = re.compile(rf"{_FREE_MONTH}|\b(?:19|20)\d{{2}}\b")
+_SHORT_DATE = r"(?:t\s*\d{1,2}[/.]\d{2}|\d{1,2}[/.]\d{2})"
+_DATE_LIKE = re.compile(rf"{_FREE_MONTH}|{_SHORT_DATE}|\b(?:19|20)\d{{2}}\b")
+_HAS_DIGIT = re.compile(r"[0-9]")
 _EXCLUDED_CONTEXT = re.compile(
     r"\b(?:hoc|dao tao|thuc tap|thuc hanh|sinh vien|tot nghiep|nien khoa|cchn|"
     r"study|training|internship|intern|practice|practicum|certificate|chung chi)\b")
@@ -74,6 +76,10 @@ _ACTUAL_CACHE_SIZE = 20_000
 def _fold(value: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFD", value).casefold()
         if unicodedata.category(char) != "Mn").replace("đ", "d")
+
+
+def _actual_fold(value: str) -> str:
+    return value.casefold() if value.isascii() else _fold(value)
 
 
 def _month(value: str, today: date, *, end: bool) -> tuple[int, int, bool] | None:
@@ -106,7 +112,7 @@ def parse_experience(text: str, today: date) -> ExperienceResult:
         return ExperienceResult((), None, ("unparsed_segments",))
     if len(text) > MAX_TEXT_LENGTH:
         return ExperienceResult((), None, ("input_truncated", "unparsed_segments"))
-    normalized = _fold(text)
+    normalized = _actual_fold(text)
     segments = [part.strip() for part in re.split(r"[;\n,]", normalized) if part.strip()]
     if not segments:
         return ExperienceResult((), None, ("unparsed_segments",))
@@ -250,8 +256,14 @@ def _read_actual(text: str, reference_iso: str, stated_text: str) -> ActualExper
         matches = list(_FREE_RANGE.finditer(sentence))
         if dated and _EXCLUDED_CONTEXT.search(sentence):
             return ActualExperience(None, "Không đủ mốc thời gian", ())
-        if _YEAR_RANGE.search(sentence) or any(not any(match.start() <= token.start()
-                and token.end() <= match.end() for match in matches) for token in dated):
+        match_index = 0
+        for token in dated:
+            while match_index < len(matches) and matches[match_index].end() <= token.start():
+                match_index += 1
+            if match_index == len(matches) or matches[match_index].start() > token.start() \
+                    or token.end() > matches[match_index].end():
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
+        if _YEAR_RANGE.search(sentence):
             return ActualExperience(None, "Không đủ mốc thời gian", ())
         for match in matches:
             saw_date = True
@@ -297,6 +309,8 @@ def read_actual_experience(text: object, submission_date: object, stated: object
     if not isinstance(text, str) or not isinstance(submission_date, str):
         return ActualExperience(None, "Không đủ mốc thời gian", ())
     if len(text) > MAX_TEXT_LENGTH:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    if _HAS_DIGIT.search(text) is None:
         return ActualExperience(None, "Không đủ mốc thời gian", ())
     stated_text = stated if isinstance(stated, str) else "" if stated is None else str(stated)
     key = (sha256(text.encode("utf-8")).digest(), submission_date, stated_text)
