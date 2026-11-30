@@ -35,6 +35,26 @@ def _province_names(province: dict) -> set[str]:
 
 
 @lru_cache(maxsize=1)
+def _matching_data() -> tuple[tuple[dict, set[str], re.Pattern[str], tuple[tuple[dict, str, re.Pattern[str]], ...]], ...]:
+    prefixes = r"(?:tp|thanh pho|quan|q|huyen|h|thi xa|tx|phuong|p|xa|x)"
+    result = []
+    for province in _data()["provinces"]:
+        bare_province = _bare(province["name"])
+        province_names = _province_names(province)
+        province_pattern = re.compile(
+            rf"(?:tp|thanh pho|tinh) {re.escape(bare_province)}"
+        )
+        areas = tuple(
+            (area, _bare(area["name"]), re.compile(
+                rf"{prefixes} {re.escape(_bare(area['name']))}"
+            ))
+            for area in province["areas"]
+        )
+        result.append((province, province_names, province_pattern, areas))
+    return tuple(result)
+
+
+@lru_cache(maxsize=1)
 def _data() -> dict:
     return json.loads(DATA.read_text(encoding="utf-8"))
 
@@ -45,23 +65,18 @@ def parse_address_area(address: str) -> tuple[str, float | None, float | None] |
     if not folded:
         return None
     segments = [_fold(part) for part in address.split(",")]
-    province_matches = [province for province in _data()["provinces"]
-        if any(segment in _province_names(province) or
-            re.fullmatch(rf"(?:tp|thanh pho|tinh) {re.escape(_bare(province['name']))}", segment)
-            for segment in segments)]
+    matching_data = _matching_data()
+    province_matches = [entry for entry in matching_data
+        if any(segment in entry[1] or entry[2].fullmatch(segment) for segment in segments)]
     if len(province_matches) != 1:
         return None
-    province = province_matches[0]
-    prefixes = "(?:tp|thanh pho|quan|q|huyen|h|thi xa|tx|phuong|p|xa|x)"
+    province, province_names, province_pattern, areas = province_matches[0]
     matched_segments = []
     for segment in segments:
-        if segment in _province_names(province) or re.fullmatch(
-            rf"(?:tp|thanh pho|tinh) {re.escape(_bare(province['name']))}", segment
-        ):
+        if segment in province_names or province_pattern.fullmatch(segment):
             continue
-        matches = [area for area in province["areas"] if
-            segment == _bare(area["name"]) or
-            re.fullmatch(rf"{prefixes} {re.escape(_bare(area['name']))}", segment)]
+        matches = [area for area, bare_name, pattern in areas
+            if segment == bare_name or pattern.fullmatch(segment)]
         unique = {area["name"]: area for area in matches}
         if len(unique) == 1:
             matched_segments.append(next(iter(unique.values())))
