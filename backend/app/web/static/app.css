@@ -2267,3 +2267,9 @@ small { font-size: var(--fs-xs); }
   .ai-list-chat { padding: 8px 10px; }
 }
 .progress-muted { opacity: .35; filter: grayscale(1); }
+
+.intent-tag {
+  flex: none; padding: 2px 8px; color: var(--blue-600); background: var(--soft);
+  border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; white-space: nowrap;
+}
+@media (max-width: 860px) { .intent-tag { display: none; } }

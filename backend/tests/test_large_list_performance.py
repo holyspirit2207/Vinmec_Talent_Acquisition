@@ -53,7 +53,10 @@ def large_session(tmp_path, size=14_000):
 
 
 def finished(api, job_id):
-    for _ in range(200):
+    # A wall-clock deadline, not 200 quick polls: on a busy machine the worker thread can need
+    # more than one second, which made these tests fail only when other work was running.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
         result = api.get(f"/api/ui/ai/batch/{job_id}").json()
         if not result["running"]:
             return result

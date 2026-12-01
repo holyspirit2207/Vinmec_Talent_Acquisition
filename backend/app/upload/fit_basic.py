@@ -55,6 +55,7 @@ class FitResult:
     criteria: tuple[FitCriterion, ...]
     level: str = "thieu_du_lieu"
     coverage: int = 0
+    code_weight: int = 0  # share of the position's weight that code scores; the rest is AI-rated
 
 
 @lru_cache(maxsize=65536)
@@ -261,4 +262,5 @@ def calculate_fit(record: Mapping, rule: Mapping | None,
         reason = f"Chưa đủ dữ liệu (mới biết {coverage}% trọng số)"
     else:
         reason = None
-    return FitResult(score, met, known, unknown, reason, tuple(criteria), level, coverage)
+    return FitResult(score, met, known, unknown, reason, tuple(criteria), level, coverage,
+        sum(item["weight"] for item in code_items))

@@ -62,6 +62,7 @@ class CandidateDetailWithExperience(CandidateDetail):
 def _fit_summary(result: FitResult) -> CandidateFitSummary:
     return CandidateFitSummary(percent=result.percent, met=result.met, known=result.known,
         unknown=result.unknown, level=result.level, coverage=result.coverage,
+        code_weight=result.code_weight,
         criteria=tuple({"id": item.id, "label": item.label, "status": item.status,
             "group": item.group, "weight": item.weight} for item in result.criteria))
 
@@ -69,6 +70,7 @@ def _fit_summary(result: FitResult) -> CandidateFitSummary:
 def _fit_detail(result: FitResult) -> CandidateFitDetail:
     return CandidateFitDetail(percent=result.percent, met=result.met, known=result.known,
         unknown=result.unknown, level=result.level, coverage=result.coverage,
+        code_weight=result.code_weight,
         criteria=tuple({"id": item.id, "label": item.label, "status": item.status,
             "group": item.group, "weight": item.weight, "reason": item.reason,
             "credit": item.credit} for item in result.criteria))

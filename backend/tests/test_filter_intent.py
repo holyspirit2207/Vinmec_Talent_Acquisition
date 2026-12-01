@@ -98,3 +98,29 @@ def test_route_refuses_unknown_session(tmp_path):
     response = client.post("/api/ui/ai/filter-intent", json={"session_id": "0" * 32,
         "question": "bác sĩ"})
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("question", ["loại những người không đạt", "bỏ những người chưa đạt"])
+def test_exclusion_words_select_every_other_level(question):
+    result = interpret(question, CONTEXT)
+    assert result["filters"] == {"fit_level": ["cao", "trung_binh", "thap", "thieu_du_lieu"]}
+
+
+def test_words_that_were_not_understood_are_reported():
+    result = interpret("điều dưỡng không ở Hà Nội", CONTEXT)
+    assert result["filters"] == {"position": "Điều dưỡng/KTV/Hộ sinh"}
+    assert result["message"] == "Chưa hiểu: “không Hà Nội” — phần này chưa thành bộ lọc."
+
+
+def test_several_matching_positions_are_named_not_guessed():
+    context = {**CONTEXT, "positions": [*CONTEXT["positions"], "Kế toán công nợ", "Kế toán viên"]}
+    result = interpret("kế toán thạc sĩ hơn 5 năm", context)
+    assert "position" not in result["filters"] and result["filters"]["years_min"] == 5
+    assert result["message"].startswith("Có 2 vị trí khớp (Kế toán công nợ, Kế toán viên)")
+    both = interpret("điều dưỡng, bác sĩ", CONTEXT)
+    assert both["status"] == "empty" and both["message"].startswith("Có 2 vị trí khớp")
+
+
+@pytest.mark.parametrize("question", ["điều dưỡng ở gần dưới 10 km", "bác sĩ sống ở quận 1"])
+def test_distance_and_residence_requests_are_refused(question):
+    assert interpret(question, CONTEXT)["message"] == REFUSED_PROTECTED

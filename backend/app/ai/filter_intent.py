@@ -24,7 +24,7 @@ DOCUMENTS: Final = ("cv", "degree", "practising_certificate", "health_certificat
 ALLOWED: Final = frozenset({"position", "fit_level", "licence", "education", "years_min",
     "years_max", "doc_status", "cv_evaluation", "document", "hospital", "min_fit"})
 # Protected traits the score and the AI must never filter on, on top of the list-chat checks.
-_EXTRA_PROTECTED = re.compile(r"(?<![a-z])(nu|phu nu|dia chi|gan nha|khoang cach|que quan|"
+_EXTRA_PROTECTED = re.compile(r"(?<![a-z])(nu|phu nu|dia chi|gan nha|o gan|km|khoang cach|que quan|song o|"
     r"anh chan dung|ngoai hinh|chieu cao|can nang|sinh nam|thai|con nho)(?![a-z])")
 REFUSED_PROTECTED: Final = ("Không lọc theo tuổi, giới tính, nơi ở, sức khỏe, hôn nhân… "
     "Hãy mô tả yêu cầu công việc: vị trí, CCHN, kinh nghiệm, trình độ, hồ sơ.")
@@ -57,62 +57,108 @@ def _has(text: str, phrase: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", text) is not None
 
 
+_STOPWORDS = frozenset(("co", "va", "o", "nhung", "nguoi", "ung", "vien", "cac", "la", "can", "tim",
+    "loc", "cho", "toi", "voi", "nam", "tu", "tren", "duoi", "hon", "it", "nhat", "nao", "ai", "danh",
+    "sach", "vi", "tri", "muon", "lam", "tai", "da", "dang", "hay", "giup", "xem", "lay", "cua", "kinh",
+    "nghiem", "trinh", "do", "bang", "ho", "so", "va", "hoac", "khoa", "benh", "vien", "vinmec"))
+_EXCLUDE = re.compile(r"(?<![a-z])(?:loai|bo|tru|ngoai tru|khong lay)\s+(?:nhung\s+|cac\s+)?(?:nguoi\s+|ung vien\s+)?"
+    r"(?:co\s+muc\s+|muc\s+)?(chua dat|khong dat|thieu du lieu|chua du du lieu|phu hop cao|trung binh|phu hop thap|"
+    r"muc cao|muc thap)")
+
+
 def local_provider(question: str, context: dict) -> str:
-    """Deterministic keyword reading of a Vietnamese request; returns provider-shaped JSON."""
+    """Deterministic keyword reading of a Vietnamese request; returns provider-shaped JSON.
+
+    Every phrase it uses is blanked from `rest`; words left over are reported as notes, so the
+    recruiter sees what was not turned into a filter instead of a silently wider list.
+    """
     text = _text(question)
+    rest = [text]
+    notes: list[str] = []
+
+    def has(phrase: str) -> bool:
+        pattern = rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])"
+        if re.search(pattern, text) is None:
+            return False
+        rest[0] = re.sub(pattern, " ", rest[0])
+        return True
+
+    def search(pattern: str):
+        match = re.search(pattern, text)
+        if match:
+            rest[0] = rest[0].replace(match.group(0), " ")
+        return match
+
     found: dict[str, object] = {}
     positions = [name for name, words in _POSITION_WORDS.items()
-        if name in context.get("positions", ()) and any(_has(text, word) for word in words)]
-    positions += [name for name in context.get("positions", ())
-        if name not in positions and len(_text(name)) >= 4 and _has(text, _text(name))]
-    if positions:
+        if name in context.get("positions", ()) and any([has(word) for word in words])]
+    for name in context.get("positions", ()):
+        folded = _text(name)
+        lead = " ".join(folded.split()[:2])
+        if name not in positions and len(folded) >= 4 and (has(folded) or (len(lead.split()) == 2 and has(lead))):
+            positions.append(name)
+    if len(positions) == 1:
         found["position"] = positions[0]
+    elif positions:
+        notes.append(f"Có {len(positions)} vị trí khớp ({', '.join(positions[:3])}"
+            f"{'…' if len(positions) > 3 else ''}): mỗi lần lọc một vị trí, hãy chọn trong ô Vị trí.")
     licence = [state for state, words in (("dang_lam", ("dang lam cchn", "dang lam chung chi")),
         ("chua", ("chua co cchn", "chua co chung chi", "khong co cchn")),
         ("khong_yeu_cau", ("khong yeu cau cchn", "khong can cchn")),
         ("co", ("co cchn", "da co cchn", "co chung chi hanh nghe", "da co chung chi")))
-        if any(_has(text, word) for word in words)]
+        if any([has(word) for word in words])]
     if licence:
         found["licence"] = licence[:1]
-    if (match := re.search(r"(?:tren|tu|it nhat|>=?|hon)\s*(\d{1,2})\s*nam", text)) \
-            or (match := re.search(r"(\d{1,2})\s*nam\s*(?:tro len|kinh nghiem tro len)", text)):
+    has("cchn")
+    if (match := search(r"(?:tren|tu|it nhat|>=?|hon)\s*(\d{1,2})\s*nam")) \
+            or (match := search(r"(\d{1,2})\s*nam\s*(?:tro len|kinh nghiem tro len)")):
         found["years_min"] = int(match.group(1))
-    if match := re.search(r"(?:duoi|it hon|<)\s*(\d{1,2})\s*nam", text):
+    if match := search(r"(?:duoi|it hon|<)\s*(\d{1,2})\s*nam"):
         found["years_max"] = max(int(match.group(1)) - 1, 0)
-    if _has(text, "chua co kinh nghiem") or _has(text, "khong co kinh nghiem") \
-            or _has(text, "moi tot nghiep"):
+    if any([has(words) for words in ("chua co kinh nghiem", "khong co kinh nghiem", "moi tot nghiep")]):
         found["years_max"] = 0
-    levels = [level for words, level in _LEVEL_WORDS if _has(text, words)]
-    if not levels and (_has(text, "phu hop") and not _has(text, "khong phu hop")):
+    exclude = _EXCLUDE.search(text)
+    levels = [level for words, level in _LEVEL_WORDS if has(words)]
+    if not levels and has("phu hop") and not _has(text, "khong phu hop"):
         levels = ["cao", "trung_binh"]
+    if exclude and levels:
+        # "loại những người chưa đạt" means every other level, never the excluded one.
+        rest[0] = re.sub(r"(?<![a-z])(loai|bo|tru|ngoai tru|khong lay)(?![a-z])", " ", rest[0])
+        levels = [level for level in LEVELS if level not in levels]
     if levels:
         found["fit_level"] = list(dict.fromkeys(levels))
-    education = next((level for words, level in _EDUCATION_WORDS if _has(text, words)), None)
+    education = next((level for words, level in _EDUCATION_WORDS if has(words)), None)
     if education:
         found["education"] = list(EDUCATION_LEVELS[EDUCATION_LEVELS.index(education):])
-    if _has(text, "du ho so"):
+    if has("du ho so"):
         found["doc_status"] = "du_ho_so"
-    elif _has(text, "thieu ho so") or _has(text, "can bo sung"):
+    elif has("thieu ho so") or has("can bo sung"):
         found["doc_status"] = "can_bo_sung"
     documents = []
     for words, kind in _DOCUMENT_WORDS:
-        if _has(text, f"thieu {words}") or _has(text, f"chua nop {words}"):
+        if has(f"thieu {words}") or has(f"chua nop {words}"):
             documents.append(f"{kind}:missing")
-        elif _has(text, f"co {words}") or _has(text, f"da nop {words}"):
+        elif has(f"co {words}") or has(f"da nop {words}"):
             documents.append(f"{kind}:present")
     if documents:
         found["document"] = documents
-    if _has(text, "chua danh gia"):
+    if has("chua danh gia"):
         found["cv_evaluation"] = "chua_danh_gia"
-    elif _has(text, "da danh gia"):
+    elif has("da danh gia"):
         found["cv_evaluation"] = "da_danh_gia"
     hospitals = [name for name in context.get("hospitals", ())
-        if any(_has(text, core) for core in _hospital_core(name))]
+        if any([has(core) for core in _hospital_core(name)])]
     if hospitals:
         found["hospital"] = hospitals[:20]
-    if match := re.search(r"(?:diem|phu hop)\s*(?:tu|tren|>=?)\s*(\d{1,3})", text):
+    if match := search(r"(?:diem|phu hop)\s*(?:tu|tren|>=?)\s*(\d{1,3})"):
         found["min_fit"] = min(int(match.group(1)), 100)
-    return json.dumps({"filters": found}, ensure_ascii=False)
+    leftover = [word for word in re.findall(r"[a-z0-9]+", rest[0]) if word not in _STOPWORDS]
+    if leftover:
+        # Quote the recruiter's own words (with accents), not the folded matching form.
+        wanted = set(leftover)
+        original = [word for word in re.findall(r"\w+", question) if _text(word) in wanted]
+        notes.append(f"Chưa hiểu: “{' '.join(original[:8] or leftover[:8])}” — phần này chưa thành bộ lọc.")
+    return json.dumps({"filters": found, "notes": notes[:4]}, ensure_ascii=False)
 
 
 def _hospital_core(name: str) -> tuple[str, ...]:
@@ -128,7 +174,11 @@ def validate_filters(output: str, context: dict) -> dict[str, object] | None:
         value = json.loads(output)
     except (TypeError, ValueError):
         return None
-    if type(value) is not dict or set(value) != {"filters"} or type(value["filters"]) is not dict:
+    if type(value) is not dict or set(value) - {"notes"} != {"filters"} or type(value["filters"]) is not dict:
+        return None
+    notes = value.get("notes", [])
+    if type(notes) is not list or len(notes) > 4 or any(type(note) is not str or len(note) > 200
+            for note in notes):
         return None
     filters = value["filters"]
     if set(filters) - ALLOWED:
@@ -169,9 +219,11 @@ def interpret(question: object, context: dict, provider: Provider = local_provid
     if kind:
         return {"status": "refused", "filters": {}, "message": REFUSED_RANKING}
     # Only the redacted request (no emails, phones, IDs, addresses) ever reaches a provider.
-    filters = validate_filters(provider(redact_text(question).text, context), context)
+    output = provider(redact_text(question).text, context)
+    filters = validate_filters(output, context)
     if filters is None:
         return {"status": "schema_failure", "filters": {}, "message": NOT_UNDERSTOOD}
+    notes = json.loads(output).get("notes", [])
     if not filters:
-        return {"status": "empty", "filters": {}, "message": NOT_UNDERSTOOD}
-    return {"status": "ok", "filters": filters, "message": ""}
+        return {"status": "empty", "filters": {}, "message": " ".join([*notes, NOT_UNDERSTOOD])}
+    return {"status": "ok", "filters": filters, "message": " ".join(notes)}

@@ -76,6 +76,7 @@ class CandidateFitSummary(FrozenModel):
     unknown: int = Field(ge=0)
     level: FitLevel = "thieu_du_lieu"
     coverage: int = Field(default=0, ge=0, le=100)
+    code_weight: int = Field(default=0, ge=0, le=100)
     criteria: tuple[CandidateFitSummaryCriterion, ...] = ()
 
 

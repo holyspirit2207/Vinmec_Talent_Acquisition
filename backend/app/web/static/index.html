@@ -66,7 +66,8 @@
             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 5h18l-7 8v6l-4-2v-4z"></path>
           </svg>
-          <label class="sr-only" for="intent-question">Gõ yêu cầu lọc bằng tiếng Việt</label>
+          <span class="intent-tag" aria-hidden="true">Lọc bằng lời · chạy trên máy</span>
+          <label class="sr-only" for="intent-question">Lọc bằng lời, chạy trên máy này, không gửi ra ngoài</label>
           <input id="intent-question" type="text" maxlength="300" enterkeyhint="search" autocomplete="off"
             placeholder="VD: điều dưỡng có CCHN trên 3 năm"
             title="Hiểu ngay trên máy này, không gửi dữ liệu ra ngoài; kết quả là bộ lọc bạn sửa được">
@@ -559,6 +560,7 @@
               <div class="fit-summary">
                 <span id="fit-total" role="status" aria-live="polite">Tổng: 0% / 100%</span>
                 <span id="fit-actions"></span>
+                <span id="fit-ai-share" class="fine"></span>
               </div>
               <p class="fine">Không cho phép tiêu chí về tuổi, giới tính, sức khỏe, hôn nhân, ảnh…</p>
               <p id="fit-error" class="notice error" role="alert"></p>

@@ -653,7 +653,10 @@ async function applyIntent(event) {
       return;
     }
     applyIntentFilters(result.filters);
-    status.textContent = "Đã thành bộ lọc bên dưới: bấm × để bỏ từng cái, hoặc mở Bộ lọc để sửa. "
+    // Partial understanding is said out loud, so the chips never look more complete than they are.
+    status.classList.toggle("refused", Boolean(result.message));
+    status.textContent = (result.message ? `${result.message} ` : "")
+      + "Đã thành bộ lọc bên dưới: bấm × để bỏ từng cái, hoặc mở Bộ lọc để sửa. "
       + "Đọc ngay trên máy này, không gửi ra ngoài.";
     reloadFromFilters();
   } catch (_error) {
@@ -1493,7 +1496,11 @@ function fitSummaryText(fit) {
       ? `Chưa đủ dữ liệu để chấm: mới biết ${fit.coverage}% trọng số (cần 60%).`
       : "Vị trí chưa có tiêu chí cộng điểm — chỉ kiểm tra điều kiện bắt buộc.";
   }
-  return `Điểm ${fit.percent}/100, dựa trên ${fit.coverage}% trọng số đã biết.`;
+  const share = fit.code_weight && fit.code_weight < 100
+    ? ` Hệ thống chấm ${fit.code_weight}% trọng số; ${100 - fit.code_weight}% còn lại do AI `
+      + "đánh giá riêng, không vào điểm."
+    : "";
+  return `Điểm ${fit.percent}/100, dựa trên ${fit.coverage}% trọng số đã biết.${share}`;
 }
 
 function renderFit(fit) {
@@ -1943,6 +1950,12 @@ function updateFitState() {
   const { total, message } = fitValidation();
   const totalElement = byId("fit-total");
   totalElement.textContent = `Tổng: ${total}% / 100%`;
+  const aiWeight = collectFitCriteria().filter((item) => !item.kind)
+    .reduce((sum, item) => sum + (Number.isInteger(item.weight) ? item.weight : 0), 0);
+  totalElement.title = aiWeight
+    ? `Hệ thống chấm ${total - aiWeight}%, AI chấm ${aiWeight}% (không vào điểm danh sách)` : "";
+  byId("fit-ai-share").textContent = aiWeight
+    ? `Hệ thống tự chấm ${total - aiWeight}% · ${aiWeight}% do AI đánh giá riêng, không vào điểm danh sách.` : "";
   totalElement.classList.toggle("valid", total === 100 && !message);
   byId("fit-error").textContent = message;
   const readOnly = Boolean(rulesData?.read_only);
