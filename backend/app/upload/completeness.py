@@ -155,9 +155,27 @@ def serializable_rules(rules: Mapping) -> dict:
         return value
     return {"blocks": {k: unpack(v) for k, v in rules["blocks"].items()}, "positions": {k: unpack(v) for k, v in rules["positions"].items()}, "aliases": dict(rules["aliases"])}
 
-def completeness(block: str, position: str, filenames: list[str], rules: Mapping) -> dict:
+CLINICAL_BLOCK, SUPPORT_BLOCK = "Chuyên môn", "Hỗ trợ"
+
+def block_kind(block: str) -> str | None:
+    """Canonical block for the real form ("Khối Chuyên môn (...)"), the demo ("Khối Y tế (...)") and short names."""
+    text = " ".join(fold(block).replace("đ", "d").split())
+    if text.startswith(("khoi chuyen mon", "chuyen mon", "khoi y te")):
+        return CLINICAL_BLOCK
+    if text.startswith(("khoi ho tro", "ho tro", "khoi phi y te")):
+        return SUPPORT_BLOCK
+    return None
+
+def resolve_rule(rules: Mapping, block: str, position: str) -> Mapping | None:
+    """Position rule, then block rule by exact name, by position name, then by canonical block."""
     canonical = rules["aliases"].get(fold(position), position)
-    rule = rules["positions"].get(canonical, rules["blocks"].get(block))
+    blocks = rules["blocks"]
+    rule = rules["positions"].get(canonical) or blocks.get(block) or (blocks.get(canonical) if canonical else None)
+    kind = block_kind(block) if rule is None else None
+    return rule if rule is not None else (blocks.get(kind) if kind else None)
+
+def completeness(block: str, position: str, filenames: list[str], rules: Mapping) -> dict:
+    rule = resolve_rule(rules, block, position)
     if rule is None: return {"doc_status": "can_bo_sung", "missing": [], "reason": "rule_missing"}
     typed = type_documents(filenames)
     missing = [name for name in rule["required"] if not typed.get(name)]

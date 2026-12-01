@@ -15,7 +15,7 @@ from app.contracts import (CandidateActualExperience, CandidateAIFit, CandidateC
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
     CandidateListResponse, CandidatePositionCounts, CandidateRequirements, FrozenModel)
 from app.upload.candidates import attachment_owner, candidate_code_lookup
-from app.upload.completeness import CompletenessConfigError, completeness, fold, type_documents
+from app.upload.completeness import CompletenessConfigError, completeness, fold, resolve_rule, type_documents
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience, read_actual_experience
 from app.upload.evaluation_store import EvaluationError
 from app.upload.fit_basic import FitResult, calculate_fit
@@ -162,8 +162,7 @@ def _detail_files(session, attachments: list[dict]) -> list[CandidateDetailFile]
 
 
 def _rule(rules, block: str, position: str):
-    canonical = rules["aliases"].get(fold(position), position)
-    return rules["positions"].get(canonical, rules["blocks"].get(block))
+    return resolve_rule(rules, block, position)
 
 
 def _document_state(rule, attachments: list[dict]):

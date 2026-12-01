@@ -43,7 +43,7 @@ from app.contracts import (
     AITestConnectionResponse,
 )
 from app.upload.store import UploadError
-from app.upload.completeness import fold
+from app.upload.completeness import fold, resolve_rule
 
 
 router = APIRouter(prefix="/api/ui/ai", tags=["ai"])
@@ -131,9 +131,7 @@ def _prepared(body, request: Request):
 
 def _criteria(record: dict, rules_store) -> tuple[object, ...]:
     rules = rules_store.load()
-    position = record.get("position", "")
-    canonical = rules["aliases"].get(fold(position), position)
-    rule = rules["positions"].get(canonical, rules["blocks"].get(record.get("block", "")))
+    rule = resolve_rule(rules, record.get("block", ""), record.get("position", ""))
     return tuple(rule.get("fit_criteria", ())) if rule else ()
 
 

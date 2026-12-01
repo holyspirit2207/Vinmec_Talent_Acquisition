@@ -8,6 +8,7 @@ import re
 import unicodedata
 
 from app.upload.address_area import distance_to_hospital
+from app.upload.completeness import CLINICAL_BLOCK, block_kind
 
 
 FORM_HEADERS = (
@@ -228,8 +229,7 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
     records = []
     for number, row in enumerate(rows, 1):
         block = value(row, BLOCK)
-        folded_block = _fold(block)
-        professional = folded_block == "chuyen mon" or folded_block.startswith("khoi y te")
+        professional = block_kind(block) == CLINICAL_BLOCK
         position_header = PROFESSIONAL_POSITION if professional else SUPPORT_POSITION
         department_header = PROFESSIONAL_DEPARTMENT if professional else SUPPORT_DEPARTMENT
         # The personal address exists only for this expression. The parser returns
