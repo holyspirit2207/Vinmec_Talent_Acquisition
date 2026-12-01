@@ -2327,3 +2327,4 @@ a.pending-badge:hover { text-decoration: underline; }
   /* Short landscape: the document tabs live in the Bộ lọc panel too; rows first. */
   .quick-filters, .intent-status { display: none; }
 }
+.detail-facts .chip { white-space: normal; max-width: 100%; }
