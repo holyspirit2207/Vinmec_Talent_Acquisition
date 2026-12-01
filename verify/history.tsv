@@ -42,3 +42,19 @@ ts	id	event	commit	hash	note	result
 2026-12-01T06:17:54Z	intent-safe	sync	631835e	ac8ea3f4004df432	read 631835e: negation, ranges, max_fit key added to the allow-list and validator, plain 'nam' refused; check re-run green	holds
 2026-12-01T08:06:08Z	intent-safe	run	caadd0f	b35b842b0e057e17	exit 0, 0.9 s	holds
 2026-12-01T08:06:09Z	intent-safe	sync	caadd0f	b35b842b0e057e17	read caadd0f: more refusal words (religion, ethnicity, photo); check re-run green	holds
+2026-12-01T09:01:02Z	fit-score	amend	b2e56c1	c8c4747c77f9b164	was {"property":"Score equals round(100 x sum(credit x weight) / known weight) only when known weight is at least 60% of applicable weight; level is chua_dat iff a must-have is not met, thieu_du_lieu when no score or a must-have is unknown, else cao >=75, trung_binh >=50, thap","covers":"backend/app/upload/fit_basic.py,backend/app/upload/completeness.py","command":"APP_ENV_FILE=/nonexistent python3 verify/check_fit.py postcondition_score","level":"exhaustive"} evidence: owner request on b2e56c1: missing files never fail a must-have	unchecked
+2026-12-01T09:01:03Z	fit-protected	run	b2e56c1	c8c4747c77f9b164	exit 0, 5.5 s	holds
+2026-12-01T09:01:08Z	fit-score	run	b2e56c1	c8c4747c77f9b164	exit 0, 1.9 s	holds
+2026-12-01T09:01:10Z	fit-ranges	run	b2e56c1	c8c4747c77f9b164	exit 0, 1.8 s	holds
+2026-12-01T09:01:12Z	fit-pure	run	b2e56c1	c8c4747c77f9b164	exit 0, 2.3 s	holds
+2026-12-01T09:01:14Z	fit-rules	run	b2e56c1	c8c4747c77f9b164	exit 0, 1 s	holds
+2026-12-01T09:01:15Z	fit-liveness	run	b2e56c1	c65ec48d5857b9ea	exit 0, 5.8 s	holds
+2026-12-01T09:01:21Z	intent-safe	run	b2e56c1	a2753a685acdcaa8	exit 0, 1.1 s	holds
+2026-12-01T09:01:22Z	list-counts	run	b2e56c1	84e88e91b66876fb	exit 0, 3.4 s	holds
+2026-12-01T09:01:26Z	fit-protected	sync	b2e56c1	c8c4747c77f9b164	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
+2026-12-01T09:01:26Z	fit-ranges	sync	b2e56c1	c8c4747c77f9b164	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
+2026-12-01T09:01:26Z	fit-pure	sync	b2e56c1	c8c4747c77f9b164	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
+2026-12-01T09:01:26Z	fit-rules	sync	b2e56c1	c8c4747c77f9b164	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
+2026-12-01T09:01:26Z	fit-liveness	sync	b2e56c1	c65ec48d5857b9ea	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
+2026-12-01T09:01:26Z	list-counts	sync	b2e56c1	84e88e91b66876fb	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
+2026-12-01T09:01:26Z	intent-safe	sync	b2e56c1	a2753a685acdcaa8	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds

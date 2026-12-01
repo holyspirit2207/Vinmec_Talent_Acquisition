@@ -1,1 +1,0 @@
-PASS postcondition_score (14400 cases: 10 years x 6 degrees x 5 licence answers x 3 majors x 4 rules x 4 file sets)
