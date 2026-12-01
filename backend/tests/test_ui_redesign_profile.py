@@ -36,14 +36,15 @@ def test_right_tablist_has_only_answers_and_ai_with_aria_pattern():
         assert re.search(rf'id="{panel}"[^>]*role="tabpanel"[^>]*aria-labelledby="{tab}"', DETAIL)
 
 
-def test_evaluation_follows_panels_and_is_sticky():
-    panels_end = DETAIL.index('id="detail-ai-panel"')
+def test_evaluation_sits_above_the_answers_and_never_covers_them():
+    # The owner saw a sticky evaluation box covering form answers; it now sits above them.
+    tabs = DETAIL.index('class="card detail-card detail-tabs-card"')
     evaluation = DETAIL.index('class="card detail-card evaluation-panel"')
-    assert evaluation > panels_end
-    assert 'id="detail-evaluation-editor"' in DETAIL[evaluation:]
-    assert 'id="detail-evaluation"' in DETAIL[evaluation:]
-    evaluation_css = CSS[CSS.index(".evaluation-panel"):]
-    assert "position: sticky" in evaluation_css
+    assert evaluation < tabs
+    assert 'id="detail-evaluation-editor"' in DETAIL[evaluation:tabs]
+    assert 'id="detail-evaluation"' in DETAIL[evaluation:tabs]
+    evaluation_css = CSS[CSS.index(".evaluation-panel {"):]
+    assert "position: static" in evaluation_css.split("}", 1)[0]
 
 
 def test_detail_ids_are_unique_and_navigation_has_position_fallback():
@@ -60,7 +61,7 @@ def test_detail_ids_are_unique_and_navigation_has_position_fallback():
 def test_three_column_minimum_fits_before_three_column_breakpoint():
     assert '<a id="detail-crumb" href="#">Danh sách ứng viên</a>' in DETAIL
     assert "@media (min-width: 1101px) and (max-width: 1323px)" in CSS
-    grid = "grid-template-columns: minmax(0, 300px) minmax(420px, 1fr) minmax(0, 420px)"
+    grid = "grid-template-columns: minmax(300px, 340px) minmax(420px, 1fr) minmax(0, 400px)"
     assert grid in CSS
     # Zero-based side tracks cannot force overflow; the document stays >=420px.
     minimum_track_width = 420

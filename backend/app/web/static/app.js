@@ -1176,7 +1176,8 @@ function renderList(data) {
     const level = fit.level || "thieu_du_lieu";
     const head = make("span", undefined, "fit-head");
     head.append(make("strong", fit.percent === null || fit.percent === undefined ? "—" : String(fit.percent),
-      "fit-score"), chip(levelNames.get(level) || "Chưa đủ dữ liệu", levelTypes.get(level) || "neutral"));
+      "fit-score"), chip(level === "chua_dat" ? "Chưa đạt bắt buộc" : levelNames.get(level) || "Chưa đủ dữ liệu",
+      levelTypes.get(level) || "neutral"));
     const fitStrip = make("span", undefined, "list-fit-strip");
     fitStrip.setAttribute("role", "img");
     fitStrip.setAttribute("aria-label", criteria.map((criterion) =>
@@ -1820,7 +1821,9 @@ function renderFitCriteria(criteria) {
     });
     remove.className = "fit-remove";
     remove.setAttribute("aria-label", "Xóa tiêu chí");
-    row.append(label, kind, parameter, weight, description, remove);
+    weight.classList.add("fit-weight-field");
+    description.classList.add("fit-description-field");
+    row.append(label, kind, weight, remove, parameter, description);
     row.querySelectorAll("input, textarea, select").forEach((input) => input.addEventListener("input", updateFitState));
     container.append(row);
   }

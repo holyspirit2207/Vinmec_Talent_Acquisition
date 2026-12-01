@@ -90,7 +90,7 @@ def test_navigation_is_labelled_keyboard_native_and_visibly_focused():
 
 
 def test_wide_layout_and_narrow_stack_are_explicit():
-    assert "grid-template-columns: minmax(0, 300px) minmax(420px, 1fr) minmax(0, 420px)" in STYLE
+    assert "grid-template-columns: minmax(300px, 340px) minmax(420px, 1fr) minmax(0, 400px)" in STYLE
     narrow = STYLE[STYLE.index("@media (max-width: 1100px)"):]
     assert ".detail-layout" in narrow and "grid-template-columns: minmax(0, 1fr)" in narrow
     assert ".document-card { position: static; }" in narrow
