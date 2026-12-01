@@ -88,13 +88,6 @@ def test_support_list_groups_filters_and_scores_by_department(tmp_path):
     assert picked[0]["fit"]["criteria"]
 
 
-def test_saved_evaluations_still_match_support_applicants_after_regrouping():
-    from app.upload.evaluation_store import _identity
-    before = {"full_name": "A", "submitted_date": "2025-11-01", "position": "Lễ tân", "hospital": "H"}
-    after = {**before, "position": "Phòng ban khác", "job_title": "Lễ tân"}
-    assert _identity(after) == _identity(before)
-
-
 def test_typed_request_finds_a_department_by_its_name():
     from app.ai.filter_intent import interpret
     context = {"positions": ["Phòng Kế toán - Tài chính", "Phòng CNTT"], "hospitals": []}

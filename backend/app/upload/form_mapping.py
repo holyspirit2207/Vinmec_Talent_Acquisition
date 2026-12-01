@@ -119,6 +119,10 @@ class CandidateRecord:
     # The applicant's own job title. Clinical rows: the clinical position. Support rows: the
     # free-text title, while `position` (grouping, filters, rules) is the department.
     job_title: str = ""
+    # The position main (e78af95) stored, kept only so saved HR evaluations keep matching.
+    # main read real "Khối Chuyên môn (…)" rows as support rows, so for them it is the
+    # "Cụ thể vị trí" answer; for "Chuyên môn" / "Khối Y tế…" it is the clinical position.
+    identity_position: str = ""
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -242,13 +246,16 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
         department = value(row, department_header)
         # Support titles are free text (thousands of spellings); departments are a fixed list.
         group = title if professional else (department or (NO_DEPARTMENT if title else ""))
+        folded_block = _fold(block)
+        legacy_clinical = folded_block == "chuyen mon" or folded_block.startswith("khoi y te")
+        identity_position = value(row, PROFESSIONAL_POSITION if legacy_clinical else SUPPORT_POSITION)
         # The personal address exists only for this expression. The parser returns
         # an administrative label/centre; the raw value is never assigned or retained.
         area_distance = distance_to_hospital(value(row, ADDRESS), value(row, HOSPITAL))
         records.append(CandidateRecord(
             candidate_code=f"UV-{number:05d}", full_name=value(row, NAME),
             hospital=value(row, HOSPITAL), block=block, position=group,
-            department=department, job_title=title,
+            department=department, job_title=title, identity_position=identity_position,
             licence_present=_licence_present(value(row, LICENCE)),
             experience_years=_years(value(row, YEARS)), highest_degree=value(row, DEGREE),
             practising_certificate=_certificate(value(row, CERTIFICATE)),

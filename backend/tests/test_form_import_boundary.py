@@ -118,12 +118,12 @@ def test_candidate_record_keeps_sensitive_answers_only_in_profile_mapping():
     assert not {"licence_number", "email", "phone", "address", "birth_date",
         "identity_number", "current_income", "desired_income", "employee_info"} & names
     assert len(SENSITIVE_HEADERS) == 10
-    assert len(names) == 25
+    assert len(names) == 26
     assert names - {"candidate_code", "full_name", "hospital", "block", "position",
         "department", "licence_present", "experience_years", "highest_degree",
         "practising_certificate", "consent"} == {"cv_evaluation", "interview_result",
         "submitted_date", "experience_summary", "school", "major", "channel",
-        "work_type", "available_from", "gender", "area", "distance_km", "form_answers", "job_title"}
+        "work_type", "available_from", "gender", "area", "distance_km", "form_answers", "job_title", "identity_position"}
 
 
 @pytest.mark.parametrize(("header", "attribute"), [

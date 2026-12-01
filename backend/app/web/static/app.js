@@ -1831,7 +1831,7 @@ function nextCriterionId() {
 const criterionKinds = [
   ["experience_years", "Số năm kinh nghiệm"], ["education", "Trình độ"],
   ["licence", "Chứng chỉ hành nghề (khai)"], ["major_keywords", "Chuyên ngành (từ khóa)"],
-  ["document", "Có nộp tài liệu"], ["ai", "AI đánh giá (không vào điểm)"]
+  ["document", "Có nộp tài liệu (tệp làm đổi điểm)"], ["ai", "AI đánh giá (không vào điểm)"]
 ];
 
 function kindParameter(kind, criterion) {
@@ -1866,6 +1866,7 @@ function kindParameter(kind, criterion) {
     }));
     select.value = criterion.document || "recommendation_letter";
     wrap.append(select);
+    wrap.append(make("small", "Tệp đã tải sẽ làm thay đổi điểm của vị trí này."));
   } else {
     wrap.append(make("small", kind === "licence" ? "Đã có 1 · đang làm 0,5 · chưa có 0 · không yêu cầu: bỏ qua"
       : "Chỉ AI đánh giá khi được yêu cầu; không vào điểm danh sách."));

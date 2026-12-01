@@ -48,7 +48,7 @@
      "id": "experience",
      "label": "Kinh nghiệm",
      "description": "Số năm kinh nghiệm, đủ điểm khi từ 2 năm",
-     "weight": 50,
+     "weight": 60,
      "kind": "experience_years",
      "target_years": 2
     },
@@ -56,17 +56,9 @@
      "id": "education",
      "label": "Trình độ",
      "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
-     "weight": 30,
+     "weight": 40,
      "kind": "education",
      "target_level": "bachelor"
-    },
-    {
-     "id": "doc_degree",
-     "label": "Đã nộp bằng tốt nghiệp",
-     "description": "Đã nộp tài liệu này",
-     "weight": 20,
-     "kind": "document",
-     "document": "degree"
     }
    ]
   },
@@ -84,7 +76,7 @@
      "id": "experience",
      "label": "Kinh nghiệm",
      "description": "Số năm kinh nghiệm, đủ điểm khi từ 5 năm",
-     "weight": 45,
+     "weight": 50,
      "kind": "experience_years",
      "target_years": 5
     },
@@ -100,7 +92,7 @@
      "id": "major",
      "label": "Chuyên ngành phù hợp",
      "description": "Chuyên ngành chứa một trong các từ khóa",
-     "weight": 15,
+     "weight": 20,
      "kind": "major_keywords",
      "keywords": [
       "y khoa",
@@ -113,14 +105,6 @@
       "răng hàm mặt",
       "y học"
      ]
-    },
-    {
-     "id": "doc_recommendation_letter",
-     "label": "Có thư giới thiệu",
-     "description": "Đã nộp tài liệu này",
-     "weight": 10,
-     "kind": "document",
-     "document": "recommendation_letter"
     }
    ]
   },
@@ -138,7 +122,7 @@
      "id": "experience",
      "label": "Kinh nghiệm",
      "description": "Số năm kinh nghiệm, đủ điểm khi từ 3 năm",
-     "weight": 45,
+     "weight": 50,
      "kind": "experience_years",
      "target_years": 3
     },
@@ -146,7 +130,7 @@
      "id": "education",
      "label": "Trình độ",
      "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
-     "weight": 25,
+     "weight": 30,
      "kind": "education",
      "target_level": "bachelor"
     },
@@ -165,14 +149,6 @@
       "gây mê",
       "phục hồi chức năng"
      ]
-    },
-    {
-     "id": "doc_recommendation_letter",
-     "label": "Có thư giới thiệu",
-     "description": "Đã nộp tài liệu này",
-     "weight": 10,
-     "kind": "document",
-     "document": "recommendation_letter"
     }
    ]
   },
@@ -226,17 +202,9 @@
      "id": "experience",
      "label": "Kinh nghiệm",
      "description": "Số năm kinh nghiệm, đủ điểm khi từ 1 năm",
-     "weight": 60,
+     "weight": 100,
      "kind": "experience_years",
      "target_years": 1
-    },
-    {
-     "id": "doc_degree",
-     "label": "Đã nộp bằng cấp",
-     "description": "Đã nộp tài liệu này",
-     "weight": 40,
-     "kind": "document",
-     "document": "degree"
     }
    ]
   },
