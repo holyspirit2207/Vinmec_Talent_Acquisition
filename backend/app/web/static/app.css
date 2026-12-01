@@ -2334,8 +2334,8 @@ a.pending-badge:hover { text-decoration: underline; }
 
 /* One request box: the AI card keeps only its answers, consent and scan controls. */
 .ai-list-chat .ai-chat-row { display: none; }
-.ai-list-chat:not(:has(#ai-chat-answer:not(:empty), [role="group"]:not([hidden]),
-  [role="status"]:not([hidden]), .actions > :not([hidden]))) { display: none; }
+.ai-list-chat:not(:has(#ai-chat-answer:not(:empty), > [role="group"]:not([hidden]),
+  > [role="status"]:not([hidden]), > .actions > :not([hidden]))) { display: none; }
 .intent-modes {
   display: inline-flex; flex: none; padding: 2px; background: var(--ground); border-radius: var(--radius-sm);
 }
@@ -2369,3 +2369,6 @@ a.pending-badge:hover { text-decoration: underline; }
 .rules-help-steps { display: grid; gap: 8px; margin: 0 0 10px; padding-left: 20px; font-size: var(--fs-sm); }
 #document-rules { display: grid; gap: 6px; }
 .document-rule { display: grid; grid-template-columns: 170px auto auto; justify-content: start; }
+/* Department names are long: position rows grow with their text instead of a fixed height. */
+#position-rows td { height: auto; min-height: 44px; }
+#positions-table tr { height: auto; align-items: center; }
