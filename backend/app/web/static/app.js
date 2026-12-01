@@ -650,8 +650,8 @@ async function applyIntent(event) {
       return;
     }
     applyIntentFilters(result.filters);
-    status.textContent = "Đã chuyển yêu cầu thành bộ lọc bên dưới — bấm × trên từng bộ lọc để bỏ, "
-      + "hoặc mở Bộ lọc để sửa. Hiểu bằng bộ quy tắc cục bộ, không gửi dữ liệu ra ngoài.";
+    status.textContent = "Đã thành bộ lọc bên dưới: bấm × để bỏ từng cái, hoặc mở Bộ lọc để sửa. "
+      + "Đọc ngay trên máy này, không gửi ra ngoài.";
     reloadFromFilters();
   } catch (_error) {
     status.textContent = "Không thể đọc yêu cầu lúc này. Vui lòng thử lại.";
