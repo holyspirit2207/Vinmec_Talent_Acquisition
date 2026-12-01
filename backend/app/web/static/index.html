@@ -59,56 +59,20 @@
         <div id="source-actions" class="actions"></div>
       </section>
 
-      <section id="ai-list-chat" class="card ai-list-chat list-view" aria-label="Hỏi AI về danh sách" hidden>
-        <div class="ai-chat-row">
-          <span class="ai-chat-icon" aria-hidden="true">✦</span>
-          <label class="sr-only" for="ai-chat-question">Hỏi AI về danh sách</label>
-          <input id="ai-chat-question" type="text" maxlength="300"
-            placeholder="Hỏi AI về danh sách, ví dụ: Ai từng làm Khoa Hồi sức tích cực?">
-          <input id="ai-chat-ask" type="button" class="primary" value="Hỏi AI">
-          <div id="ai-chat-scope" class="chip" hidden></div>
-        </div>
-        <div class="actions">
-          <input id="ai-chat-reset" type="button" value="Hỏi lại toàn danh sách" hidden>
-        </div>
-        <div id="ai-chat-consent-confirm" role="group" aria-live="polite" hidden>
-          <p>Tôi đồng ý gửi câu hỏi và ghi chú đã che cho AI; không gửi toàn bộ hồ sơ.
-            Kết quả chỉ mang tính tham khảo.</p>
-          <div class="actions">
-            <input id="ai-chat-consent-go" type="button" class="primary" value="Gửi câu hỏi">
-            <input id="ai-chat-consent-cancel" type="button" value="Hủy">
-          </div>
-        </div>
-        <div id="ai-chat-answer" aria-live="polite"></div>
-        <div class="actions">
-          <input id="ai-chat-filter" type="button" value="Lọc danh sách theo kết quả" hidden>
-          <input id="ai-chat-scan" type="button" value="Quét toàn bộ hồ sơ (0 ứng viên)" hidden>
-        </div>
-        <div id="ai-chat-scan-confirm" role="group" aria-live="polite" hidden>
-          <p id="ai-chat-scan-confirm-text"></p>
-          <div class="actions">
-            <input id="ai-chat-scan-go" type="button" class="primary" value="Quét">
-            <input id="ai-chat-scan-cancel-confirm" type="button" value="Hủy">
-          </div>
-        </div>
-        <div id="ai-chat-scan-progress" role="status" hidden>
-          <span id="ai-chat-scan-progress-text"></span>
-          <input id="ai-chat-scan-cancel" type="button" value="Hủy">
-        </div>
-      </section>
 
       <section class="filter-toolbar list-view" aria-label="Tình trạng và bộ lọc">
         <div id="intent-form" class="intent-form" role="search">
-          <span class="intent-icon" aria-hidden="true">✦</span>
+          <svg class="intent-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 5h18l-7 8v6l-4-2v-4z"></path>
+          </svg>
           <label class="sr-only" for="intent-question">Gõ yêu cầu lọc bằng tiếng Việt</label>
           <input id="intent-question" type="text" maxlength="300" enterkeyhint="search" autocomplete="off"
-            placeholder="Gõ yêu cầu lọc, ví dụ: điều dưỡng có CCHN trên 3 năm">
+            placeholder="Lọc bằng lời, ví dụ: điều dưỡng có CCHN trên 3 năm"
+            title="Hiểu ngay trên máy này, không gửi dữ liệu ra ngoài; kết quả là bộ lọc bạn sửa được">
           <input id="intent-apply" type="button" class="primary" value="Lọc theo yêu cầu">
         </div>
-        <p id="intent-status" class="intent-status" role="status">
-          Hiểu câu lệnh ngay trên máy này (bộ quy tắc cục bộ, không gửi dữ liệu ra ngoài).
-          Kết quả là bộ lọc bạn sửa được, không phải điểm hay xếp hạng.
-        </p>
+        <p id="intent-status" class="intent-status" role="status"></p>
         <div id="quick-filters" class="quick-filters" role="tablist"
           aria-label="Lọc nhanh tình trạng hồ sơ"></div>
         <div class="toolbar-filters">
@@ -227,6 +191,44 @@
         </div>
       </section>
 
+      <section id="ai-list-chat" class="card ai-list-chat list-view" aria-label="Hỏi AI về danh sách" hidden>
+        <div class="ai-chat-row">
+          <span class="ai-chat-icon" aria-hidden="true">✦</span>
+          <label class="sr-only" for="ai-chat-question">Hỏi AI về danh sách</label>
+          <input id="ai-chat-question" type="text" maxlength="300"
+            placeholder="Hỏi AI về danh sách, ví dụ: Ai từng làm Khoa Hồi sức tích cực?">
+          <input id="ai-chat-ask" type="button" class="primary" value="Hỏi AI">
+          <div id="ai-chat-scope" class="chip" hidden></div>
+        </div>
+        <div class="actions">
+          <input id="ai-chat-reset" type="button" value="Hỏi lại toàn danh sách" hidden>
+        </div>
+        <div id="ai-chat-consent-confirm" role="group" aria-live="polite" hidden>
+          <p>Tôi đồng ý gửi câu hỏi và ghi chú đã che cho AI; không gửi toàn bộ hồ sơ.
+            Kết quả chỉ mang tính tham khảo.</p>
+          <div class="actions">
+            <input id="ai-chat-consent-go" type="button" class="primary" value="Gửi câu hỏi">
+            <input id="ai-chat-consent-cancel" type="button" value="Hủy">
+          </div>
+        </div>
+        <div id="ai-chat-answer" aria-live="polite"></div>
+        <div class="actions">
+          <input id="ai-chat-filter" type="button" value="Lọc danh sách theo kết quả" hidden>
+          <input id="ai-chat-scan" type="button" value="Quét toàn bộ hồ sơ (0 ứng viên)" hidden>
+        </div>
+        <div id="ai-chat-scan-confirm" role="group" aria-live="polite" hidden>
+          <p id="ai-chat-scan-confirm-text"></p>
+          <div class="actions">
+            <input id="ai-chat-scan-go" type="button" class="primary" value="Quét">
+            <input id="ai-chat-scan-cancel-confirm" type="button" value="Hủy">
+          </div>
+        </div>
+        <div id="ai-chat-scan-progress" role="status" hidden>
+          <span id="ai-chat-scan-progress-text"></span>
+          <input id="ai-chat-scan-cancel" type="button" value="Hủy">
+        </div>
+      </section>
+
       <div class="candidate-list-layout list-view">
         <section class="card list-card" aria-labelledby="results-heading">
         <div class="section-heading">
@@ -245,7 +247,7 @@
         </p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="list-caption">
-          <span>Ô tiêu chí: điều kiện bắt buộc, rồi tiêu chí cộng điểm</span>
+          <span class="sr-only">Ô tiêu chí: điều kiện bắt buộc, rồi tiêu chí cộng điểm</span>
           <span class="criteria-legend" aria-label="Chú giải tiêu chí">
             <span><i class="met" aria-hidden="true"></i>Đạt</span>
             <span><i class="partly" aria-hidden="true"></i>Một phần</span>

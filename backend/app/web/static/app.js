@@ -1147,7 +1147,8 @@ function renderList(data) {
     row.setAttribute("aria-selected", "false");
 
     const person = make("div", undefined, "person");
-    const initial = item.name.trim().charAt(0).toUpperCase() || "?";
+    // Vietnamese given names come last: "Trần Minh Nam" → "N".
+    const initial = item.name.trim().split(/\s+/).pop().charAt(0).toUpperCase() || "?";
     const avatar = make("span", initial, "avatar");
     const meta = make("span");
     meta.append(make("strong", item.name), make("small", item.code));
@@ -1167,9 +1168,11 @@ function renderList(data) {
     const actual = item.actual_experience || { total_months: null, verdict: "Không đủ mốc thời gian" };
     const actualText = actual.total_months === null ? actual.verdict
       : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${actual.verdict}`;
-    const actualValue = chip(actualText, actual.verdict === "Khớp" ? "ok"
+    const noDates = actual.total_months === null && actual.verdict === "Không đủ mốc thời gian";
+    const actualValue = noDates ? make("span", "—", "muted-dash") : chip(actualText, actual.verdict === "Khớp" ? "ok"
       : actual.verdict === "Không đủ mốc thời gian" || actual.verdict === "Chưa khai số năm" ? "neutral" : "warn");
-    actualValue.title = "Tham khảo, không phải quyết định tuyển dụng";
+    actualValue.title = noDates ? "Phần tóm tắt không có mốc thời gian để tính"
+      : "Tham khảo, không phải quyết định tuyển dụng";
     cell(row, "Kinh nghiệm thực tế", actualValue);
     cell(row, "Khoảng cách", item.distance_km === null ? "Không xác định" : `~${item.distance_km} km`);
     const fit = item.fit || { percent: null, level: "thieu_du_lieu", coverage: 0, criteria: [] };
@@ -1191,6 +1194,13 @@ function renderList(data) {
     }
     fitValue.append(head);
     if (criteria.length) fitValue.append(fitStrip);
+    if (level === "chua_dat") {
+      // A high score next to a failed must-have reads as a contradiction: name what is missing.
+      head.firstChild.classList.add("score-muted");
+      const failed = criteria.filter((criterion) => criterion.group === "must" && criterion.status === "not_met")
+        .map((criterion) => criterion.label);
+      fitValue.append(make("small", `Thiếu: ${failed.join(", ")}`, "fit-reason"));
+    }
     fitValue.title = fit.percent === null || fit.percent === undefined
       ? (criteria.length ? `Chưa đủ dữ liệu: mới biết ${fit.coverage}% trọng số` : "Chưa có tiêu chí cho vị trí này")
       : `Điểm ${fit.percent}/100 · dựa trên ${fit.coverage}% trọng số đã biết`;

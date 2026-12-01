@@ -60,7 +60,7 @@ def test_table_has_ordered_accessible_strip_legend_and_merged_dossier_column():
         table.index(f'<th scope="col">{heading}</th>') for heading in headings)
     assert '<th scope="col">% đáp ứng</th>' not in table
     assert '<th scope="col">Cần làm</th>' not in table
-    assert "Ô tiêu chí: điều kiện bắt buộc, rồi tiêu chí cộng điểm" in HTML
+    assert "Ô tiêu chí: điều kiện bắt buộc, rồi tiêu chí cộng điểm" in HTML  # legend label
     assert 'class="criteria-legend" aria-label="Chú giải tiêu chí"' in HTML
 
     assert "for (const criterion of criteria)" in JS
