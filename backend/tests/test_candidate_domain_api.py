@@ -124,6 +124,24 @@ def test_actual_experience_list_filter_and_detail_are_derived_without_summary_le
     assert detail["actual_experience"] == filtered["items"][0]["actual_experience"]
 
 
+def test_actual_experience_is_read_only_for_shown_rows_unless_filtered(tmp_path, monkeypatch):
+    from app.web import candidates_api
+
+    records = [_record(i, experience_years=1, submitted_date="2026-11-01",
+        experience_summary="01/2024 - 12/2024" if i % 2 else "01/2018 - 12/2024") for i in range(1, 8)]
+    api, session, _ = _client(tmp_path, records)
+    read, real = [], candidates_api.read_actual_experience
+    monkeypatch.setattr(candidates_api, "read_actual_experience",
+        lambda *args: read.append(args) or real(*args))
+    page = _get(api, session, page=2, page_size=3).json()
+    assert [(item["code"], item["actual_experience"]["total_months"]) for item in page["items"]] == [
+        ("UV-00004", 84), ("UV-00005", 12), ("UV-00006", 84)]
+    assert len(read) == 3
+    filtered = _get(api, session, actual_experience="khop", page_size=3).json()
+    assert (filtered["total"], [item["code"] for item in filtered["items"]]) == (
+        4, ["UV-00001", "UV-00003", "UV-00005"])
+
+
 def test_api_pages_3000_rows_and_out_of_range(tmp_path):
     api, session, _ = _client(tmp_path, [_record(i) for i in range(1, 3001)])
     page = _get(api, session, page=2, page_size=100).json()

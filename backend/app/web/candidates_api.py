@@ -265,10 +265,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             _rule(rules, record["block"], record["position"]), files)
         fit = calculate_fit(record, _rule(rules, record["block"], record["position"]),
             [file["display_name"] for file in files])
-        actual = _actual_experience(record)
         item = CandidateListItem(code=record["candidate_code"], name=record["full_name"],
             khoi=record["block"], position=record["position"], department=record["department"],
-            years_experience=record["experience_years"], actual_experience=actual,
+            years_experience=record["experience_years"],
             file_count=len(files), doc_status=status,
             cv_evaluation=request.app.state.storage.evaluations.effective(
                 record, evaluations)[0] or "", doc_done=doc_done,
@@ -312,7 +311,7 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         "khong_du": "Không đủ mốc thời gian"}
     if actual_experience:
         entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
-            if item.actual_experience.verdict == verdicts[actual_experience]]
+            if _actual_experience(record).verdict == verdicts[actual_experience]]
     evaluation_entries = [(record, item) for record, item in entries_without_evaluation
         if doc_status is None or item.doc_status == doc_status]
     evaluation_counts = {
@@ -340,7 +339,11 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         items.sort(key=lambda item: ((item.ai_fit.percent if ai_sort else item.fit.percent) is None,
             direction * ((item.ai_fit.percent if ai_sort else item.fit.percent) or 0)))
     start = (page - 1) * page_size_value
-    return CandidateListResponse(items=items[start:start + page_size_value], total=len(items),
+    # Reading summaries is slow on a first pass, so only the rows shown (and the filter) pay for it.
+    record_of = {id(item): record for record, item in entries}
+    shown = [item.model_copy(update={"actual_experience": _actual_experience(record_of[id(item)])})
+        for item in items[start:start + page_size_value]]
+    return CandidateListResponse(items=shown, total=len(items),
         page=page, page_size=page_size_value, facets=facets, counts=counts,
         evaluation_counts=evaluation_counts)
 
