@@ -1184,7 +1184,7 @@ function renderList(data) {
     const shortVerdict = { "Ngắn hơn số năm khai": "ngắn hơn khai", "Dài hơn số năm khai": "dài hơn khai",
       "Khớp": "khớp" }[actual.verdict] || actual.verdict.toLowerCase();
     const actualText = actual.total_months === null ? actual.verdict
-      : `${Math.floor(actual.total_months / 12)}n ${actual.total_months % 12}th · ${shortVerdict}`;
+      : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${shortVerdict}`;
     const noDates = actual.total_months === null && actual.verdict === "Không đủ mốc thời gian";
     const actualValue = noDates ? make("span", "—", "muted-dash") : chip(actualText, actual.verdict === "Khớp" ? "ok"
       : actual.verdict === "Không đủ mốc thời gian" || actual.verdict === "Chưa khai số năm" ? "neutral" : "warn");

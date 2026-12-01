@@ -1611,6 +1611,8 @@ tbody tr[tabindex] {
 
 .legacy {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
   overflow: hidden;
@@ -2272,4 +2274,22 @@ small { font-size: var(--fs-xs); }
   flex: none; padding: 2px 8px; color: var(--blue-600); background: var(--soft);
   border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; white-space: nowrap;
 }
-@media (max-width: 860px) { .intent-tag { display: none; } }
+
+
+.short-text { display: none; }
+.fit-advisory { font-size: var(--fs-sm); }
+.facet-filter summary { font-weight: 400; }
+
+/* Phones and short landscape screens: a one-row header and the list before the AI box. */
+@media (max-width: 860px), (max-height: 500px) {
+  .short-text { display: inline; }
+  .long-text { display: none; }
+  .app-header { flex-wrap: nowrap; gap: 6px; padding: 6px 12px; overflow-x: auto; }
+  .app-header .brand-text, #primary-nav .nav-text { display: none; }
+  .app-header #header-actions { width: auto; flex-wrap: nowrap; margin-left: 0; }
+  .app-header #header-actions > * { flex: none; padding: 0 10px; font-size: var(--fs-sm); white-space: nowrap; }
+  .notice-pill { padding: 4px 8px; white-space: nowrap; }
+  main { display: flex; flex-direction: column; }
+  main > .ai-list-chat { order: 5; }
+  .intent-form input[type="text"] { font-size: var(--fs-sm); }
+}

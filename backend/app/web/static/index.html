@@ -33,7 +33,9 @@
       </nav>
       <div class="notice-wrap">
         <button id="safety-notice-toggle" class="notice-pill" type="button" aria-expanded="false"
-          aria-controls="safety-notice-panel">Chỉ trên máy này · dữ liệu nhạy cảm</button>
+          aria-controls="safety-notice-panel" aria-label="Chỉ trên máy này · dữ liệu nhạy cảm"><span
+            class="long-text">Chỉ trên máy này · dữ liệu nhạy cảm</span><span
+            class="short-text">Trên máy</span></button>
         <div id="safety-notice-panel" class="notice-panel" hidden>
           <div class="no-auth" role="note"><strong>Không có xác thực.</strong> Chỉ sử dụng trên máy này (loopback 127.0.0.1). Không chia sẻ dịch vụ lên mạng.</div>
           <div id="real-data-banner" class="real-data" role="note">
@@ -66,10 +68,11 @@
             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 5h18l-7 8v6l-4-2v-4z"></path>
           </svg>
-          <span class="intent-tag" aria-hidden="true">Lọc bằng lời · chạy trên máy</span>
+          <span class="intent-tag" aria-hidden="true"><span class="long-text">Lọc bằng lời · chạy trên máy</span><span
+            class="short-text">Trên máy</span></span>
           <label class="sr-only" for="intent-question">Lọc bằng lời, chạy trên máy này, không gửi ra ngoài</label>
           <input id="intent-question" type="text" maxlength="300" enterkeyhint="search" autocomplete="off"
-            placeholder="VD: điều dưỡng có CCHN trên 3 năm"
+            placeholder="VD: điều dưỡng CCHN 3 năm"
             title="Hiểu ngay trên máy này, không gửi dữ liệu ra ngoài; kết quả là bộ lọc bạn sửa được">
           <input id="intent-apply" type="button" class="primary" value="Lọc" aria-label="Lọc theo yêu cầu đã gõ">
         </div>
@@ -115,9 +118,11 @@
             </select>
           </label>
           <fieldset class="range-filter">
-            <legend>Điểm phù hợp</legend>
-            <label for="min-fit">Từ<input id="min-fit" type="number" min="0" max="100" inputmode="numeric"></label>
-            <label for="max-fit">Đến<input id="max-fit" type="number" min="0" max="100" inputmode="numeric"></label>
+            <legend>Điểm phù hợp (0–100)</legend>
+            <label for="min-fit">Từ<input id="min-fit" type="number" min="0" max="100" inputmode="numeric"
+              placeholder="0"></label>
+            <label for="max-fit">Đến<input id="max-fit" type="number" min="0" max="100" inputmode="numeric"
+              placeholder="100"></label>
           </fieldset>
           <div class="facet-filter" data-facet-filter>
             <span>Trình độ</span><details><summary>Trình độ</summary>
@@ -197,7 +202,7 @@
           <span class="ai-chat-icon" aria-hidden="true">✦</span>
           <label class="sr-only" for="ai-chat-question">Hỏi AI về danh sách</label>
           <input id="ai-chat-question" type="text" maxlength="300"
-            placeholder="Hỏi AI về hồ sơ, VD: ai từng làm Hồi sức?">
+            placeholder="Hỏi AI về hồ sơ">
           <input id="ai-chat-ask" type="button" class="primary" value="Hỏi AI">
           <div id="ai-chat-scope" class="chip" hidden></div>
         </div>
