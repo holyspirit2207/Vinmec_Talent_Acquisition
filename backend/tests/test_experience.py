@@ -206,12 +206,12 @@ def test_actual_reader_requires_submission_date_and_bounds_input():
 
 
 def test_actual_reader_skips_folding_when_no_date_digit_exists(monkeypatch):
-    monkeypatch.setattr(experience, "_actual_fold", lambda _text: (_ for _ in ()).throw(AssertionError))
+    monkeypatch.setattr(experience, "_fold", lambda _text: (_ for _ in ()).throw(AssertionError))
     assert read_actual_experience("synthetic text only", "2026-11-01", 2).total_months is None
 
 
 @pytest.mark.parametrize("text", ["từ tháng 3/2018 đến nay", "từ tháng 3/2018 đến nay"])
-def test_actual_fold_preserves_composed_and_decomposed_vietnamese_date_reading(text):
+def test_actual_reader_preserves_composed_and_decomposed_vietnamese_date_reading(text):
     assert read_actual_experience(text, "2026-11-01", 3).total_months == 105
 
 
@@ -233,3 +233,38 @@ def test_actual_reader_uses_twelve_month_allowance_and_bands(stated, months, ver
 def test_actual_reader_marks_missing_declaration_without_losing_total():
     result = read_actual_experience("01/2020 - 12/2020", "2026-11-01", None)
     assert (result.total_months, result.verdict) == (12, "Chưa khai số năm")
+
+
+@pytest.mark.parametrize("text", [
+    "tháng 3/2018 đến tháng 5/2020", "Tháng 03/2018 - Tháng 05/2020 BV A",
+    "thang 3/2018 den thang 5/2020", "March 2018 - May 2020", "Mar 2018 - 05/2020",
+])
+def test_actual_reader_reads_month_word_ranges(text):
+    assert read_actual_experience(text, "2026-11-01", 2).total_months == 27
+
+
+def test_actual_reader_reads_open_end_with_partial_accents():
+    assert read_actual_experience("03/2018 - hien tại", "2026-11-01", 8).total_months == 105
+
+
+@pytest.mark.parametrize("line", [
+    "Niên khoá 09/2015 - 06/2019", "Niên khóa 09/2015 - 06/2019", "Đao tạo 01/2019 - 12/2019",
+    "Thực tâp 01/2019 - 12/2019 BV A",
+])
+def test_actual_reader_excludes_study_lines_however_they_are_accented(line):
+    result = read_actual_experience("06/2022 - 06/2023 BV B\n" + line, "2026-11-01", 5)
+    assert result.total_months is None
+
+
+@pytest.mark.parametrize("text", ["18 - 22 BV A", "18–22 BV A", "18 đến 22 BV A", "18~22 BV A", "18 tới 22 BV A", "18 → 22 BV A", "18 -> 22 BV A", "từ 18 đến nay", "tu nam 18 den nam 22",
+    "18-22 Nam khoa BV A", "18-22 Cà Mau", "18-22 H. Củ Chi", "03-18 tại BV A", "năm 18 tại BV A"])
+def test_actual_reader_fails_closed_for_spaced_and_open_short_years(text):
+    assert read_actual_experience("01/2020 - 12/2020\n" + text, "2026-11-01", 2).total_months is None
+
+
+@pytest.mark.parametrize("text", [
+    "trực 10-15 bệnh nhân mỗi ca", "làm từ 7-17 giờ", "ca 7:00-17:00", "ca 8h30-17h",
+    "khoa Nội 1 - 12 bác sĩ", "quản lý 20 - 30 giường", "tổng 5 năm 10 tháng", "nhóm tuổi 18-60 tuổi",
+])
+def test_actual_reader_keeps_the_range_beside_ordinary_numbers(text):
+    assert read_actual_experience("01/2020 - 12/2020\n" + text, "2026-11-01", 1).total_months == 12

@@ -57,38 +57,37 @@ class ActualExperience:
 
 
 _FREE_MONTH = (r"(?:\d{1,2}[/.]\d{4}|\d{1,2}/\d{1,2}/\d{4}|t\s*\d{1,2}[/.]\d{4}|"
-    rf"(?:thang|tháng)\s+\d{{1,2}}[/.]\d{{4}}|{_MONTH_WORD}\s+\d{{4}})")
-_FREE_OPEN = r"(?:nay|hien\s+tai|hiện\s+tại|hien\s+nay|hiện\s+nay|now|present)"
-_FREE_TO = r"(?:-|–|—|den|đến|to)"
-_SHORT_DATE = r"(?:t\s*\d{1,2}[-/.]['’]?\d{2}|\d{1,2}[-/.]['’]?\d{2})"
-_NUMERIC_DATE = re.compile(r"\d{1,2}/\d{1,2}/\d{4}|t\s*\d{1,2}[/.]\d{4}|\d{1,2}[/.]\d{4}|"
-    rf"{_SHORT_DATE}|\b(?:19|20)\d{{2}}\b")
-_DIGITS = re.compile(r"\d+")
-_WORD_DATE = re.compile(rf"(?:t\s*\d{{1,2}}[/.]\d{{4}}|(?:thang|tháng)\s+\d{{1,2}}[/.]\d{{4}}|"
-    rf"{_MONTH_WORD}\s+\d{{4}})")
-_WORD_DATE_MARKERS = ("thang", "tháng", "jan", "feb", "mar", "apr", "may", "jun",
-    "jul", "aug", "sep", "oct", "nov", "dec")
-_RANGE_GAP = re.compile(rf"\s*{_FREE_TO}\s*")
-_OPEN_GAP = re.compile(rf"\s*{_FREE_TO}\s*(?:{_FREE_OPEN})\b")
+    rf"thang\s+\d{{1,2}}[/.]\d{{4}}|{_MONTH_WORD}\s+\d{{4}})")
+_FREE_OPEN = r"(?:nay|hien\s+tai|hien\s+nay|now|present)"
+_FREE_RANGE = re.compile(rf"(?P<start>{_FREE_MONTH})\s*(?:-|–|—|den|to)\s*"
+    rf"(?P<end>{_FREE_MONTH}|{_FREE_OPEN})")
+_YEAR_RANGE = re.compile(rf"(?<![/.])\b(?:19|20)\d{{2}}\s*(?:-|–|—|den|to)\s*"
+    rf"(?:(?:19|20)\d{{2}}|{_FREE_OPEN})\b")
+_DASH = r"[-–—]"
+# "10-15 bệnh nhân" or "7-17h" counts things or hours. Keep this list narrow: any other word fails closed.
+_NOT_A_COUNT = r"(?!h\b|\s*(?:%|(?:benh nhan|bn|gio|giuong|tuoi|luot|truong hop)\b))"
+# Two-digit years are date-like but never part of a readable range, so such text fails closed.
+# Keep each alternative starting with a character (look-behinds after it): Python scans that far faster.
+_SHORT_DATE = (r"(?:t\s*\d{1,2}[/.]\d{2}|\d{1,2}[/.]\d{2}|['’]\d{2}(?!\d)|"
+    rf"\d(?<![\d:]\d)(?<!\d[/.h]\d)(?:\d?{_DASH}|\d\s*(?:{_DASH}|[~→]|->|(?:den|toi|to)\b)\s*)\d{{2}}"
+    rf"(?!\d|[/.:h]\d){_NOT_A_COUNT}|"
+    # "năm 18", but not the length "5 năm 10 tháng".
+    r"n(?<=\bn)am\s+\d{2}(?!\d|\s*thang\b(?!\s*\d))|"
+    rf"\d(?<![\d:/.]\d)\d\s*(?:{_DASH}|den|to)\s*{_FREE_OPEN}\b)")
+_DATE_LIKE = re.compile(rf"{_FREE_MONTH}|{_SHORT_DATE}|(?:19(?<=\b19)|20(?<=\b20))\d{{2}}\b")
 _HAS_DIGIT = re.compile(r"[0-9]")
-_SHORT_YEAR = r"['’]?\d{2}"
-_SHORT_YEAR_TOKEN = rf"(?:{_SHORT_YEAR}\b|(?:nam|năm)\s+{_SHORT_YEAR}\b)"
-_SHORT_YEAR_RANGE = re.compile(rf"(?<!\d){_SHORT_YEAR_TOKEN}\s*{_FREE_TO}\s*{_SHORT_YEAR_TOKEN}")
-_SHORT_YEAR_HINT = re.compile(r"['’]|\b(?:nam|năm)\b")
-_COMBINING = re.compile(r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]+")
-_EXCLUDED_CONTEXT = re.compile(r"\b(?:hoc|học|dao tao|đào tạo|thuc tap|thực tập|thuc hanh|"
-    r"thực hành|sinh vien|sinh viên|tot nghiep|tốt nghiệp|nien khoa|niên khóa|cchn|study|"
-    r"training|internship|intern|practice|practicum|certificate|chung chi|chứng chỉ)\b")
+_EXCLUDED_CONTEXT = re.compile(
+    r"\b(?:hoc|dao tao|thuc tap|thuc hanh|sinh vien|tot nghiep|nien khoa|cchn|"
+    r"study|training|internship|intern|practice|practicum|certificate|chung chi)\b")
 _ACTUAL_CACHE: OrderedDict[tuple[bytes, str, str], ActualExperience] = OrderedDict()
 _ACTUAL_CACHE_SIZE = 20_000
 
 
 def _fold(value: str) -> str:
-    return _COMBINING.sub("", unicodedata.normalize("NFD", value).casefold()).replace("đ", "d")
-
-
-def _actual_fold(value: str) -> str:
-    return _fold(value) if not unicodedata.is_normalized("NFC", value) else value.casefold()
+    text = unicodedata.normalize("NFD", value).casefold()
+    # Look up each distinct character once: much faster than once per character on long summaries.
+    marks = {ord(char): None for char in set(text) if unicodedata.category(char) == "Mn"}
+    return text.translate(marks).replace("đ", "d")
 
 
 def _month(value: str, today: date, *, end: bool) -> tuple[int, int, bool] | None:
@@ -221,9 +220,9 @@ def _free_month(value: str, reference: date) -> tuple[int, int] | None:
     value = value.strip()
     if re.fullmatch(_FREE_OPEN, value):
         return reference.year, reference.month
-    if value.startswith("t") and not value.startswith(("thang ", "tháng ")):
+    if value.startswith("t") and not value.startswith("thang "):
         value = value[1:].strip()
-    if value.startswith(("thang ", "tháng ")):
+    if value.startswith("thang "):
         value = value[6:]
     parts = re.split(r"[/.]", value)
     try:
@@ -255,65 +254,41 @@ def _read_actual(text: str, reference_iso: str, stated_text: str) -> ActualExper
         return ActualExperience(None, "Không đủ mốc thời gian", ())
     if len(text) > MAX_TEXT_LENGTH:
         return ActualExperience(None, "Không đủ mốc thời gian", ())
-    normalized = _actual_fold(text)
+    normalized = _fold(text)
     ranges: list[tuple[int, int, ExperienceRange]] = []
     saw_date = False
-    for sentence in normalized.replace(";", "\n").splitlines():
+    for sentence in re.split(r"[\n;]+", normalized):
+        dated = list(_DATE_LIKE.finditer(sentence))
         if not sentence.strip():
             continue
-        tokens = []
-        covered = 0
-        for digits in _DIGITS.finditer(sentence):
-            start = digits.start() - 1 if digits.start() and sentence[digits.start() - 1] == "t" \
-                else digits.start()
-            if start < covered:
-                continue
-            token = _NUMERIC_DATE.match(sentence, start)
-            if token is not None:
-                tokens.append(token)
-                covered = token.end()
-        if not tokens and any(marker in sentence for marker in _WORD_DATE_MARKERS):
-            words = list(_WORD_DATE.finditer(sentence))
-            tokens = [token for token in tokens if not any(word.start() <= token.start()
-                and token.end() <= word.end() for word in words)]
-            tokens.extend(words)
-            tokens.sort(key=lambda token: token.start())
-        if tokens and _EXCLUDED_CONTEXT.search(sentence):
+        matches = list(_FREE_RANGE.finditer(sentence))
+        if dated and _EXCLUDED_CONTEXT.search(sentence):
             return ActualExperience(None, "Không đủ mốc thời gian", ())
-        if ("'" in sentence or "’" in sentence or "nam" in sentence or "năm" in sentence) \
-                and _SHORT_YEAR_RANGE.search(sentence):
+        match_index = 0
+        for token in dated:
+            while match_index < len(matches) and matches[match_index].end() <= token.start():
+                match_index += 1
+            if match_index == len(matches) or matches[match_index].start() > token.start() \
+                    or token.end() > matches[match_index].end():
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
+        if _YEAR_RANGE.search(sentence):
             return ActualExperience(None, "Không đủ mốc thời gian", ())
-        index = 0
-        while index < len(tokens):
-            token = tokens[index]
-            start = _free_month(token.group(), reference)
-            if start is None:
-                return ActualExperience(None, "Không đủ mốc thời gian", ())
-            gap = sentence[token.end():tokens[index + 1].start()] if index + 1 < len(tokens) \
-                else sentence[token.end():]
-            if _OPEN_GAP.match(gap):
-                finish = reference.year, reference.month
-                end_open = True
-            elif index + 1 < len(tokens) and _RANGE_GAP.fullmatch(gap):
-                finish = _free_month(tokens[index + 1].group(), reference)
-                if finish is None:
-                    return ActualExperience(None, "Không đủ mốc thời gian", ())
-                end_open = False
-                index += 1
-            else:
-                return ActualExperience(None, "Không đủ mốc thời gian", ())
+        for match in matches:
             saw_date = True
+            start = _free_month(match["start"], reference)
+            finish = _free_month(match["end"], reference)
+            if start is None or finish is None:
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
             start_index = start[0] * 12 + start[1] - 1
             end_index = finish[0] * 12 + finish[1] - 1
             if end_index < start_index:
                 return ActualExperience(None, "Không đủ mốc thời gian", ())
             ranges.append((start_index, end_index, ExperienceRange(
                 f"{start[0]:04d}-{start[1]:02d}",
-                None if end_open else f"{finish[0]:04d}-{finish[1]:02d}")))
-            index += 1
+                None if re.fullmatch(_FREE_OPEN, match["end"]) else f"{finish[0]:04d}-{finish[1]:02d}")))
     if not saw_date:
         return ActualExperience(None, "Không đủ mốc thời gian", ())
-    ordered = sorted(ranges, key=lambda item: item[:2])
+    ordered = sorted(ranges, key=lambda item: item[:2])  # at most a few hundred: input is capped
     merged: list[list[int]] = []
     for start, finish, _period in ordered:
         if merged and start <= merged[-1][1] + 1:
