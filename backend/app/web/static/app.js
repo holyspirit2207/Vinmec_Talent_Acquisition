@@ -402,7 +402,9 @@ function updateFacetSummary(control) {
   const summary = control.closest("details").querySelector("summary");
   const label = control.getAttribute("aria-label");
   const count = control.querySelectorAll("input:checked").length;
-  summary.textContent = `${label}${count ? ` (${count} đã chọn)` : ""}`;
+  // The group name is the visible label above; the box says what is picked.
+  summary.textContent = count ? `${label} (${count} đã chọn)` : `Tất cả`;
+  summary.setAttribute("aria-label", `${label}: ${count ? `${count} đã chọn` : "tất cả"}`);
 }
 
 function activeAdvancedFilterCount() {

@@ -933,7 +933,9 @@ button:disabled {
 }
 
 .facet-filter > span {
-  display: none;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--ink-2);
 }
 
 .facet-filter summary {
@@ -2255,4 +2257,12 @@ small { font-size: var(--fs-xs); }
   .intent-form input[type="text"] { flex: 1 1 auto; min-height: 44px; }
   .intent-form input[type="button"] { flex: none; padding: 0 16px; }
   .source #retention-state, .source #updated-at { display: none; }
+}
+
+@media (max-width: 860px), (max-height: 500px) {
+  /* Short screens: the upload summary is one compact row so candidates come sooner. */
+  .source .tag { display: none; }
+  .source { padding: 10px 12px; gap: 8px; }
+  .source #source-counts { font-size: var(--fs-sm); }
+  .ai-list-chat { padding: 8px 10px; }
 }
