@@ -27,7 +27,8 @@ def calculate_fit_estimate(criteria: Sequence[Mapping[str, object]],
         evidence = rating_item.get("evidence", {})
         rows.append({"id": identifier, "label": criterion["label"], "weight": weight,
             "rating": rating, "quote": evidence.get("text", "") if rating != "unknown" else ""})
-    coverage = known_weight / 100
+    total = sum(criterion["weight"] for criterion in criteria) or 100
+    coverage = known_weight / total
     percent = round(100 * weighted / known_weight) if coverage >= 0.6 else None
     return {"percent": percent, "coverage": coverage,
         "reason": None if percent is not None else "Chưa đủ dữ liệu", "criteria": rows}

@@ -1,6 +1,7 @@
 """Pure document typing and configurable candidate completeness rules."""
 from __future__ import annotations
 import json
+from functools import lru_cache
 import os
 from pathlib import Path
 import re
@@ -52,26 +53,53 @@ def _has_protected_trait(value: str) -> bool:
         text = re.sub(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", " ", text)
     return _has_term(text, "suc khoe") or _has_term(text, "health")
 
+@lru_cache(maxsize=65536)
+def document_kind(filename: str) -> str:
+    """Document type from a file name; cached because the same names repeat on every request."""
+    name = fold(filename)
+    if "cv" in name or "curriculum vitae" in name: return "cv"
+    if any(x in name for x in ("bang cap", "bang tot nghiep", "degree")): return "degree"
+    if any(x in name for x in ("chung chi hanh nghe", "giay phep hanh nghe", "cchn")): return "practising_certificate"
+    if any(x in name for x in ("suc khoe", "health certificate")): return "health_certificate"
+    if any(x in name for x in ("thu gioi thieu", "thu tien cu", "recommendation letter")): return "recommendation_letter"
+    return "unmatched"
+
 def type_documents(filenames: list[str]) -> dict[str, list[str]]:
     # Keep the legacy empty-bucket shape; new buckets appear when matched.
     typed = {name: [] for name in ("cv", "degree", "practising_certificate", "unmatched")}
     for filename in filenames:
-        name = fold(filename)
-        if "cv" in name or "curriculum vitae" in name: kind = "cv"
-        elif any(x in name for x in ("bang cap", "bang tot nghiep", "degree")): kind = "degree"
-        elif any(x in name for x in ("chung chi hanh nghe", "giay phep hanh nghe", "cchn")): kind = "practising_certificate"
-        elif any(x in name for x in ("suc khoe", "health certificate")): kind = "health_certificate"
-        elif any(x in name for x in ("thu gioi thieu", "thu tien cu", "recommendation letter")): kind = "recommendation_letter"
-        else: kind = "unmatched"
-        typed.setdefault(kind, []).append(filename)
+        typed.setdefault(document_kind(filename), []).append(filename)
     return typed
+
+# Criteria with a kind are computed in code for the list score; without one they stay AI-rated.
+FIT_KINDS = {"ai": (), "experience_years": ("target_years",), "education": ("target_level",),
+    "licence": (), "major_keywords": ("keywords",), "document": ("document",)}
+
+def _valid_kind_params(item: dict) -> bool:
+    kind = item.get("kind", "ai")
+    if kind == "experience_years":
+        return type(item["target_years"]) is int and 1 <= item["target_years"] <= 40
+    if kind == "education":
+        return item["target_level"] in EDUCATION_LEVELS
+    if kind == "major_keywords":
+        words = item["keywords"]
+        return (isinstance(words, list) and 1 <= len(words) <= 12 and all(isinstance(word, str)
+            and 1 <= len(word.strip()) <= 40 and not _has_protected_trait(word) for word in words))
+    if kind == "document":
+        return item["document"] in DOCUMENT_TYPES
+    return kind in FIT_KINDS
 
 def _fit_criteria(value: object) -> tuple[Mapping, ...]:
     if not isinstance(value, list) or not 1 <= len(value) <= 8:
         raise CompletenessConfigError("fit_invalid")
     criteria, identifiers, total = [], set(), 0
     for item in value:
-        if not isinstance(item, dict) or set(item) != {"id", "label", "description", "weight"}:
+        if isinstance(item, dict) and not isinstance(item.get("kind", "ai"), str):
+            raise CompletenessConfigError("fit_invalid")
+        if not isinstance(item, dict) or set(item) != {"id", "label", "description", "weight",
+                *(("kind", *FIT_KINDS.get(item.get("kind"), ("?",))) if "kind" in item else ())}:
+            raise CompletenessConfigError("fit_invalid")
+        if not _valid_kind_params(item):
             raise CompletenessConfigError("fit_invalid")
         identifier, label = item["id"], item["label"]
         description, weight = item["description"], item["weight"]
@@ -85,7 +113,8 @@ def _fit_criteria(value: object) -> tuple[Mapping, ...]:
         if _has_protected_trait(label) or _has_protected_trait(description):
             raise CompletenessConfigError("fit_protected_trait")
         identifiers.add(identifier); total += weight
-        criteria.append(MappingProxyType(dict(item)))
+        criteria.append(MappingProxyType({key: tuple(v) if isinstance(v, list) else v
+            for key, v in item.items()}))
     if total != 100:
         raise CompletenessConfigError("fit_weights_not_100")
     return tuple(criteria)
@@ -144,14 +173,15 @@ def load_rules(data_dir: Path | str, stored: bytes | None = None) -> Mapping:
                     overrides = validate_rules(json.load(handle))
         else:
             overrides = validate_rules(json.loads(stored.decode("utf-8")))
-        return MappingProxyType({"blocks": MappingProxyType({**defaults["blocks"], **overrides["blocks"]}), "positions": overrides["positions"], "aliases": overrides["aliases"]})
+        return MappingProxyType({"blocks": MappingProxyType({**defaults["blocks"], **overrides["blocks"]}), "positions": overrides["positions"], "aliases": overrides["aliases"],
+            "pending_blocks": frozenset(defaults["blocks"]) - frozenset(overrides["blocks"])})
     except CompletenessConfigError: raise
     except (OSError, UnicodeError, json.JSONDecodeError, TypeError): raise CompletenessConfigError()
 
 def serializable_rules(rules: Mapping) -> dict:
     def unpack(rule):
         value = {"required": list(rule["required"]), "optional": list(rule["optional"]), "min_experience_years": rule["min_experience_years"], "min_education": rule["min_education"]}
-        if "fit_criteria" in rule: value["fit_criteria"] = [dict(item) for item in rule["fit_criteria"]]
+        if "fit_criteria" in rule: value["fit_criteria"] = [{key: list(v) if isinstance(v, tuple) else v for key, v in item.items()} for item in rule["fit_criteria"]]
         return value
     return {"blocks": {k: unpack(v) for k, v in rules["blocks"].items()}, "positions": {k: unpack(v) for k, v in rules["positions"].items()}, "aliases": dict(rules["aliases"])}
 
@@ -173,6 +203,10 @@ def resolve_rule(rules: Mapping, block: str, position: str) -> Mapping | None:
     rule = rules["positions"].get(canonical) or blocks.get(block) or (blocks.get(canonical) if canonical else None)
     kind = block_kind(block) if rule is None else None
     return rule if rule is not None else (blocks.get(kind) if kind else None)
+
+def rule_is_default(rules: Mapping, rule: Mapping | None) -> bool:
+    """True when the rule is a shipped default still waiting for HR confirmation."""
+    return rule is not None and any(rules["blocks"].get(key) is rule for key in rules.get("pending_blocks", ()))
 
 def completeness(block: str, position: str, filenames: list[str], rules: Mapping) -> dict:
     rule = resolve_rule(rules, block, position)

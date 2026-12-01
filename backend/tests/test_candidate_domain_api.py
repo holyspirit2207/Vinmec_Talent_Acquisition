@@ -101,7 +101,7 @@ def test_api_defaults_and_exact_item_keys(tmp_path):
     assert set(body["items"][0]) == {"code", "name", "khoi", "position", "department",
         "years_experience", "actual_experience", "file_count", "doc_status", "cv_evaluation", "doc_done",
         "doc_total", "needs", "fit", "ai_fit", "area", "distance_km"}
-    assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown", "criteria"}
+    assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown", "level", "coverage", "criteria"}
 
 
 def test_actual_experience_list_filter_and_detail_are_derived_without_summary_leak(tmp_path):
@@ -183,15 +183,21 @@ def test_fit_sort_filter_are_before_pagination_stable_and_null_last(tmp_path):
     api, session, data = _client(tmp_path, records)
     (data / "completeness_rules.json").write_text(json.dumps({"blocks": {}, "positions": {
         "A": {"required": [], "optional": [], "min_experience_years": 2,
-            "min_education": None}}, "aliases": {}}))
+            "min_education": None, "fit_criteria": [{"id": "experience", "label": "Kinh nghiệm",
+                "description": "", "weight": 100, "kind": "experience_years",
+                "target_years": 4}]}}, "aliases": {}}))
 
+    # 3/4 years = 75 (Cao); 1 year fails the 2-year must-have (25, Chưa đạt); UV-4 has no rule.
     descending = _get(api, session, sort="fit_desc", page=1, page_size=2).json()
     assert [item["code"] for item in descending["items"]] == ["UV-00001", "UV-00003"]
     assert descending["total"] == 4
+    everything = _get(api, session, sort="fit_desc").json()
+    assert [item["code"] for item in everything["items"]] == [
+        "UV-00001", "UV-00003", "UV-00004", "UV-00002"]
     ascending = _get(api, session, sort="fit_asc").json()
     assert [item["code"] for item in ascending["items"]] == [
         "UV-00002", "UV-00001", "UV-00003", "UV-00004"]
-    filtered = _get(api, session, min_fit=80).json()
+    filtered = _get(api, session, min_fit=70).json()
     assert [item["code"] for item in filtered["items"]] == ["UV-00001", "UV-00003"]
 
 

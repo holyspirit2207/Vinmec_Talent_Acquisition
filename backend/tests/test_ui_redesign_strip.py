@@ -38,13 +38,13 @@ def test_every_demo_list_criterion_matches_detail_without_reason(tmp_path):
     for item in items:
         detail = api.get(f"/api/candidates/{item['code']}",
             params={"session_id": settings.demo_session_id}).json()
-        expected = [{key: criterion[key] for key in ("id", "label", "status")}
-            for criterion in detail["fit"]["criteria"]]
+        keys = ("id", "label", "status", "group", "weight")
+        expected = [{key: criterion[key] for key in keys} for criterion in detail["fit"]["criteria"]]
         assert item["fit"]["criteria"] == expected
-        assert all(set(criterion) == {"id", "label", "status"}
-            for criterion in item["fit"]["criteria"])
-        assert {key: item["fit"][key] for key in ("percent", "met", "known", "unknown")} == {
-            key: detail["fit"][key] for key in ("percent", "met", "known", "unknown")}
+        assert all(set(criterion) == set(keys) for criterion in item["fit"]["criteria"])
+        summary = ("percent", "met", "known", "unknown", "level", "coverage")
+        assert {key: item["fit"][key] for key in summary} == {
+            key: detail["fit"][key] for key in summary}
         assert all("reason" in criterion for criterion in detail["fit"]["criteria"])
 
 

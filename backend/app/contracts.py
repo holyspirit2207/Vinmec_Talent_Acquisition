@@ -57,17 +57,25 @@ DocumentType = Literal["cv", "degree", "practising_certificate", "health_certifi
     "recommendation_letter"]
 
 
+FitLevel = Literal["cao", "trung_binh", "thap", "thieu_du_lieu", "chua_dat"]
+
+
 class CandidateFitSummaryCriterion(FrozenModel):
     id: str
     label: str
-    status: Literal["met", "not_met", "unknown"]
+    status: Literal["met", "partly", "not_met", "unknown", "not_applicable"]
+    group: Literal["must", "bonus"] = "must"
+    weight: int | None = Field(default=None, ge=1, le=100)
 
 
 class CandidateFitSummary(FrozenModel):
+    """Code-computed fit: `percent` is the weighted bonus score, never an AI value."""
     percent: int | None = Field(default=None, ge=0, le=100)
     met: int = Field(ge=0)
     known: int = Field(ge=0)
     unknown: int = Field(ge=0)
+    level: FitLevel = "thieu_du_lieu"
+    coverage: int = Field(default=0, ge=0, le=100)
     criteria: tuple[CandidateFitSummaryCriterion, ...] = ()
 
 
@@ -83,6 +91,7 @@ class CandidateActualExperience(FrozenModel):
 
 class CandidateFitCriterion(CandidateFitSummaryCriterion):
     reason: str
+    credit: float | None = Field(default=None, ge=0, le=1)
 
 
 class CandidateFitDetail(CandidateFitSummary):
@@ -143,6 +152,13 @@ class CandidatePositionCounts(FrozenModel):
     counts: dict[str, int]
 
 
+class CandidateCriterionFacet(FrozenModel):
+    id: str
+    label: str
+    group: Literal["must", "bonus"]
+    counts: dict[str, int]
+
+
 class CandidateListResponse(FrozenModel):
     items: list[CandidateListItem]
     total: int = Field(ge=0)
@@ -151,6 +167,9 @@ class CandidateListResponse(FrozenModel):
     facets: CandidateFacets
     counts: CandidateCounts
     evaluation_counts: CandidateEvaluationCounts
+    level_counts: dict[str, int] = Field(default_factory=dict)
+    criteria_facets: list[CandidateCriterionFacet] = Field(default_factory=list)
+    rules_pending: bool = False
 
 
 class CandidateDetailFile(FrozenModel):

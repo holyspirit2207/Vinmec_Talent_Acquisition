@@ -132,7 +132,9 @@ def _prepared(body, request: Request):
 def _criteria(record: dict, rules_store) -> tuple[object, ...]:
     rules = rules_store.load()
     rule = resolve_rule(rules, record.get("block", ""), record.get("position", ""))
-    return tuple(rule.get("fit_criteria", ())) if rule else ()
+    # Only AI-rated criteria go to the model; kinds computed in code never reach it.
+    return tuple(item for item in rule.get("fit_criteria", ())
+        if item.get("kind", "ai") == "ai") if rule else ()
 
 
 def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source):
