@@ -2266,3 +2266,4 @@ small { font-size: var(--fs-xs); }
   .source #source-counts { font-size: var(--fs-sm); }
   .ai-list-chat { padding: 8px 10px; }
 }
+.progress-muted { opacity: .35; filter: grayscale(1); }

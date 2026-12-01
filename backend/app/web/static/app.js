@@ -417,7 +417,8 @@ function activeAdvancedFilterCount() {
 }
 
 function updateAdvancedFilterCount() {
-  byId("advanced-filter-toggle").value = `Bộ lọc (${activeAdvancedFilterCount() + selectedLevels.size})`;
+  // The button counts the same filters the chips show, so the two never disagree.
+  byId("advanced-filter-toggle").value = `Bộ lọc (${activeFilterChips().length})`;
   byId("reset-filters").hidden = !(
     byId("q").value || byId("position").value || byId("fit-sort").value || activeAdvancedFilterCount()
     || selectedLevels.size
@@ -1501,6 +1502,7 @@ function renderFit(fit) {
   byId("detail-fit-summary").textContent = fitSummaryText(value);
   byId("detail-fit-percent").textContent = value.percent === null ? "—" : String(value.percent);
   byId("detail-fit-percent").classList.toggle("score-muted", level === "chua_dat");
+  byId("detail-fit-progress").classList.toggle("progress-muted", level === "chua_dat");
   if (level === "chua_dat") {
     const failed = (value.criteria || []).filter((item) => item.group === "must" && item.status === "not_met")
       .map((item) => item.label);
