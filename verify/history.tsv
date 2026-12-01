@@ -22,3 +22,19 @@ ts	id	event	commit	hash	note	result
 2026-12-01T05:37:06Z	waived-backend-app-web-rules-api-py	waive	99df1ce		adds pending_blocks to a read response; pass-through	waived
 2026-12-01T05:37:06Z	waived-backend-app-web-static-app-js	waive	99df1ce		UI glue over the API; behaviour checked by the UI tests, Node harness tests and screen runs	waived
 2026-12-01T05:37:14Z	list-counts	run	1da4694	9f7d828586425a1a	exit 0, 2.2 s	holds
+2026-12-01T06:05:01Z	fit-protected	run	a5bc5ed	3a63108251283c64	exit 0, 2.7 s	holds
+2026-12-01T06:05:04Z	fit-score	run	a5bc5ed	3a63108251283c64	exit 0, 1.1 s	holds
+2026-12-01T06:05:05Z	fit-ranges	run	a5bc5ed	3a63108251283c64	exit 0, 1 s	holds
+2026-12-01T06:05:06Z	fit-pure	run	a5bc5ed	3a63108251283c64	exit 0, 1.6 s	holds
+2026-12-01T06:05:08Z	fit-rules	run	a5bc5ed	3a63108251283c64	exit 0, 0.7 s	holds
+2026-12-01T06:05:08Z	fit-liveness	run	a5bc5ed	02ce19ede69a1f59	exit 0, 4.3 s	holds
+2026-12-01T06:05:13Z	intent-safe	run	a5bc5ed	ad71c8517220e345	exit 0, 0.9 s	holds
+2026-12-01T06:05:13Z	list-counts	run	a5bc5ed	28c3e0056229db23	exit 0, 2.2 s	holds
+2026-12-01T06:05:16Z	fit-protected	sync	a5bc5ed	3a63108251283c64	read a5bc5ed: fit_basic adds code_weight (sum of code criterion weights) to the result; score, coverage, level and inputs unchanged; check re-run green	holds
+2026-12-01T06:05:16Z	fit-score	sync	a5bc5ed	3a63108251283c64	read a5bc5ed: fit_basic adds code_weight (sum of code criterion weights) to the result; score, coverage, level and inputs unchanged; check re-run green	holds
+2026-12-01T06:05:16Z	fit-ranges	sync	a5bc5ed	3a63108251283c64	read a5bc5ed: fit_basic adds code_weight (sum of code criterion weights) to the result; score, coverage, level and inputs unchanged; check re-run green	holds
+2026-12-01T06:05:16Z	fit-pure	sync	a5bc5ed	3a63108251283c64	read a5bc5ed: fit_basic adds code_weight (sum of code criterion weights) to the result; score, coverage, level and inputs unchanged; check re-run green	holds
+2026-12-01T06:05:16Z	fit-rules	sync	a5bc5ed	3a63108251283c64	read a5bc5ed: fit_basic adds code_weight (sum of code criterion weights) to the result; score, coverage, level and inputs unchanged; check re-run green	holds
+2026-12-01T06:05:16Z	fit-liveness	sync	a5bc5ed	02ce19ede69a1f59	read a5bc5ed: fit_basic adds code_weight (sum of code criterion weights) to the result; score, coverage, level and inputs unchanged; check re-run green	holds
+2026-12-01T06:05:16Z	intent-safe	sync	a5bc5ed	ad71c8517220e345	read a5bc5ed: provider now returns notes and handles exclusion words; validator accepts an optional notes list (<=4 strings, <=200 chars); allow-list and refusals unchanged; check re-run green	holds
+2026-12-01T06:05:17Z	list-counts	sync	a5bc5ed	28c3e0056229db23	read a5bc5ed: candidates_api adds code_weight to the fit summary only; counting code unchanged; tests re-run green	holds
