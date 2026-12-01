@@ -137,7 +137,7 @@ def _must_experience(years: float | None, minimum: int) -> FitCriterion:
 
 
 def _must_licence(state: str | None) -> FitCriterion:
-    label = "Điều kiện hành nghề"
+    label = "CCHN (khai)"
     if state == "co":
         return FitCriterion("practising_licence", label, "met", "Đã có CCHN")
     if state == "dang_lam":
@@ -226,10 +226,10 @@ def calculate_fit(record: Mapping, rule: Mapping | None,
     for kind in required:
         present = bool(typed.get(kind))
         if kind == "practising_certificate" and licence == "khong_yeu_cau" and not present:
-            criteria.append(FitCriterion(f"document_{kind}", DOCUMENT_LABELS[kind],
+            criteria.append(FitCriterion(f"document_{kind}", f"{DOCUMENT_LABELS[kind]} (tệp)",
                 "not_applicable", "Ứng viên khai vị trí không yêu cầu CCHN"))
             continue
-        criteria.append(FitCriterion(f"document_{kind}", DOCUMENT_LABELS[kind],
+        criteria.append(FitCriterion(f"document_{kind}", f"{DOCUMENT_LABELS[kind]} (tệp)",
             "met" if present else "not_met", "Đã nộp" if present else "Chưa nộp"))
 
     code_items = [item for item in rule.get("fit_criteria", ()) if item.get("kind", "ai") != "ai"]

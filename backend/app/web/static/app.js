@@ -505,7 +505,7 @@ function renderFitLevels(counts = {}, total = 0) {
   const all = make("button", undefined, "level-chip all");
   all.type = "button";
   all.setAttribute("aria-pressed", String(!selectedLevels.size));
-  all.append(make("span", "Tất cả mức"),
+  all.append(make("span", "Tất cả"),
     make("strong", String(Object.values(counts).reduce((sum, value) => sum + value, 0) || total)));
   all.addEventListener("click", () => { selectedLevels.clear(); reloadFromFilters(); });
   container.replaceChildren(all, ...fitLevels.map(([value, label, type]) => {
@@ -943,7 +943,8 @@ function renderEvaluationEditor(id, item, quickViewValue) {
 
 function renderQuickView(item) {
   byId("quick-view-heading").textContent = item.name;
-  byId("quick-view-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
+  byId("quick-view-avatar").textContent = (item.name.trim().split(/\s+/)
+    .filter((word) => /^\p{L}/u.test(word)).pop() || "?").charAt(0).toUpperCase();
   byId("quick-view-meta").textContent =
     `${item.code} · ${detailValue(item.position)} · ${detailValue(item.khoi)}`;
 
@@ -1029,7 +1030,8 @@ async function openQuickView(item, row, trigger) {
   const listLayout = document.querySelector(".candidate-list-layout");
   if (listLayout) listLayout.classList.add("panel-open");
   byId("quick-view-heading").textContent = `Đang tải ${item.name}`;
-  byId("quick-view-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
+  byId("quick-view-avatar").textContent = (item.name.trim().split(/\s+/)
+    .filter((word) => /^\p{L}/u.test(word)).pop() || "?").charAt(0).toUpperCase();
   byId("quick-view-meta").textContent = item.code;
   byId("quick-view-content").hidden = true;
   byId("quick-view-status").textContent = "Đang tải…";
@@ -1148,7 +1150,8 @@ function renderList(data) {
 
     const person = make("div", undefined, "person");
     // Vietnamese given names come last: "Trần Minh Nam" → "N".
-    const initial = item.name.trim().split(/\s+/).pop().charAt(0).toUpperCase() || "?";
+    const words = item.name.trim().split(/\s+/).filter((word) => /^\p{L}/u.test(word));
+    const initial = (words.pop() || "?").charAt(0).toUpperCase();
     const avatar = make("span", initial, "avatar");
     const meta = make("span");
     meta.append(make("strong", item.name), make("small", item.code));
@@ -1197,9 +1200,10 @@ function renderList(data) {
     if (level === "chua_dat") {
       // A high score next to a failed must-have reads as a contradiction: name what is missing.
       head.firstChild.classList.add("score-muted");
-      const failed = criteria.filter((criterion) => criterion.group === "must" && criterion.status === "not_met")
-        .map((criterion) => criterion.label);
-      fitValue.append(make("small", `Thiếu: ${failed.join(", ")}`, "fit-reason"));
+      // Missing files already show in the Hồ sơ column; name only the other failed must-haves.
+      const failed = criteria.filter((criterion) => criterion.group === "must" && criterion.status === "not_met"
+        && !criterion.id.startsWith("document_")).map((criterion) => criterion.label);
+      if (failed.length) fitValue.append(make("small", `Chưa đạt: ${failed.join(", ")}`, "fit-reason"));
     }
     fitValue.title = fit.percent === null || fit.percent === undefined
       ? (criteria.length ? `Chưa đủ dữ liệu: mới biết ${fit.coverage}% trọng số` : "Chưa có tiêu chí cho vị trí này")
@@ -1247,8 +1251,19 @@ function renderList(data) {
   if (emptyAction) emptyAction.parentNode.removeChild(emptyAction);
   byId("empty-state").hidden = Boolean(data.items.length);
   byId("pager").replaceChildren();
+  // With data loaded, an empty list means the filters exclude everyone: offer to clear them.
+  const filtered = !data.items.length && typeof uploadSessionId !== "undefined" && uploadSessionId;
+  const emptyTitle = byId("empty-state").querySelector?.("strong");
+  const emptyText = byId("empty-state").querySelector?.("span");
+  if (emptyTitle && emptyText) {
+    emptyTitle.textContent = filtered ? "Không có ứng viên khớp bộ lọc" : "Chưa có ứng viên";
+    emptyText.textContent = filtered ? "Bỏ bớt bộ lọc ở trên, hoặc xoá tất cả để xem lại toàn bộ danh sách."
+      : "Hãy tải dữ liệu tổng hợp để bắt đầu.";
+  }
   if (!data.items.length) {
-    byId("empty-state").append(button("Tải dữ liệu lên", "empty-action", openDialog, "primary"));
+    byId("empty-state").append(filtered
+      ? button("Xoá bộ lọc", "empty-action", () => byId("reset-filters").click(), "primary")
+      : button("Tải dữ liệu lên", "empty-action", openDialog, "primary"));
   }
 
   const pages = Math.max(1, Math.ceil(data.total / data.page_size));
@@ -2159,6 +2174,8 @@ async function loadCandidates(preserveQuickView = false) {
   if (byId("fit-sort").value) params.set("sort", byId("fit-sort").value);
   if (byId("min-fit").value) params.set("min_fit", byId("min-fit").value);
 
+  const listCard = byId("candidate-rows").closest(".list-card");
+  listCard?.setAttribute("aria-busy", "true");
   try {
     const data = await json(`/api/candidates?${params}`);
     if (aiChatFilterCodes) {
@@ -2192,6 +2209,8 @@ async function loadCandidates(preserveQuickView = false) {
     }
     if (preserveQuickView) throw error;
     renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
+  } finally {
+    listCard?.removeAttribute("aria-busy");
   }
 }
 

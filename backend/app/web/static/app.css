@@ -2103,8 +2103,8 @@ main { padding: 18px 28px 26px; }
 
 .fit-levels { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
 .level-chip {
-  gap: 8px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 10px;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--ink-2);
@@ -2218,4 +2218,19 @@ small { font-size: var(--fs-xs); }
 @media (max-width: 860px) {
   .quick-filters { -webkit-mask-image: linear-gradient(90deg, black 85%, transparent);
     mask-image: linear-gradient(90deg, black 85%, transparent); }
+}
+
+.list-card[aria-busy="true"] .table-scroll { opacity: .55; transition: opacity 150ms ease-out; }
+.table-scroll { transition: opacity 150ms ease-out; }
+.level-chip, .filter-chip, .intent-form {
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+}
+.level-chip:hover:not([aria-pressed="true"]) { border-color: var(--primary); color: var(--ink); }
+.level-chip:focus-visible, .filter-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.detail-head .crumb a { text-decoration: none; }
+.detail-head .crumb a:hover { text-decoration: underline; }
+#source-counts a { color: var(--primary); text-decoration: none; border-bottom: 1px dashed currentColor; }
+@media (prefers-reduced-motion: reduce) {
+  .list-card[aria-busy="true"] .table-scroll, .table-scroll,
+  .level-chip, .filter-chip, .intent-form { transition: none; }
 }
