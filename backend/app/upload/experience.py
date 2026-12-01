@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from collections import OrderedDict
+from hashlib import sha256
 import re
 import unicodedata
 
@@ -46,9 +48,46 @@ class ExperienceComparison:
     statuses: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ActualExperience:
+    """A cautious, display-only reading of date ranges embedded in free text."""
+    total_months: int | None
+    verdict: str
+    periods: tuple[ExperienceRange, ...]
+
+
+_FREE_MONTH = (r"(?:\d{1,2}[/.]\d{4}|\d{1,2}/\d{1,2}/\d{4}|t\s*\d{1,2}[/.]\d{4}|"
+    rf"thang\s+\d{{1,2}}[/.]\d{{4}}|{_MONTH_WORD}\s+\d{{4}})")
+_FREE_OPEN = r"(?:nay|hien\s+tai|hien\s+nay|now|present)"
+_FREE_RANGE = re.compile(rf"(?P<start>{_FREE_MONTH})\s*(?:-|–|—|den|to)\s*"
+    rf"(?P<end>{_FREE_MONTH}|{_FREE_OPEN})")
+_YEAR_RANGE = re.compile(rf"(?<![/.])\b(?:19|20)\d{{2}}\s*(?:-|–|—|den|to)\s*"
+    rf"(?:(?:19|20)\d{{2}}|{_FREE_OPEN})\b")
+_DASH = r"[-–—]"
+# "10-15 bệnh nhân" or "7-17h" counts things or hours. Keep this list narrow: any other word fails closed.
+_NOT_A_COUNT = r"(?!h\b|\s*(?:%|(?:benh nhan|bn|gio|giuong|tuoi|luot|truong hop)\b))"
+# Two-digit years are date-like but never part of a readable range, so such text fails closed.
+# Keep each alternative starting with a character (look-behinds after it): Python scans that far faster.
+_SHORT_DATE = (r"(?:t\s*\d{1,2}[/.]\d{2}|\d{1,2}[/.]\d{2}|['’]\d{2}(?!\d)|"
+    rf"\d(?<![\d:]\d)(?<!\d[/.h]\d)(?:\d?{_DASH}|\d\s*(?:{_DASH}|[~→]|->|(?:den|toi|to)\b)\s*)\d{{2}}"
+    rf"(?!\d|[/.:h]\d){_NOT_A_COUNT}|"
+    # "năm 18", but not the length "5 năm 10 tháng".
+    r"n(?<=\bn)am\s+\d{2}(?!\d|\s*thang\b(?!\s*\d))|"
+    rf"\d(?<![\d:/.]\d)\d\s*(?:{_DASH}|den|to)\s*{_FREE_OPEN}\b)")
+_DATE_LIKE = re.compile(rf"{_FREE_MONTH}|{_SHORT_DATE}|(?:19(?<=\b19)|20(?<=\b20))\d{{2}}\b")
+_HAS_DIGIT = re.compile(r"[0-9]")
+_EXCLUDED_CONTEXT = re.compile(
+    r"\b(?:hoc|dao tao|thuc tap|thuc hanh|sinh vien|tot nghiep|nien khoa|cchn|"
+    r"study|training|internship|intern|practice|practicum|certificate|chung chi)\b")
+_ACTUAL_CACHE: OrderedDict[tuple[bytes, str, str], ActualExperience] = OrderedDict()
+_ACTUAL_CACHE_SIZE = 20_000
+
+
 def _fold(value: str) -> str:
-    return "".join(char for char in unicodedata.normalize("NFD", value).casefold()
-        if unicodedata.category(char) != "Mn").replace("đ", "d")
+    text = unicodedata.normalize("NFD", value).casefold()
+    # Look up each distinct character once: much faster than once per character on long summaries.
+    marks = {ord(char): None for char in set(text) if unicodedata.category(char) == "Mn"}
+    return text.translate(marks).replace("đ", "d")
 
 
 def _month(value: str, today: date, *, end: bool) -> tuple[int, int, bool] | None:
@@ -175,3 +214,120 @@ def compare_experience(result: ExperienceResult, stated: object,
             statuses.append("meets_minimum" if min_months + TOLERANCE_MONTHS >= minimum_years * 12
                 else "below_minimum")
     return ExperienceComparison(stated_years, tuple(statuses))
+
+
+def _free_month(value: str, reference: date) -> tuple[int, int] | None:
+    value = value.strip()
+    if re.fullmatch(_FREE_OPEN, value):
+        return reference.year, reference.month
+    if value.startswith("t") and not value.startswith("thang "):
+        value = value[1:].strip()
+    if value.startswith("thang "):
+        value = value[6:]
+    parts = re.split(r"[/.]", value)
+    try:
+        if len(parts) == 3:
+            day, month, year = map(int, parts)
+            date(year, month, day)
+        elif len(parts) == 2 and parts[0].isdigit():
+            month, year = map(int, parts)
+        else:
+            month_text, year_text = value.split()
+            month, year = _MONTHS[month_text], int(year_text)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (1 <= month <= 12 and 1950 <= year <= reference.year
+            and (year, month) <= (reference.year, reference.month)):
+        return None
+    return year, month
+
+
+def _actual_stated(value: object) -> float | str | None:
+    comparison = compare_experience(ExperienceResult((), 0, ()), value, None)
+    return comparison.stated_years
+
+
+def _read_actual(text: str, reference_iso: str, stated_text: str) -> ActualExperience:
+    try:
+        reference = date.fromisoformat(reference_iso)
+    except ValueError:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    if len(text) > MAX_TEXT_LENGTH:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    normalized = _fold(text)
+    ranges: list[tuple[int, int, ExperienceRange]] = []
+    saw_date = False
+    for sentence in re.split(r"[\n;]+", normalized):
+        dated = list(_DATE_LIKE.finditer(sentence))
+        if not sentence.strip():
+            continue
+        matches = list(_FREE_RANGE.finditer(sentence))
+        if dated and _EXCLUDED_CONTEXT.search(sentence):
+            return ActualExperience(None, "Không đủ mốc thời gian", ())
+        match_index = 0
+        for token in dated:
+            while match_index < len(matches) and matches[match_index].end() <= token.start():
+                match_index += 1
+            if match_index == len(matches) or matches[match_index].start() > token.start() \
+                    or token.end() > matches[match_index].end():
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
+        if _YEAR_RANGE.search(sentence):
+            return ActualExperience(None, "Không đủ mốc thời gian", ())
+        for match in matches:
+            saw_date = True
+            start = _free_month(match["start"], reference)
+            finish = _free_month(match["end"], reference)
+            if start is None or finish is None:
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
+            start_index = start[0] * 12 + start[1] - 1
+            end_index = finish[0] * 12 + finish[1] - 1
+            if end_index < start_index:
+                return ActualExperience(None, "Không đủ mốc thời gian", ())
+            ranges.append((start_index, end_index, ExperienceRange(
+                f"{start[0]:04d}-{start[1]:02d}",
+                None if re.fullmatch(_FREE_OPEN, match["end"]) else f"{finish[0]:04d}-{finish[1]:02d}")))
+    if not saw_date:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    ordered = sorted(ranges, key=lambda item: item[:2])  # at most a few hundred: input is capped
+    merged: list[list[int]] = []
+    for start, finish, _period in ordered:
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], finish)
+        else:
+            merged.append([start, finish])
+    total = sum(finish - start + 1 for start, finish in merged)
+    stated = _actual_stated(stated_text or None)
+    if stated is None:
+        verdict = "Chưa khai số năm"
+    elif stated == "Dưới 1 năm":
+        verdict = "Khớp" if total <= 24 else "Dài hơn số năm khai"
+    elif stated == "Trên 20 năm":
+        verdict = "Khớp" if total >= 228 else "Ngắn hơn số năm khai"
+    else:
+        delta = total - stated * 12
+        verdict = "Khớp" if abs(delta) <= 12 else (
+            "Dài hơn số năm khai" if delta > 0 else "Ngắn hơn số năm khai")
+    return ActualExperience(total, verdict, tuple(ExperienceRange(
+        f"{start // 12:04d}-{start % 12 + 1:02d}",
+        f"{finish // 12:04d}-{finish % 12 + 1:02d}") for start, finish in merged))
+
+
+def read_actual_experience(text: object, submission_date: object, stated: object) -> ActualExperience:
+    """Read free-text month ranges without changing parsing used by scoring."""
+    if not isinstance(text, str) or not isinstance(submission_date, str):
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    if len(text) > MAX_TEXT_LENGTH:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    if _HAS_DIGIT.search(text) is None:
+        return ActualExperience(None, "Không đủ mốc thời gian", ())
+    stated_text = stated if isinstance(stated, str) else "" if stated is None else str(stated)
+    key = (sha256(text.encode("utf-8")).digest(), submission_date, stated_text)
+    cached = _ACTUAL_CACHE.get(key)
+    if cached is not None:
+        _ACTUAL_CACHE.move_to_end(key)
+        return cached
+    result = _read_actual(text, submission_date, stated_text)
+    _ACTUAL_CACHE[key] = result
+    if len(_ACTUAL_CACHE) > _ACTUAL_CACHE_SIZE:
+        _ACTUAL_CACHE.popitem(last=False)
+    return result

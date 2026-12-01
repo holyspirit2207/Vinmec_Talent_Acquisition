@@ -61,16 +61,19 @@ def test_app_javascript_syntax():
 
 
 def test_panel_open_column_rules():
-    """Hide Kinh nghiệm (col 3), AI ước tính (col 6), and Đánh giá (col 9) above 1180px via .panel-open."""
+    """Keep actual experience visible while hiding distance, AI, and evaluation in panel mode."""
     assert "@media (min-width: 1181px)" in CSS
     media_start = CSS.index("@media (min-width: 1181px)")
     media_block = CSS[media_start:CSS.find("@media", media_start + 1)]
 
     # Verifies .panel-open exists in CSS and hides the three columns
     assert ".candidate-list-layout.panel-open" in media_block
-    assert "th:nth-child(3)" in media_block and "td:nth-child(3)" in media_block
-    assert "th:nth-child(6)" in media_block and "td:nth-child(6)" in media_block
-    assert "th:nth-child(8)" in media_block and "td:nth-child(8)" in media_block
+    assert "th:nth-child(5)" in media_block and "td:nth-child(5)" in media_block
+    assert "th:nth-child(7)" in media_block and "td:nth-child(7)" in media_block
+    assert "th:nth-child(9)" in media_block and "td:nth-child(9)" in media_block
+    assert "th:nth-child(4)" not in media_block
+    assert "td:nth-child(8)" not in CSS[CSS.index("@media (min-width: 861px)"):]
+    assert "td:nth-child(9)" in CSS
     assert "display: none" in media_block
 
     # Verifies JS toggles panel-open class on open and close

@@ -363,7 +363,8 @@ function resetCandidateFilters() {
     for (const checkbox of byId(id).querySelectorAll("input:checked")) checkbox.checked = false;
     updateFacetSummary(byId(id));
   }
-  for (const id of ["certificate", "years-min", "years-max", "available-by", "max-km"]) byId(id).value = "";
+  for (const id of ["certificate", "years-min", "years-max", "available-by", "max-km",
+    "actual-experience"]) byId(id).value = "";
   updateAdvancedFilterCount();
 }
 
@@ -382,6 +383,7 @@ function activeAdvancedFilterCount() {
   const multiple = ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]
     .reduce((count, id) => count + selectedValues(id).length, 0);
   return multiple + ["doc-status", "evaluation", "min-fit", "certificate", "years-min", "years-max",
+    "actual-experience",
     "available-by", "max-km"]
     .filter((id) => byId(id).value).length;
 }
@@ -896,6 +898,13 @@ function renderList(data) {
           ? item.years_experience
           : `${item.years_experience} năm`
     );
+    const actual = item.actual_experience || { total_months: null, verdict: "Không đủ mốc thời gian" };
+    const actualText = actual.total_months === null ? actual.verdict
+      : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${actual.verdict}`;
+    const actualValue = chip(actualText, actual.verdict === "Khớp" ? "ok"
+      : actual.verdict === "Không đủ mốc thời gian" || actual.verdict === "Chưa khai số năm" ? "neutral" : "warn");
+    actualValue.title = "Tham khảo, không phải quyết định tuyển dụng";
+    cell(row, "Kinh nghiệm thực tế", actualValue);
     cell(row, "Khoảng cách", item.distance_km === null ? "Không xác định" : `~${item.distance_km} km`);
     const fit = item.fit || { percent: null, met: 0, known: 0, unknown: 0, criteria: [] };
     const fitReason = fit.known === 0 && fit.unknown === 0
@@ -1172,6 +1181,13 @@ function renderFit(fit) {
 
 function renderFacts(item) {
   byId("detail-facts").replaceChildren();
+  const actual = item.actual_experience || { total_months: null, verdict: "Không đủ mốc thời gian", periods: [] };
+  const actualTotal = actual.total_months === null ? actual.verdict
+    : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng`;
+  const periods = (actual.periods || []).join(", ") || "Không có giai đoạn được tính";
+  addFact("Kinh nghiệm thực tế", `${actualTotal}; ${actual.verdict}`,
+    `Giai đoạn được tính: ${periods}. Tham khảo, không phải quyết định tuyển dụng`,
+    actual.verdict, actual.verdict === "Khớp" ? "ok" : "neutral");
   const experience = item.experience || { total_months: null, stated_years: null, status: [] };
   const statuses = new Set(experience.status || []);
   const unknown = experience.total_months === null || statuses.has("unparsed_segments")
@@ -1702,6 +1718,7 @@ async function loadCandidates(preserveQuickView = false) {
     ["years-max", "years_max"], ["available-by", "available_by"], ["max-km", "max_km"]]) {
     if (byId(id).value) params.set(key, byId(id).value);
   }
+  if (byId("actual-experience").value) params.set("actual_experience", byId("actual-experience").value);
   if (byId("fit-sort").value) params.set("sort", byId("fit-sort").value);
   if (byId("min-fit").value) params.set("min_fit", byId("min-fit").value);
 
@@ -2658,7 +2675,7 @@ for (const id of ["position", "doc-status", "evaluation"]) {
 }
 
 for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender",
-  "certificate", "years-min", "years-max", "available-by", "max-km"]) {
+  "certificate", "years-min", "years-max", "available-by", "max-km", "actual-experience"]) {
   byId(id).addEventListener("change", () => {
     page = 1;
     updateAdvancedFilterCount();
@@ -2773,7 +2790,7 @@ function updateSortHeadings() {
 
 const listHeadings = document.querySelectorAll(".table-scroll thead th");
 for (const [index, field, label] of [
-  [2, "years", "Kinh nghiệm"], [4, "fit", "Tiêu chí"]
+  [2, "years", "Kinh nghiệm"], [5, "fit", "Tiêu chí"]
 ]) {
   const heading = listHeadings[index];
   const control = make("button", label, "sort-heading");

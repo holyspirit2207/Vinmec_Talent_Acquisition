@@ -99,9 +99,47 @@ def test_api_defaults_and_exact_item_keys(tmp_path):
     body = response.json()
     assert (body["total"], body["page"], body["page_size"]) == (1, 1, 25)
     assert set(body["items"][0]) == {"code", "name", "khoi", "position", "department",
-        "years_experience", "file_count", "doc_status", "cv_evaluation", "doc_done",
+        "years_experience", "actual_experience", "file_count", "doc_status", "cv_evaluation", "doc_done",
         "doc_total", "needs", "fit", "ai_fit", "area", "distance_km"}
     assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown", "criteria"}
+
+
+def test_actual_experience_list_filter_and_detail_are_derived_without_summary_leak(tmp_path):
+    records = [
+        _record(1, experience_years=3, submitted_date="2026-11-01",
+            experience_summary="Synthetic private 01/2023 - now"),
+        _record(2, experience_years=10, submitted_date="2026-11-01",
+            experience_summary="Synthetic private 01/2025 - now"),
+        _record(3, experience_years=None, submitted_date="2026-11-01",
+            experience_summary="Synthetic private 01/2024 - 12/2024"),
+    ]
+    api, session, _ = _client(tmp_path, records)
+    body = _get(api, session).json()
+    assert [item["actual_experience"]["verdict"] for item in body["items"]] == [
+        "Khớp", "Ngắn hơn số năm khai", "Chưa khai số năm"]
+    assert b"Synthetic private" not in _get(api, session).content
+    filtered = _get(api, session, actual_experience="ngan_hon").json()
+    assert ([item["code"] for item in filtered["items"]], filtered["counts"]["all"]) == (["UV-00002"], 1)
+    detail = api.get("/api/candidates/UV-00002", params={"session_id": session}).json()
+    assert detail["actual_experience"] == filtered["items"][0]["actual_experience"]
+
+
+def test_actual_experience_is_read_only_for_shown_rows_unless_filtered(tmp_path, monkeypatch):
+    from app.web import candidates_api
+
+    records = [_record(i, experience_years=1, submitted_date="2026-11-01",
+        experience_summary="01/2024 - 12/2024" if i % 2 else "01/2018 - 12/2024") for i in range(1, 8)]
+    api, session, _ = _client(tmp_path, records)
+    read, real = [], candidates_api.read_actual_experience
+    monkeypatch.setattr(candidates_api, "read_actual_experience",
+        lambda *args: read.append(args) or real(*args))
+    page = _get(api, session, page=2, page_size=3).json()
+    assert [(item["code"], item["actual_experience"]["total_months"]) for item in page["items"]] == [
+        ("UV-00004", 84), ("UV-00005", 12), ("UV-00006", 84)]
+    assert len(read) == 3
+    filtered = _get(api, session, actual_experience="khop", page_size=3).json()
+    assert (filtered["total"], [item["code"] for item in filtered["items"]]) == (
+        4, ["UV-00001", "UV-00003", "UV-00005"])
 
 
 def test_api_pages_3000_rows_and_out_of_range(tmp_path):

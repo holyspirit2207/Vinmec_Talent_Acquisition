@@ -11,12 +11,12 @@ from datetime import date, datetime
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.contracts import (CandidateAIFit, CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
+from app.contracts import (CandidateActualExperience, CandidateAIFit, CandidateChecklistFile, CandidateChecklistItem, CandidateDetail,
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
     CandidateListResponse, CandidatePositionCounts, CandidateRequirements, FrozenModel)
 from app.upload.candidates import attachment_owner, candidate_code_lookup
 from app.upload.completeness import CompletenessConfigError, completeness, fold, type_documents
-from app.upload.experience import ExperienceResult, compare_experience, parse_experience
+from app.upload.experience import ExperienceResult, compare_experience, parse_experience, read_actual_experience
 from app.upload.evaluation_store import EvaluationError
 from app.upload.fit_basic import FitResult, calculate_fit
 from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, valid_id
@@ -121,6 +121,14 @@ def _facet(records: list[dict], field: str) -> list[dict]:
     return [{"value": value, "count": counts[value]} for value in sorted(counts)]
 
 
+def _actual_experience(record: dict) -> CandidateActualExperience:
+    result = read_actual_experience(record.get("experience_summary"),
+        record.get("submitted_date"), record.get("experience_years"))
+    return CandidateActualExperience(total_months=result.total_months,
+        verdict=result.verdict, periods=tuple(
+            f"{item.start} – {item.end or 'nay'}" for item in result.periods))
+
+
 def pdf_page_count(data: bytes) -> int | None:
     """Return a bounded, best-effort PDF page count without parsing untrusted structure."""
     if len(data) > ATTACHMENT_MAX_BYTES or not data.startswith(b"%PDF-"):
@@ -187,7 +195,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         work_type: list[str] = Query(default=[]), gender: list[str] = Query(default=[]),
         certificate: str | None = None,
         years_min: str | None = None, years_max: str | None = None,
-        available_by: str | None = None, max_km: str | None = None):
+        available_by: str | None = None, max_km: str | None = None,
+        actual_experience: str | None = Query(None,
+            pattern="^(khop|ngan_hon|dai_hon|chua_khai|khong_du)$")):
     try:
         page_size_value = int(page_size)
         if not 1 <= page_size_value <= 100:
@@ -257,7 +267,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             [file["display_name"] for file in files])
         item = CandidateListItem(code=record["candidate_code"], name=record["full_name"],
             khoi=record["block"], position=record["position"], department=record["department"],
-            years_experience=record["experience_years"], file_count=len(files), doc_status=status,
+            years_experience=record["experience_years"],
+            file_count=len(files), doc_status=status,
             cv_evaluation=request.app.state.storage.evaluations.effective(
                 record, evaluations)[0] or "", doc_done=doc_done,
             doc_total=doc_total, needs=needs, fit=_fit_summary(fit),
@@ -295,6 +306,12 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     if min_fit_value is not None:
         entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
             if item.fit.percent is not None and item.fit.percent >= min_fit_value]
+    verdicts = {"khop": "Khớp", "ngan_hon": "Ngắn hơn số năm khai",
+        "dai_hon": "Dài hơn số năm khai", "chua_khai": "Chưa khai số năm",
+        "khong_du": "Không đủ mốc thời gian"}
+    if actual_experience:
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
+            if _actual_experience(record).verdict == verdicts[actual_experience]]
     evaluation_entries = [(record, item) for record, item in entries_without_evaluation
         if doc_status is None or item.doc_status == doc_status]
     evaluation_counts = {
@@ -322,7 +339,11 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         items.sort(key=lambda item: ((item.ai_fit.percent if ai_sort else item.fit.percent) is None,
             direction * ((item.ai_fit.percent if ai_sort else item.fit.percent) or 0)))
     start = (page - 1) * page_size_value
-    return CandidateListResponse(items=items[start:start + page_size_value], total=len(items),
+    # Reading summaries is slow on a first pass, so only the rows shown (and the filter) pay for it.
+    record_of = {id(item): record for record, item in entries}
+    shown = [item.model_copy(update={"actual_experience": _actual_experience(record_of[id(item)])})
+        for item in items[start:start + page_size_value]]
+    return CandidateListResponse(items=shown, total=len(items),
         page=page, page_size=page_size_value, facets=facets, counts=counts,
         evaluation_counts=evaluation_counts)
 
@@ -387,7 +408,8 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         record, evaluations)
     detail = CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
         khoi=record["block"], position=record["position"], department=record["department"],
-        years_experience=record.get("experience_years"), highest_degree=text("highest_degree"),
+        years_experience=record.get("experience_years"), actual_experience=_actual_experience(record),
+        highest_degree=text("highest_degree"),
         specialty=text("specialty"), practising_certificate=record.get("practising_certificate"),
         licence_present=bool(record.get("licence_present")), licence_issue_date=text("licence_issue_date"),
         cme_cne=text("cme_cne"), availability=text("available_from"),

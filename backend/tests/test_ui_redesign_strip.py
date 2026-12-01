@@ -53,8 +53,8 @@ def test_table_has_ordered_accessible_strip_legend_and_merged_dossier_column():
         HTML.index('class="table-scroll"'))]
     parser = Tags()
     parser.feed(table)
-    assert [attrs.get("scope") for tag, attrs in parser.tags if tag == "th"] == ["col"] * 8
-    headings = ["Ứng viên", "Vị trí", "Kinh nghiệm", "Khoảng cách", "Tiêu chí",
+    assert [attrs.get("scope") for tag, attrs in parser.tags if tag == "th"] == ["col"] * 9
+    headings = ["Ứng viên", "Vị trí", "Kinh nghiệm", "Kinh nghiệm thực tế", "Khoảng cách", "Tiêu chí",
         "AI ước tính", "Hồ sơ", "Đánh giá"]
     assert [table.index(f'<th scope="col">{heading}</th>') for heading in headings] == sorted(
         table.index(f'<th scope="col">{heading}</th>') for heading in headings)

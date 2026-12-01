@@ -75,6 +75,12 @@ class CandidateAIFit(FrozenModel):
     percent: int | None = Field(default=None, ge=0, le=100)
 
 
+class CandidateActualExperience(FrozenModel):
+    total_months: int | None = Field(default=None, ge=0)
+    verdict: str
+    periods: tuple[str, ...] = ()
+
+
 class CandidateFitCriterion(CandidateFitSummaryCriterion):
     reason: str
 
@@ -90,6 +96,8 @@ class CandidateListItem(FrozenModel):
     position: str
     department: str
     years_experience: int | str | None
+    actual_experience: CandidateActualExperience = CandidateActualExperience(
+        verdict="Không đủ mốc thời gian")
     file_count: int = Field(ge=0)
     doc_status: str
     cv_evaluation: str
@@ -177,6 +185,8 @@ class CandidateDetail(FrozenModel):
     position: str
     department: str
     years_experience: int | str | None
+    actual_experience: CandidateActualExperience = CandidateActualExperience(
+        verdict="Không đủ mốc thời gian")
     highest_degree: str
     specialty: str
     practising_certificate: bool | None
