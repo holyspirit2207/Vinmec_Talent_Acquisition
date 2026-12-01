@@ -60,3 +60,19 @@ ts	id	event	commit	hash	note	result
 2026-12-01T09:01:26Z	intent-safe	sync	b2e56c1	a2753a685acdcaa8	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
 2026-12-01T09:16:21Z	fit-liveness	run	98067d1	d1f186f623436ffa	exit 0, 4.6 s	holds
 2026-12-01T09:16:26Z	fit-liveness	sync	98067d1	d1f186f623436ffa	read 98067d1: blank support rows keep an empty position; check re-run green	holds
+2026-12-01T09:52:48Z	fit-protected	run	ce07a9e	c8c4747c77f9b164	exit 0, 3 s	holds
+2026-12-01T09:52:51Z	fit-score	run	ce07a9e	c8c4747c77f9b164	exit 0, 1.1 s	holds
+2026-12-01T09:52:52Z	fit-ranges	run	ce07a9e	c8c4747c77f9b164	exit 0, 1.1 s	holds
+2026-12-01T09:52:53Z	fit-pure	run	ce07a9e	c8c4747c77f9b164	exit 0, 1.6 s	holds
+2026-12-01T09:52:55Z	fit-rules	run	ce07a9e	c8c4747c77f9b164	exit 0, 0.8 s	holds
+2026-12-01T09:52:56Z	fit-liveness	run	ce07a9e	ff07fdd536cc11f9	exit 0, 4.7 s	holds
+2026-12-01T09:53:00Z	intent-safe	run	ce07a9e	a2753a685acdcaa8	exit 0, 0.9 s	holds
+2026-12-01T09:53:01Z	list-counts	run	ce07a9e	84e88e91b66876fb	exit 0, 2.7 s	holds
+2026-12-01T09:53:04Z	fit-protected	sync	ce07a9e	c8c4747c77f9b164	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
+2026-12-01T09:53:04Z	fit-score	sync	ce07a9e	c8c4747c77f9b164	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
+2026-12-01T09:53:04Z	fit-ranges	sync	ce07a9e	c8c4747c77f9b164	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
+2026-12-01T09:53:04Z	fit-pure	sync	ce07a9e	c8c4747c77f9b164	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
+2026-12-01T09:53:04Z	fit-rules	sync	ce07a9e	c8c4747c77f9b164	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
+2026-12-01T09:53:05Z	fit-liveness	sync	ce07a9e	ff07fdd536cc11f9	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
+2026-12-01T09:53:05Z	list-counts	sync	ce07a9e	84e88e91b66876fb	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
+2026-12-01T09:53:05Z	intent-safe	sync	ce07a9e	a2753a685acdcaa8	read ce07a9e: identity_position added to records (identity only), default rules drop document criteria; checks re-run green	holds
