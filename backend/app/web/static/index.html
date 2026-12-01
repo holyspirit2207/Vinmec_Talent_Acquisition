@@ -72,7 +72,7 @@
             class="short-text">Trên máy</span></span>
           <label class="sr-only" for="intent-question">Lọc bằng lời, chạy trên máy này, không gửi ra ngoài</label>
           <input id="intent-question" type="text" maxlength="300" enterkeyhint="search" autocomplete="off"
-            placeholder="VD: điều dưỡng CCHN 3 năm"
+            placeholder="VD: dược sĩ có CCHN"
             title="Hiểu ngay trên máy này, không gửi dữ liệu ra ngoài; kết quả là bộ lọc bạn sửa được">
           <input id="intent-apply" type="button" class="primary" value="Lọc" aria-label="Lọc theo yêu cầu đã gõ">
         </div>
@@ -247,9 +247,10 @@
           <span id="ai-batch-cancel-control"></span>
         </div>
         <div id="fit-levels" class="fit-levels" role="group" aria-label="Lọc theo mức phù hợp"></div>
-        <p class="fit-advisory">
+        <p class="fit-advisory"><span class="long-text">
           Điểm và mức phù hợp do hệ thống tính từ biểu mẫu và hồ sơ theo tiêu chí của từng vị trí
-          — chỉ để tham khảo, không loại ứng viên nào; người tuyển dụng quyết định.
+          — chỉ để tham khảo, không loại ứng viên nào; người tuyển dụng quyết định.</span><span
+          class="short-text">Điểm do hệ thống tính · chỉ tham khảo, người tuyển dụng quyết định.</span>
         </p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="list-caption">

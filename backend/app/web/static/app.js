@@ -513,7 +513,7 @@ function renderFitLevels(counts = {}, total = 0) {
   const all = make("button", undefined, "level-chip all");
   all.type = "button";
   all.setAttribute("aria-pressed", String(!selectedLevels.size));
-  all.append(make("span", "Tất cả"),
+  all.append(make("span", "Mọi mức"),
     make("strong", String(Object.values(counts).reduce((sum, value) => sum + value, 0) || total)));
   all.addEventListener("click", () => { selectedLevels.clear(); reloadFromFilters(); });
   container.replaceChildren(all, ...fitLevels.map(([value, label, type]) => {
@@ -1508,7 +1508,9 @@ function renderFit(fit) {
   const value = fit || { percent: null, level: "thieu_du_lieu", coverage: 0, criteria: [] };
   const level = value.level || "thieu_du_lieu";
   byId("detail-fit-summary").textContent = fitSummaryText(value);
-  byId("detail-fit-percent").textContent = value.percent === null ? "—" : String(value.percent);
+  // A failed must-have shows no headline number: the badge and the named item carry the meaning.
+  byId("detail-fit-percent").textContent = value.percent === null || level === "chua_dat" ? "—"
+    : String(value.percent);
   byId("detail-fit-percent").classList.toggle("score-muted", level === "chua_dat");
   byId("detail-fit-progress").classList.toggle("progress-muted", level === "chua_dat");
   if (level === "chua_dat") {

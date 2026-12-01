@@ -1476,6 +1476,9 @@ th {
   flex: 1 1 auto;
 }
 
+/* The avatar is a span too: it must not grow into an oval with the name column. */
+.person > .avatar { flex: none; }
+
 .avatar {
   display: grid;
   width: 32px;
@@ -2292,4 +2295,28 @@ small { font-size: var(--fs-xs); }
   main { display: flex; flex-direction: column; }
   main > .ai-list-chat { order: 5; }
   .intent-form input[type="text"] { font-size: var(--fs-sm); }
+}
+
+@media (max-width: 860px), (max-height: 500px) {
+  /* Each square keeps its own label and title; the legend row only pushes rows down here. */
+  .list-caption { display: none; }
+  .intent-status { font-size: var(--fs-xs); }
+  .source #source-actions > * { min-height: 44px; padding: 0 10px; }
+}
+
+.fit-advisory, .source small { color: var(--ink-2); }
+select { text-overflow: ellipsis; }
+@media (max-width: 860px), (max-height: 500px) {
+  /* Search and the filter button share a row; chips scroll on one line; rows come sooner. */
+  .toolbar-filters #q { grid-column: auto; order: 1; }
+  .toolbar-filters #advanced-filter-toggle { order: 2; }
+  .toolbar-filters #position { order: 3; }
+  .toolbar-filters #fit-sort { order: 4; }
+  .toolbar-filters #reset-filters { order: 5; grid-column: 1 / -1; }
+  .active-filters { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .filter-chip, .filter-chip-clear { flex: none; }
+  .list-fit-strip { display: none; }
+}
+@media (max-height: 500px) {
+  .source { display: none; }
 }
