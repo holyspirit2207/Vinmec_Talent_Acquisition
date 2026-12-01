@@ -241,7 +241,7 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
         title = value(row, position_header)
         department = value(row, department_header)
         # Support titles are free text (thousands of spellings); departments are a fixed list.
-        group = title if professional else (department or NO_DEPARTMENT)
+        group = title if professional else (department or (NO_DEPARTMENT if title else ""))
         # The personal address exists only for this expression. The parser returns
         # an administrative label/centre; the raw value is never assigned or retained.
         area_distance = distance_to_hospital(value(row, ADDRESS), value(row, HOSPITAL))
