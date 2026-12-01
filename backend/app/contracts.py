@@ -64,7 +64,7 @@ class CandidateFitSummaryCriterion(FrozenModel):
     id: str
     label: str
     status: Literal["met", "partly", "not_met", "unknown", "not_applicable"]
-    group: Literal["must", "bonus"] = "must"
+    group: Literal["must", "docs", "bonus"] = "must"
     weight: int | None = Field(default=None, ge=1, le=100)
 
 
@@ -77,6 +77,7 @@ class CandidateFitSummary(FrozenModel):
     level: FitLevel = "thieu_du_lieu"
     coverage: int = Field(default=0, ge=0, le=100)
     code_weight: int = Field(default=0, ge=0, le=100)
+    docs_missing: bool = False
     criteria: tuple[CandidateFitSummaryCriterion, ...] = ()
 
 
@@ -104,6 +105,7 @@ class CandidateListItem(FrozenModel):
     name: str
     khoi: str
     position: str
+    job_title: str = ""
     department: str
     years_experience: int | str | None
     actual_experience: CandidateActualExperience = CandidateActualExperience(
@@ -157,7 +159,7 @@ class CandidatePositionCounts(FrozenModel):
 class CandidateCriterionFacet(FrozenModel):
     id: str
     label: str
-    group: Literal["must", "bonus"]
+    group: Literal["must", "docs", "bonus"]
     counts: dict[str, int]
 
 
@@ -204,6 +206,7 @@ class CandidateDetail(FrozenModel):
     name: str
     khoi: str
     position: str
+    job_title: str = ""
     department: str
     years_experience: int | str | None
     actual_experience: CandidateActualExperience = CandidateActualExperience(

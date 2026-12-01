@@ -21,16 +21,25 @@ def test_real_clinical_block_takes_clinical_columns_even_when_support_is_filled(
     assert (record.position, record.department) == ("Điều dưỡng/KTV/Hộ sinh", "Khoa Nhi - Sơ sinh")
 
 
-def test_real_support_block_takes_support_columns():
+def test_real_support_block_groups_by_department_and_keeps_the_title():
     record = map_form_rows(HEADERS, [_row(REAL_SUPPORT)])[0]
-    assert (record.position, record.department) == ("điều dưỡng nhi (tự do)", "Phòng ban khác")
+    assert (record.position, record.department) == ("Phòng ban khác", "Phòng ban khác")
+    assert record.job_title == "điều dưỡng nhi (tự do)"
+
+
+def test_support_row_without_department_is_grouped_as_not_chosen():
+    row = _row(REAL_SUPPORT)
+    row[5] = ""
+    record = map_form_rows(HEADERS, [row])[0]
+    assert (record.position, record.job_title) == ("Chưa chọn phòng ban", "điều dưỡng nhi (tự do)")
 
 
 def test_demo_and_short_spellings_still_work():
     for block in ("Khối Y tế (Bác sĩ, Điều dưỡng)", "Chuyên môn", "chuyên môn"):
         assert map_form_rows(HEADERS, [_row(block)])[0].position == "Điều dưỡng/KTV/Hộ sinh"
     for block in ("Khối Phi Y tế (Hành chính)", "Hỗ trợ", "", "Khác"):
-        assert map_form_rows(HEADERS, [_row(block)])[0].position == "điều dưỡng nhi (tự do)"
+        record = map_form_rows(HEADERS, [_row(block)])[0]
+        assert (record.position, record.job_title) == ("Phòng ban khác", "điều dưỡng nhi (tự do)")
 
 
 def test_block_kind_never_confuses_phi_y_te_with_y_te():
@@ -58,3 +67,36 @@ def test_position_rule_still_wins_over_block_defaults(tmp_path):
         '{"blocks": {}, "aliases": {}, "positions": {"Bác sĩ": ["cv"]}}', encoding="utf-8")
     rules = load_rules(tmp_path)
     assert resolve_rule(rules, REAL_CLINICAL, "Bác sĩ")["required"] == ("cv",)
+
+
+def test_support_list_groups_filters_and_scores_by_department(tmp_path):
+    from tests.test_candidate_domain_api import _client, _get
+    rows = [_row(REAL_SUPPORT), _row(REAL_SUPPORT), _row(REAL_CLINICAL)]
+    rows[1][4] = "kế toán viên (tự nhập)"
+    rows[1][5] = "Phòng Kế toán - Tài chính"
+    records = [{**record, "submitted_date": "2025-11-01"} for record in
+        __import__("app.upload.form_mapping", fromlist=["serialize_records"]).serialize_records(
+            map_form_rows(HEADERS, rows))]
+    client, session, _data = _client(tmp_path, records)
+    body = _get(client, session).json()
+    assert body["facets"]["position"] == ["Phòng Kế toán - Tài chính", "Phòng ban khác",
+        "Điều dưỡng/KTV/Hộ sinh"]
+    picked = _get(client, session, position="Phòng Kế toán - Tài chính").json()["items"]
+    assert [(item["position"], item["job_title"]) for item in picked] == [
+        ("Phòng Kế toán - Tài chính", "kế toán viên (tự nhập)")]
+    # The support default rule scores the department group; no free-text title is needed.
+    assert picked[0]["fit"]["criteria"]
+
+
+def test_saved_evaluations_still_match_support_applicants_after_regrouping():
+    from app.upload.evaluation_store import _identity
+    before = {"full_name": "A", "submitted_date": "2025-11-01", "position": "Lễ tân", "hospital": "H"}
+    after = {**before, "position": "Phòng ban khác", "job_title": "Lễ tân"}
+    assert _identity(after) == _identity(before)
+
+
+def test_typed_request_finds_a_department_by_its_name():
+    from app.ai.filter_intent import interpret
+    context = {"positions": ["Phòng Kế toán - Tài chính", "Phòng CNTT"], "hospitals": []}
+    assert interpret("kế toán trên 2 năm", context)["filters"] == {
+        "position": "Phòng Kế toán - Tài chính", "years_min": 2}

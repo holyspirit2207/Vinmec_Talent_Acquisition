@@ -107,6 +107,8 @@ def postcondition_score() -> bool:
         coverage = round(100 * known / applicable) if applicable else 0
         expected = round(100 * sum(item.credit * item.weight for item in bonus
             if item.credit is not None) / known) if known and coverage >= MIN_COVERAGE else None
+        if any(item.id.startswith("document_") and item.group != "docs" for item in result.criteria):
+            return fail("postcondition_score", f"{shape}: a file check can decide the level")
         must = [item for item in result.criteria if item.group == "must"]
         if any(item.status == "not_met" for item in must):
             level = "chua_dat"

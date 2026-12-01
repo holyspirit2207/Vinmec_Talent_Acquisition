@@ -40,7 +40,7 @@ class FitCriterion:
     label: str
     status: str  # met | partly | not_met | unknown | not_applicable
     reason: str
-    group: str = "must"  # must | bonus
+    group: str = "must"  # must (form answers) | docs (uploaded files, never decide the level) | bonus
     weight: int | None = None
     credit: float | None = None
 
@@ -56,6 +56,7 @@ class FitResult:
     level: str = "thieu_du_lieu"
     coverage: int = 0
     code_weight: int = 0  # share of the position's weight that code scores; the rest is AI-rated
+    docs_missing: bool = False  # a required file is missing: "Cần bổ sung hồ sơ", never "Chưa đạt"
 
 
 @lru_cache(maxsize=65536)
@@ -151,7 +152,8 @@ def _must_licence(state: str | None) -> FitCriterion:
     return FitCriterion("practising_licence", label, "unknown", "Chưa có thông tin CCHN")
 
 
-def _bonus(item: Mapping, record: Mapping, typed: Mapping, years: float | None) -> FitCriterion:
+def _bonus(item: Mapping, record: Mapping, typed: Mapping, years: float | None,
+        documents_known: bool = True) -> FitCriterion:
     """Credit in [0, 1] for one code-computable criterion, or unknown / not applicable."""
     kind, weight = item.get("kind"), item["weight"]
 
@@ -190,14 +192,22 @@ def _bonus(item: Mapping, record: Mapping, typed: Mapping, years: float | None) 
         return result(1.0 if hit else 0.0, f"Chuyên ngành khớp “{hit}”" if hit else
             "Chuyên ngành không khớp từ khóa")
     if kind == "document":
+        if not documents_known:
+            return result(None, "Chưa tải hồ sơ đính kèm")
         present = bool(typed.get(item["document"]))
         return result(1.0 if present else 0.0, "Đã nộp" if present else "Chưa nộp")
     return result(None, "Tiêu chí AI đánh giá riêng", "not_applicable")
 
 
 def calculate_fit(record: Mapping, rule: Mapping | None,
-        filenames: list[str] | tuple[str, ...]) -> FitResult:
-    """Return a deterministic fit without using protected traits or mutating inputs."""
+        filenames: list[str] | tuple[str, ...], documents_known: bool = True) -> FitResult:
+    """Return a deterministic fit without using protected traits or mutating inputs.
+
+    Only form answers (experience, degree, licence answer) can fail a must-have. Uploaded files
+    are a separate "docs" group: a missing file marks the applicant "Cần bổ sung hồ sơ" and never
+    sets the level. `documents_known` is False when the session has no files at all (Excel only):
+    file checks are then unknown instead of missing, so applicants still rank on their answers.
+    """
     if rule is None:
         return FitResult(None, 0, 0, 0, "Chưa có tiêu chí cho vị trí này", ())
 
@@ -226,15 +236,19 @@ def calculate_fit(record: Mapping, rule: Mapping | None,
         criteria.append(_must_licence(licence))
     for kind in required:
         present = bool(typed.get(kind))
+        label = f"{DOCUMENT_LABELS[kind]} (tệp)"
         if kind == "practising_certificate" and licence == "khong_yeu_cau" and not present:
-            criteria.append(FitCriterion(f"document_{kind}", f"{DOCUMENT_LABELS[kind]} (tệp)",
-                "not_applicable", "Ứng viên khai vị trí không yêu cầu CCHN"))
-            continue
-        criteria.append(FitCriterion(f"document_{kind}", f"{DOCUMENT_LABELS[kind]} (tệp)",
-            "met" if present else "not_met", "Đã nộp" if present else "Chưa nộp"))
+            criteria.append(FitCriterion(f"document_{kind}", label, "not_applicable",
+                "Ứng viên khai vị trí không yêu cầu CCHN", "docs"))
+        elif not documents_known:
+            criteria.append(FitCriterion(f"document_{kind}", label, "unknown",
+                "Chưa tải hồ sơ đính kèm", "docs"))
+        else:
+            criteria.append(FitCriterion(f"document_{kind}", label, "met" if present else "not_met",
+                "Đã nộp" if present else "Chưa nộp", "docs"))
 
     code_items = [item for item in rule.get("fit_criteria", ()) if item.get("kind", "ai") != "ai"]
-    bonus = [_bonus(item, record, typed, years) for item in code_items]
+    bonus = [_bonus(item, record, typed, years, documents_known) for item in code_items]
     criteria.extend(bonus)
 
     applicable = sum(item.weight for item in bonus if item.status != "not_applicable")
@@ -263,4 +277,5 @@ def calculate_fit(record: Mapping, rule: Mapping | None,
     else:
         reason = None
     return FitResult(score, met, known, unknown, reason, tuple(criteria), level, coverage,
-        sum(item["weight"] for item in code_items))
+        sum(item["weight"] for item in code_items),
+        any(item.group == "docs" and item.status == "not_met" for item in criteria))

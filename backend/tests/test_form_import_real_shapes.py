@@ -152,8 +152,8 @@ def test_live_layout_routes_normalized_medical_and_non_medical_blocks():
     assert (medical.position, medical.department) == (
         "Chuyên viên Lâm sàng Giả lập", "Khoa Mô phỏng")
     assert support.block == "khối phi y tế - mô phỏng"
-    assert (support.position, support.department) == (
-        "Điều phối viên Giả lập", "")
+    assert (support.position, support.department, support.job_title) == (
+        "Chưa chọn phòng ban", "", "Điều phối viên Giả lập")
 
 
 def test_us_two_digit_dates_are_month_first_with_deterministic_century():
@@ -255,7 +255,7 @@ def test_live_34_column_sheet_imports_both_rows_end_to_end(tmp_path):
     items = client.get(f"/api/candidates?session_id={session}").json()["items"]
     assert [(item["position"], item["department"]) for item in items] == [
         ("Vị trí Y khoa Giả lập", "Khoa Ánh Sáng"),
-        ("Vị trí Hỗ trợ Giả lập", ""),
+        ("Chưa chọn phòng ban", ""),
     ]
     medical = client.get(
         f"/api/candidates/{items[0]['code']}?session_id={session}").json()

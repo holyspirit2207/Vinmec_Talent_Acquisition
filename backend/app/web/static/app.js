@@ -568,7 +568,8 @@ function renderCriteriaFilters(facets) {
     const options = [["", "Tất cả"], ...Object.entries(criterionStates)
       .filter(([status]) => facet.counts[status] || current.get(facet.id) === status)
       .map(([status, [text]]) => [status, `${text} (${facet.counts[status] || 0})`])];
-    selectFilter(container, facet.id, `${facet.group === "must" ? "Bắt buộc" : "Cộng điểm"} · ${facet.label}`,
+    const groupName = { must: "Bắt buộc", docs: "Hồ sơ", bonus: "Cộng điểm" }[facet.group];
+    selectFilter(container, facet.id, `${groupName} · ${facet.label}`,
       options, current.get(facet.id));
   }
   container.hidden = !facets.length;
@@ -634,8 +635,27 @@ function applyIntentFilters(filters) {
   }
 }
 
+let intentMode = "filter";
+
+function setIntentMode(mode) {
+  intentMode = mode;
+  for (const control of byId("intent-modes").querySelectorAll("input")) {
+    control.setAttribute("aria-pressed", String(control.dataset.mode === mode));
+  }
+  const ask = mode === "ask";
+  byId("intent-apply").value = ask ? "Hỏi AI" : "Lọc";
+  byId("intent-question").placeholder = ask ? "Hỏi AI về hồ sơ, VD: ai từng làm Hồi sức?" : "VD: dược sĩ có CCHN";
+  byId("intent-form").classList.toggle("ask-mode", ask);
+}
+
 async function applyIntent(event) {
   event.preventDefault();
+  if (intentMode === "ask") {
+    // The AI list chat keeps its consent, answer and scan flow; only its input moved here.
+    byId("ai-chat-question").value = byId("intent-question").value;
+    askAiChat();
+    return;
+  }
   const status = byId("intent-status");
   const question = byId("intent-question").value.trim();
   if (!question || !uploadSessionId) {
@@ -958,7 +978,8 @@ function renderQuickView(item) {
   byId("quick-view-avatar").textContent = (item.name.trim().split(/\s+/)
     .filter((word) => /^\p{L}/u.test(word)).pop() || "?").charAt(0).toUpperCase();
   byId("quick-view-meta").textContent =
-    `${item.code} · ${detailValue(item.position)} · ${detailValue(item.khoi)}`;
+    `${item.code} · ${detailValue(item.position)}`
+    + `${item.job_title && item.job_title !== item.position ? ` · ${item.job_title}` : ""} · ${detailValue(item.khoi)}`;
 
   const fit = item.fit || { percent: null, level: "thieu_du_lieu", coverage: 0, criteria: [] };
   const aiFit = item.ai_fit || { percent: null };
@@ -968,7 +989,8 @@ function renderQuickView(item) {
     fit.percent === null || fit.percent === undefined ? "—" : String(fit.percent);
   byId("quick-view-fit-level").textContent = fitLevelLabels.get(level);
   byId("quick-view-fit-level").className = `chip ${fitLevelTypes.get(level)}`;
-  byId("quick-view-fit-count").textContent = fitSummaryText(fit);
+  byId("quick-view-fit-count").textContent = fitSummaryText(fit)
+    + (fit.docs_missing ? " Cần bổ sung hồ sơ (không ảnh hưởng mức)." : "");
 
   if (item.ai_result) {
     byId("quick-view-ai-summary").textContent = item.ai_result.summary;
@@ -1010,7 +1032,8 @@ function renderQuickView(item) {
     const [state, symbol] = criterionStates[criterion.status] || criterionStates.unknown;
     const row = make("tr");
     const label = make("td", criterion.label, "criterion-label");
-    label.append(make("small", criterion.group === "bonus" ? `Cộng điểm · ${criterion.weight}%` : "Bắt buộc"));
+    label.append(make("small", criterion.group === "bonus" ? `Cộng điểm · ${criterion.weight}%`
+      : criterion.group === "docs" ? "Hồ sơ đính kèm" : "Bắt buộc"));
     const reason = make("td", criterion.reason || "Chưa có thông tin", "criterion-reason");
     const status = make("td", `${symbol} ${state}`, `criterion-status ${criterion.status}`);
     row.append(label, status, reason);
@@ -1170,7 +1193,12 @@ function renderList(data) {
     person.append(avatar, meta);
 
     cell(row, "Ứng viên", person);
-    cell(row, "Vị trí", item.position || "Chưa cập nhật");
+    // Support applicants are grouped by department; their own job title stays visible under it.
+    const positionCell = make("span", item.position || "Chưa cập nhật", "position-cell");
+    if (item.job_title && item.job_title !== item.position) {
+      positionCell.append(make("small", item.job_title, "job-title"));
+    }
+    cell(row, "Vị trí", positionCell);
     cell(
       row,
       "Kinh nghiệm",
@@ -1202,6 +1230,8 @@ function renderList(data) {
     head.append(make("strong", fit.percent === null || fit.percent === undefined ? "—" : String(fit.percent),
       "fit-score"), chip(level === "chua_dat" ? "Chưa đạt bắt buộc" : levelNames.get(level) || "Chưa đủ dữ liệu",
       levelTypes.get(level) || "neutral"));
+    // A missing file is its own note next to the level; it never makes the level "Chưa đạt".
+    if (fit.docs_missing) head.append(chip("Cần bổ sung hồ sơ", "warn"));
     const fitStrip = make("span", undefined, "list-fit-strip");
     fitStrip.setAttribute("role", "img");
     fitStrip.setAttribute("aria-label", criteria.map((criterion) =>
@@ -1530,7 +1560,8 @@ function renderFit(fit) {
   byId("detail-fit-progress").value = value.percent === null ? 0 : value.percent;
   const list = byId("detail-fit");
   list.replaceChildren();
-  for (const [group, heading] of [["must", "Điều kiện bắt buộc"], ["bonus", "Tiêu chí cộng điểm"]]) {
+  for (const [group, heading] of [["must", "Điều kiện bắt buộc"], ["docs", "Hồ sơ đính kèm (không ảnh hưởng mức)"],
+    ["bonus", "Tiêu chí cộng điểm"]]) {
     const items = (value.criteria || []).filter((item) => (item.group || "must") === group);
     if (!items.length) continue;
     list.append(make("li", heading, "detail-fit-group"));
@@ -1714,8 +1745,10 @@ function renderDetail(item) {
   byId("detail-name").textContent = item.name;
   byId("detail-status").replaceChildren(chip(item.doc_status === "du_ho_so" ? "Hồ sơ · Đủ hồ sơ"
     : "Hồ sơ · Cần bổ sung", item.doc_status === "du_ho_so" ? "ok" : "warn"));
-  byId("detail-meta").textContent = `${item.code} · ${detailValue(item.position)}`
-    + ` · ${detailValue(item.department)} · Nộp ngày ${detailValue(item.submitted_date)}`;
+  const ownTitle = item.job_title && item.job_title !== item.position ? ` · ${item.job_title}` : "";
+  byId("detail-meta").textContent = `${item.code} · ${detailValue(item.position)}${ownTitle}`
+    + `${item.department && item.department !== item.position ? ` · ${item.department}` : ""}`
+    + ` · Nộp ngày ${detailValue(item.submitted_date)}`;
   renderChecklist(item.checklist || [], item.position);
   renderFit(item.fit);
   renderFacts(item);
@@ -2612,6 +2645,8 @@ async function resumeAiBatch() {
 json("/api/ui/ai/batch/config").then(async (config) => {
   aiBatchEnabled = config.enabled === true;
   byId("ai-list-chat").hidden = !aiBatchEnabled || demoMode;
+  // One request box: the "Hỏi AI" mode exists only where the AI list chat does.
+  byId("intent-modes").hidden = byId("ai-list-chat").hidden;
   updateBatchButton();
   await refreshBatchSummary();
   await resumeAiBatch();
@@ -3212,6 +3247,9 @@ byId("reset-filters").addEventListener("click", () => {
 });
 
 byId("intent-apply").addEventListener("click", applyIntent);
+for (const control of byId("intent-modes").querySelectorAll("input")) {
+  control.addEventListener("click", () => setIntentMode(control.dataset.mode));
+}
 byId("intent-question").addEventListener("keydown", (event) => {
   if (event.key === "Enter") applyIntent(event);
 });

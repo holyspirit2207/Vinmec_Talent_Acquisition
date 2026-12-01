@@ -74,11 +74,13 @@
           <input id="intent-question" type="text" maxlength="300" enterkeyhint="search" autocomplete="off"
             placeholder="VD: dược sĩ có CCHN"
             title="Hiểu ngay trên máy này, không gửi dữ liệu ra ngoài; kết quả là bộ lọc bạn sửa được">
+          <span id="intent-modes" class="intent-modes" role="group" aria-label="Cách dùng câu đã gõ" hidden>
+            <input type="button" data-mode="filter" aria-pressed="true" value="Lọc">
+            <input type="button" data-mode="ask" aria-pressed="false" value="Hỏi AI">
+          </span>
           <input id="intent-apply" type="button" class="primary" value="Lọc" aria-label="Lọc theo yêu cầu đã gõ">
         </div>
         <p id="intent-status" class="intent-status" role="status"></p>
-        <div id="quick-filters" class="quick-filters" role="tablist"
-          aria-label="Lọc nhanh tình trạng hồ sơ"></div>
         <div class="toolbar-filters">
           <label class="sr-only" for="q">Tìm tên hoặc mã ứng viên</label>
           <input id="q" type="search" placeholder="Tìm tên hoặc mã ứng viên">
@@ -243,6 +245,9 @@
               hidden>Tiêu chí mặc định · chờ HR xác nhận</a></h2>
           <div id="ai-batch-actions" class="actions" hidden></div>
         </div>
+        <div id="quick-filters" class="quick-filters" role="tablist"
+          aria-label="Lọc nhanh tình trạng hồ sơ"></div>
+
         <div id="ai-batch-progress" class="batch-progress" role="status" aria-live="polite" hidden>
           <span id="ai-batch-progress-text"></span>
           <span id="ai-batch-cancel-control"></span>
@@ -520,16 +525,31 @@
         </header>
         <p id="rules-load-error" class="notice error" role="alert" hidden></p>
         <div class="rules-grid">
-          <section class="card rules-card" aria-labelledby="positions-heading">
-            <h2 id="positions-heading">Vị trí</h2>
-            <p id="positions-empty" class="empty">Chưa có vị trí trong dữ liệu đã tải.</p>
-            <div class="table-scroll" role="region" aria-label="Danh sách vị trí" tabindex="0">
-              <table id="positions-table" hidden>
-                <thead id="position-head"></thead>
-                <tbody id="position-rows"></tbody>
-              </table>
-            </div>
-          </section>
+          <div class="rules-side">
+            <section class="card rules-card" aria-labelledby="positions-heading">
+              <h2 id="positions-heading">Vị trí</h2>
+              <p id="positions-empty" class="empty">Chưa có vị trí trong dữ liệu đã tải.</p>
+              <div class="table-scroll" role="region" aria-label="Danh sách vị trí" tabindex="0">
+                <table id="positions-table" hidden>
+                  <thead id="position-head"></thead>
+                  <tbody id="position-rows"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="card rules-card rules-help" aria-labelledby="rules-help-heading">
+              <h2 id="rules-help-heading">Cách hệ thống chấm</h2>
+              <ol class="rules-help-steps">
+                <li><strong>Điều kiện bắt buộc</strong> chỉ đọc câu trả lời trong biểu mẫu: kinh nghiệm, trình độ,
+                  CCHN. Không đạt → “Chưa đạt điều kiện bắt buộc”.</li>
+                <li><strong>Hồ sơ đính kèm</strong> thiếu → ghi “Cần bổ sung hồ sơ”, không đổi mức phù hợp.</li>
+                <li><strong>Tiêu chí cộng điểm</strong> có trọng số, tổng 100%. Điểm chỉ hiện khi biết từ 60%
+                  trọng số.</li>
+                <li><strong>Mức</strong>: Cao từ 75 điểm, Trung bình từ 50, còn lại Thấp.</li>
+                <li>Khối Hỗ trợ nhóm theo <strong>phòng ban</strong>; chức danh tự nhập vẫn hiện trên hồ sơ.</li>
+              </ol>
+              <p class="fine">Không dùng tuổi, giới tính, nơi ở, sức khỏe, hôn nhân, ảnh. Không loại ứng viên nào.</p>
+            </section>
+          </div>
 
           <section id="rule-editor" class="card rules-card" aria-labelledby="rule-heading" hidden>
             <div class="section-heading">

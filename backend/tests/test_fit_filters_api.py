@@ -48,18 +48,21 @@ def test_scores_levels_and_hand_worked_values(api):
     body = _get(client, session, sort="fit_desc").json()
     fits = {item["code"]: (item["fit"]["percent"], item["fit"]["level"]) for item in body["items"]}
     # UV-1: 0/4 years → 0×60, licence 1×40 → 40 (Thấp). UV-2: 1/4×60=15 + 0.5×40=20 → 35.
-    # UV-3: 2/4×60=30 + 0 → 30. UV-4: no CV → Chưa đạt; licence N/A → 3/4×60/60 = 75.
-    # UV-5: licence unknown → coverage 60% → 4/4 → 100 (Cao). UV-6: 5/4→1×60 + 40 → 100.
+    # UV-3: 2/4×60=30 + 0 → 30. UV-4: licence N/A → 3/4×60/60 = 75, Cao; its missing CV is
+    # "Cần bổ sung hồ sơ", never "Chưa đạt". UV-5: licence unknown → 60% → 100. UV-6: 100.
     assert fits == {"UV-00001": (40, "thap"), "UV-00002": (35, "thap"), "UV-00003": (30, "thap"),
-        "UV-00004": (75, "chua_dat"), "UV-00005": (100, "cao"), "UV-00006": (100, "cao")}
-    assert codes(body) == ["UV-00005", "UV-00006", "UV-00001", "UV-00002", "UV-00003", "UV-00004"]
-    assert body["level_counts"] == {"cao": 2, "trung_binh": 0, "thap": 3, "thieu_du_lieu": 0,
-        "chua_dat": 1}
+        "UV-00004": (75, "cao"), "UV-00005": (100, "cao"), "UV-00006": (100, "cao")}
+    assert codes(body) == ["UV-00005", "UV-00006", "UV-00004", "UV-00001", "UV-00002", "UV-00003"]
+    assert body["level_counts"] == {"cao": 3, "trung_binh": 0, "thap": 3, "thieu_du_lieu": 0,
+        "chua_dat": 0}
+    missing = {item["code"]: item["fit"]["docs_missing"] for item in body["items"]}
+    assert missing == {"UV-00001": False, "UV-00002": False, "UV-00003": False, "UV-00004": True,
+        "UV-00005": False, "UV-00006": False}
 
 
 @pytest.mark.parametrize(("params", "expected"), [
-    ({"fit_level": ["cao"]}, ["UV-00005", "UV-00006"]),
-    ({"fit_level": ["thap", "chua_dat"]}, ["UV-00001", "UV-00002", "UV-00003", "UV-00004"]),
+    ({"fit_level": ["cao"]}, ["UV-00004", "UV-00005", "UV-00006"]),
+    ({"fit_level": ["thap", "chua_dat"]}, ["UV-00001", "UV-00002", "UV-00003"]),
     ({"min_fit": 35, "max_fit": 75}, ["UV-00001", "UV-00002", "UV-00004"]),
     ({"criterion": ["licence:met"]}, ["UV-00001", "UV-00006"]),
     ({"criterion": ["licence:partly", "licence:not_applicable"]}, ["UV-00002", "UV-00004"]),
@@ -149,3 +152,22 @@ def test_protected_answers_never_change_the_order(api, tmp_path):
         record["form_answers"]["Ngày tháng năm sinh:"] = f"01/01/{1950 + index * 10}"
     store._write_meta(path, meta)
     assert codes(_get(client, session, sort="fit_desc").json()) == before
+
+
+def test_excel_only_session_still_ranks_and_marks_no_file_as_missing(tmp_path):
+    rules = {"blocks": {}, "aliases": {}, "positions": {"P": {"required": ["cv", "degree"],
+        "optional": [], "min_experience_years": None, "min_education": None, "fit_criteria": [
+            {"id": "experience", "label": "Kinh nghiệm", "description": "", "weight": 80,
+                "kind": "experience_years", "target_years": 4},
+            {"id": "letter", "label": "Thư", "description": "", "weight": 20, "kind": "document",
+                "document": "recommendation_letter"}]}}}
+    client, session, data = _client(tmp_path, [_record(n, position="P", experience_years=n)
+        for n in (1, 4, 2)])
+    (data / "completeness_rules.json").write_text(json.dumps(rules), encoding="utf-8")
+    body = _get(client, session, sort="fit_desc").json()
+    # No files uploaded at all: file checks are unknown, the score rests on the 80% that is known.
+    assert codes(body) == ["UV-00004", "UV-00002", "UV-00001"]
+    assert [item["fit"]["level"] for item in body["items"]] == ["cao", "trung_binh", "thap"]
+    assert [item["fit"]["percent"] for item in body["items"]] == [100, 50, 25]
+    assert not any(item["fit"]["docs_missing"] for item in body["items"])
+    assert body["level_counts"]["chua_dat"] == 0

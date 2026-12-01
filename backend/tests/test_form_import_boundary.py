@@ -118,12 +118,12 @@ def test_candidate_record_keeps_sensitive_answers_only_in_profile_mapping():
     assert not {"licence_number", "email", "phone", "address", "birth_date",
         "identity_number", "current_income", "desired_income", "employee_info"} & names
     assert len(SENSITIVE_HEADERS) == 10
-    assert len(names) == 24
+    assert len(names) == 25
     assert names - {"candidate_code", "full_name", "hospital", "block", "position",
         "department", "licence_present", "experience_years", "highest_degree",
         "practising_certificate", "consent"} == {"cv_evaluation", "interview_result",
         "submitted_date", "experience_summary", "school", "major", "channel",
-        "work_type", "available_from", "gender", "area", "distance_km", "form_answers"}
+        "work_type", "available_from", "gender", "area", "distance_km", "form_answers", "job_title"}
 
 
 @pytest.mark.parametrize(("header", "attribute"), [
@@ -205,18 +205,19 @@ def test_certificate_and_consent_are_tristate(raw, expected):
     assert (record.practising_certificate, record.consent) == (expected, expected)
 
 
-@pytest.mark.parametrize(("block", "position", "department"), [
-    ("Chuyên môn", "Bác sĩ synthetic", "Khoa synthetic"),
-    ("Hỗ trợ", "Điều phối synthetic", "Phòng synthetic"),
+@pytest.mark.parametrize(("block", "position", "department", "title"), [
+    ("Chuyên môn", "Bác sĩ synthetic", "Khoa synthetic", "Bác sĩ synthetic"),
+    # Support rows group by department; the free-text title stays on the applicant.
+    ("Hỗ trợ", "Phòng synthetic", "Phòng synthetic", "Điều phối synthetic"),
 ])
-def test_position_and_department_resolve_by_block(block, position, department):
+def test_position_and_department_resolve_by_block(block, position, department, title):
     values = {"Họ tên Anh/Chị:": "Synthetic", "Vị trí ứng tuyển thuộc Khối:": block,
         "(Khối Chuyên môn) Vị trí ứng tuyển:": "Bác sĩ synthetic",
         "(Khối Chuyên môn) Khoa Anh/Chị muốn ứng tuyển": "Khoa synthetic",
         "Cụ thể vị trí Anh/Chị mong muốn ứng tuyển:": "Điều phối synthetic",
         "(Khối Hỗ trợ) Phòng ban Anh/Chị muốn ứng tuyển:": "Phòng synthetic"}
     record = map_form_rows(EXPECTED_HEADERS, [_row(**values)])[0]
-    assert (record.position, record.department) == (position, department)
+    assert (record.position, record.department, record.job_title) == (position, department, title)
 
 
 def test_codes_follow_import_order_and_ignore_primary_column():

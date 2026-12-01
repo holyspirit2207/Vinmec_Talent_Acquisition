@@ -2328,3 +2328,44 @@ a.pending-badge:hover { text-decoration: underline; }
   .quick-filters, .intent-status { display: none; }
 }
 .detail-facts .chip { white-space: normal; max-width: 100%; }
+
+.position-cell { display: grid; gap: 2px; }
+.job-title { color: var(--ink-3); font-size: var(--fs-xs); }
+
+/* One request box: the AI card keeps only its answers, consent and scan controls. */
+.ai-list-chat .ai-chat-row { display: none; }
+.ai-list-chat:not(:has(#ai-chat-answer:not(:empty), [role="group"]:not([hidden]),
+  [role="status"]:not([hidden]), .actions > :not([hidden]))) { display: none; }
+.intent-modes {
+  display: inline-flex; flex: none; padding: 2px; background: var(--ground); border-radius: var(--radius-sm);
+}
+.intent-modes input {
+  min-height: 40px; padding: 0 12px; font-size: var(--fs-sm); border: 0; background: transparent;
+}
+.intent-modes input[aria-pressed="true"] {
+  background: var(--surface); color: var(--primary); box-shadow: var(--shadow);
+}
+.intent-modes input { width: auto; }
+.intent-form.ask-mode .intent-icon, .intent-form.ask-mode .intent-tag { display: none; }
+
+/* The toolbar spans the list's width; the status tabs sit inside the list card, under its title. */
+.toolbar-filters { margin-left: 0; width: 100%; }
+.toolbar-filters #q { flex: 1 1 260px; }
+.list-card > .quick-filters { margin: 0 16px 8px; align-self: flex-start; }
+@media (max-width: 860px) {
+  .app-header { flex-wrap: wrap; overflow-x: visible; }
+  .app-header #header-actions {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%;
+  }
+  .app-header #header-actions > * { min-width: 0; padding: 0 6px; white-space: normal; line-height: 1.2; }
+}
+
+/* Positions page: the list and a short "how scoring works" card share the left column. */
+.rules-side { display: grid; gap: 14px; align-content: start; min-width: 0; }
+@media (min-width: 1100px) {
+  .rules-side { position: sticky; top: 16px; }
+  .rules-side > .rules-card:first-child { max-height: calc(100vh - 360px); overflow: auto; }
+}
+.rules-help-steps { display: grid; gap: 8px; margin: 0 0 10px; padding-left: 20px; font-size: var(--fs-sm); }
+#document-rules { display: grid; gap: 6px; }
+.document-rule { display: grid; grid-template-columns: 170px auto auto; justify-content: start; }

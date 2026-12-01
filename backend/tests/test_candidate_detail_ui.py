@@ -11,7 +11,7 @@ from app.upload.store import ATTACHMENT_MAX_BYTES, UploadStore
 from app.web.candidates_api import pdf_page_count
 
 
-DETAIL_KEYS = {"code", "name", "khoi", "position", "department", "years_experience", "actual_experience",
+DETAIL_KEYS = {"code", "name", "khoi", "position", "job_title", "department", "years_experience", "actual_experience",
     "highest_degree", "specialty", "practising_certificate", "licence_present",
     "licence_issue_date", "cme_cne", "availability", "submitted_date",
     "experience_summary", "previously_applied", "channel", "doc_status",

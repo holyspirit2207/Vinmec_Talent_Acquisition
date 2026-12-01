@@ -99,7 +99,9 @@ def local_provider(question: str, context: dict) -> str:
         if name in context.get("positions", ()) and any([has(word) for word in words])]
     for name in context.get("positions", ()):
         folded = _text(name)
-        lead = " ".join(folded.split()[:2])
+        # Departments read "Phòng Kế toán - Tài chính": match on the words after "phòng / bộ phận".
+        core = re.sub(r"^(phong|bo phan)\s+", "", folded)
+        lead = " ".join(core.split()[:2])
         if name not in positions and len(folded) >= 4 and (has(folded) or (len(lead.split()) == 2 and has(lead))):
             positions.append(name)
     negated = [name for name in positions if any(re.search(_NEGATION + r"\s+(?:la\s+)?" + re.escape(word), text)

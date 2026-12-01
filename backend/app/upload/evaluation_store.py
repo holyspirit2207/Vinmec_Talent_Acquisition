@@ -22,8 +22,11 @@ class EvaluationError(Exception):
 
 
 def _identity(record):
+    # The job title keeps identities stable now that support `position` is the department.
     fields = [" ".join(normalize("NFC", (record.get(field) or "")).casefold().split())
         for field in ("full_name", "submitted_date", "position", "hospital")]
+    if record.get("job_title"):
+        fields[2] = " ".join(normalize("NFC", record["job_title"]).casefold().split())
     if not fields[0] or not fields[1]:
         raise EvaluationError("identity_incomplete")
     # Encode field boundaries even when the applicant data contains delimiters.

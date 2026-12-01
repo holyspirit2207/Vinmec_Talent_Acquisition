@@ -56,11 +56,25 @@ def test_hand_worked_high_and_low():
     assert (low.percent, low.level) == (8, "thap")
 
 
-def test_missing_must_have_is_labelled_not_hidden_and_keeps_score():
+def test_missing_file_is_cần_bổ_sung_never_chưa_đạt():
     result = calculate_fit(record(experience_years=5, highest_degree="Đại học", major="Hộ sinh",
         form_answers={LICENCE: "Tôi đã có CCHN"}), NURSE, [])
-    assert result.level == "chua_dat" and result.percent == 100
-    assert next(item for item in result.criteria if item.id == "document_cv").status == "not_met"
+    assert result.level == "cao" and result.percent == 100 and result.docs_missing
+    cv = next(item for item in result.criteria if item.id == "document_cv")
+    assert (cv.group, cv.status) == ("docs", "not_met")
+
+
+def test_failed_form_answer_is_the_only_way_to_chưa_đạt():
+    result = calculate_fit(record(experience_years=5, highest_degree="THPT", major="Hộ sinh",
+        form_answers={LICENCE: "Tôi đã có CCHN"}), NURSE, ["CV.pdf"])
+    assert result.level == "chua_dat" and not result.docs_missing
+
+
+def test_session_without_files_marks_file_checks_unknown():
+    result = calculate_fit(record(experience_years=5, highest_degree="Đại học", major="Hộ sinh",
+        form_answers={LICENCE: "Tôi đã có CCHN"}), NURSE, [], documents_known=False)
+    assert result.level == "cao" and not result.docs_missing
+    assert next(item for item in result.criteria if item.id == "document_cv").status == "unknown"
 
 
 def test_low_coverage_gives_no_score():
@@ -84,7 +98,7 @@ def test_licence_not_required_is_not_applicable_and_leaves_the_denominator():
     must = rule_of([crit("experience", 100, "experience_years", target_years=1)],
         required=["practising_certificate"])
     checked = calculate_fit(record(experience_years=1, form_answers=answers), must, [])
-    assert {item.id: item.status for item in checked.criteria if item.group == "must"} == {
+    assert {item.id: item.status for item in checked.criteria if item.group in ("must", "docs")} == {
         "practising_licence": "not_applicable", "document_practising_certificate": "not_applicable"}
     assert checked.level == "cao"
 
@@ -113,7 +127,7 @@ def test_identical_applicants_score_identically_and_inputs_are_not_mutated():
 def test_levels_are_exhaustive_for_a_grid_of_inputs():
     seen = set()
     for years in (None, 0, "Dưới 1 năm", 1, 3, 10):
-        for degree in ("", "Trung cấp", "Cao đẳng", "Đại học"):
+        for degree in ("", "THPT", "Trung cấp", "Cao đẳng", "Đại học"):
             for files in ([], ["CV.pdf"]):
                 result = calculate_fit(record(experience_years=years, highest_degree=degree,
                     major="Điều dưỡng"), NURSE, files)

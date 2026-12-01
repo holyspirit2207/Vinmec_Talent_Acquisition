@@ -49,7 +49,7 @@ def test_basic_fit_detail_lists_status_symbols_and_reasons():
     assert 'met: ["Đạt", "✓"]' in SCRIPT and 'not_met: ["Chưa đạt", "✕"]' in SCRIPT
     assert 'unknown: ["Chưa rõ", "?"]' in SCRIPT
     assert "item.reason" in SCRIPT
-    assert '[["must", "Điều kiện bắt buộc"], ["bonus", "Tiêu chí cộng điểm"]]' in SCRIPT
+    assert '[["must", "Điều kiện bắt buộc"], ["docs", "Hồ sơ đính kèm (không ảnh hưởng mức)"]' in SCRIPT
 
 
 def test_facts_show_experience_education_and_position():

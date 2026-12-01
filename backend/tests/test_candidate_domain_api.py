@@ -98,10 +98,10 @@ def test_api_defaults_and_exact_item_keys(tmp_path):
     assert response.status_code == 200
     body = response.json()
     assert (body["total"], body["page"], body["page_size"]) == (1, 1, 25)
-    assert set(body["items"][0]) == {"code", "name", "khoi", "position", "department",
+    assert set(body["items"][0]) == {"code", "name", "khoi", "position", "job_title", "department",
         "years_experience", "actual_experience", "file_count", "doc_status", "cv_evaluation", "doc_done",
         "doc_total", "needs", "fit", "ai_fit", "area", "distance_km"}
-    assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown", "level", "coverage", "code_weight", "criteria"}
+    assert set(body["items"][0]["fit"]) == {"percent", "met", "known", "unknown", "level", "coverage", "code_weight", "docs_missing", "criteria"}
 
 
 def test_actual_experience_list_filter_and_detail_are_derived_without_summary_leak(tmp_path):

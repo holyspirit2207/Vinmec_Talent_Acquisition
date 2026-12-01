@@ -62,7 +62,7 @@ class CandidateDetailWithExperience(CandidateDetail):
 def _fit_summary(result: FitResult) -> CandidateFitSummary:
     return CandidateFitSummary(percent=result.percent, met=result.met, known=result.known,
         unknown=result.unknown, level=result.level, coverage=result.coverage,
-        code_weight=result.code_weight,
+        code_weight=result.code_weight, docs_missing=result.docs_missing,
         criteria=tuple({"id": item.id, "label": item.label, "status": item.status,
             "group": item.group, "weight": item.weight} for item in result.criteria))
 
@@ -70,7 +70,7 @@ def _fit_summary(result: FitResult) -> CandidateFitSummary:
 def _fit_detail(result: FitResult) -> CandidateFitDetail:
     return CandidateFitDetail(percent=result.percent, met=result.met, known=result.known,
         unknown=result.unknown, level=result.level, coverage=result.coverage,
-        code_weight=result.code_weight,
+        code_weight=result.code_weight, docs_missing=result.docs_missing,
         criteria=tuple({"id": item.id, "label": item.label, "status": item.status,
             "group": item.group, "weight": item.weight, "reason": item.reason,
             "credit": item.credit} for item in result.criteria))
@@ -87,7 +87,7 @@ def _pairs(values: list[str], left: tuple[str, ...] | None, right: tuple[str, ..
     result: dict[str, set[str]] = {}
     for value in values:
         key, _, state = value.partition(":")
-        if not re.fullmatch(r"(?:(?:must|bonus)\.)?[a-z][a-z0-9_]{1,40}", key) or state not in right or (
+        if not re.fullmatch(r"(?:(?:must|docs|bonus)\.)?[a-z][a-z0-9_]{1,40}", key) or state not in right or (
                 left is not None and key not in left):
             return _error(422, code)
         result.setdefault(key, set()).add(state)
@@ -206,7 +206,8 @@ def _rule_key(rule) -> str:
         "positions": {}, "aliases": {}})["blocks"]["r"], ensure_ascii=False, sort_keys=True)
 
 
-def _scored(rules, rule, rule_key: str, record: dict, files: list[dict]) -> tuple:
+def _scored(rules, rule, rule_key: str, record: dict, files: list[dict],
+        documents_known: bool = True) -> tuple:
     names = tuple(item["display_name"] for item in files)
     answers = record.get("form_answers")
     # Hashed, so no applicant text outlives its upload session in this process cache.
@@ -214,12 +215,12 @@ def _scored(rules, rule, rule_key: str, record: dict, files: list[dict]) -> tupl
         record.get("experience_summary"), record.get("submitted_date"),
         str(record.get("experience_years")), record.get("highest_degree"), record.get("major"),
         answers.get(LICENCE_HEADER) if isinstance(answers, dict) else None,
-        str(record.get("practising_certificate")))).encode(), digest_size=16).digest()
+        str(record.get("practising_certificate")), documents_known)).encode(), digest_size=16).digest()
     cached = _SCORED.get(key)
     if cached is None:
         status = completeness(record["block"], record["position"], list(names), rules)["doc_status"]
         _checklist, doc_done, doc_total, needs = _document_state(rule, files)
-        fit = calculate_fit(record, rule, names)
+        fit = calculate_fit(record, rule, names, documents_known)
         present = frozenset(kind for kind, matched in type_documents(list(names)).items() if matched)
         if len(_SCORED) > 200_000:  # shortcut: whole-cache reset, fine for one app process
             _SCORED.clear()
@@ -326,6 +327,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
     lookup = candidate_code_lookup(record["candidate_code"] for record in records)
+    # A session with only the Excel file has no files to check: file checks are unknown, not missing.
+    documents_known = bool(attachments)
     attachments_by_code = {record["candidate_code"]: [] for record in records}
     for item in attachments:
         owner = attachment_owner(item, lookup)
@@ -346,10 +349,12 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
             rule_keys[id(rule)] = (_rule_key(rule), rule_is_default(rules, rule))
         rule_key, is_default = rule_keys[id(rule)]
         pending_rules = pending_rules or is_default
-        status, doc_done, doc_total, needs, fit, present = _scored(rules, rule, rule_key, record, files)
+        status, doc_done, doc_total, needs, fit, present = _scored(rules, rule, rule_key, record, files,
+            documents_known)
         present_documents[record["candidate_code"]] = present
         item = CandidateListItem(code=record["candidate_code"], name=record["full_name"],
             khoi=record["block"], position=record["position"], department=record["department"],
+            job_title=record.get("job_title") or "",
             years_experience=record["experience_years"],
             file_count=len(files), doc_status=status,
             cv_evaluation=request.app.state.storage.evaluations.effective(
@@ -515,7 +520,8 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         stated_years=comparison.stated_years,
         status=tuple((*result.flags, *comparison.statuses)))
     checklist, _doc_done, _doc_total, _needs = _document_state(rule, attachments)
-    fit = calculate_fit(record, rule, [item["display_name"] for item in attachments])
+    session_has_files = any(item["kind"] == "attachment" for item in meta["files"].values())
+    fit = calculate_fit(record, rule, [item["display_name"] for item in attachments], session_has_files)
     requirements = CandidateRequirements(
         min_experience_years=rule["min_experience_years"] if rule else None,
         min_education=rule["min_education"] if rule else None)
@@ -528,6 +534,7 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         record, evaluations)
     detail = CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
         khoi=record["block"], position=record["position"], department=record["department"],
+            job_title=record.get("job_title") or "",
         years_experience=record.get("experience_years"), actual_experience=_actual_experience(record),
         highest_degree=text("highest_degree"),
         specialty=text("specialty"), practising_certificate=record.get("practising_certificate"),

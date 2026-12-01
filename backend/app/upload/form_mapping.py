@@ -77,6 +77,9 @@ OPTIONAL_FORM_HEADERS = frozenset({"Primary Column", SUPPORT_DEPARTMENT})
 REQUIRED_FORM_HEADERS = frozenset(FORM_HEADERS) - OPTIONAL_FORM_HEADERS
 
 
+NO_DEPARTMENT = "Chưa chọn phòng ban"
+
+
 class FormMappingError(ValueError):
     """A coded structural error which never includes row values."""
 
@@ -113,6 +116,9 @@ class CandidateRecord:
     area: str = "Không xác định"
     distance_km: int | None = None
     form_answers: dict[str, str] = field(default_factory=dict)
+    # The applicant's own job title. Clinical rows: the clinical position. Support rows: the
+    # free-text title, while `position` (grouping, filters, rules) is the department.
+    job_title: str = ""
 
 
 def recognized_headers(headers: list[str]) -> dict[str, int]:
@@ -232,13 +238,17 @@ def map_form_rows(headers: list[str], rows: list[list[str]]) -> list[CandidateRe
         professional = block_kind(block) == CLINICAL_BLOCK
         position_header = PROFESSIONAL_POSITION if professional else SUPPORT_POSITION
         department_header = PROFESSIONAL_DEPARTMENT if professional else SUPPORT_DEPARTMENT
+        title = value(row, position_header)
+        department = value(row, department_header)
+        # Support titles are free text (thousands of spellings); departments are a fixed list.
+        group = title if professional else (department or NO_DEPARTMENT)
         # The personal address exists only for this expression. The parser returns
         # an administrative label/centre; the raw value is never assigned or retained.
         area_distance = distance_to_hospital(value(row, ADDRESS), value(row, HOSPITAL))
         records.append(CandidateRecord(
             candidate_code=f"UV-{number:05d}", full_name=value(row, NAME),
-            hospital=value(row, HOSPITAL), block=block, position=value(row, position_header),
-            department=value(row, department_header),
+            hospital=value(row, HOSPITAL), block=block, position=group,
+            department=department, job_title=title,
             licence_present=_licence_present(value(row, LICENCE)),
             experience_years=_years(value(row, YEARS)), highest_degree=value(row, DEGREE),
             practising_certificate=_certificate(value(row, CERTIFICATE)),
