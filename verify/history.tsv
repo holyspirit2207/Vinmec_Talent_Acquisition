@@ -58,3 +58,5 @@ ts	id	event	commit	hash	note	result
 2026-12-01T09:01:26Z	fit-liveness	sync	b2e56c1	c65ec48d5857b9ea	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
 2026-12-01T09:01:26Z	list-counts	sync	b2e56c1	84e88e91b66876fb	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
 2026-12-01T09:01:26Z	intent-safe	sync	b2e56c1	a2753a685acdcaa8	read b2e56c1: file checks moved to a docs group, documents_known flag, support position is the department with job_title kept; check re-run green	holds
+2026-12-01T09:16:21Z	fit-liveness	run	98067d1	d1f186f623436ffa	exit 0, 4.6 s	holds
+2026-12-01T09:16:26Z	fit-liveness	sync	98067d1	d1f186f623436ffa	read 98067d1: blank support rows keep an empty position; check re-run green	holds
