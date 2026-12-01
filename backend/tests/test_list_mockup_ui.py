@@ -63,5 +63,5 @@ def test_panel_open_table_fits_and_keeps_action_column_visible():
 
 def test_phone_breakpoint_retains_original_table_layout():
     mobile = CSS[CSS.index("@media (max-width: 860px)"):]
-    assert ".list-caption" in mobile
-    assert "position: absolute" in mobile and "clip: rect(0, 0, 0, 0)" in mobile
+    # The legend stays visible on phones and wraps instead of being clipped off-screen.
+    assert ".list-caption { flex-wrap: wrap;" in mobile

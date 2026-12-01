@@ -85,7 +85,7 @@ def _pairs(values: list[str], left: tuple[str, ...] | None, right: tuple[str, ..
     result: dict[str, set[str]] = {}
     for value in values:
         key, _, state = value.partition(":")
-        if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", key) or state not in right or (
+        if not re.fullmatch(r"(?:(?:must|bonus)\.)?[a-z][a-z0-9_]{1,40}", key) or state not in right or (
                 left is not None and key not in left):
             return _error(422, code)
         result.setdefault(key, set()).add(state)
@@ -401,8 +401,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
                 in states for kind, states in document_filter.items())]
     if criterion_filter:
         entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
-            if all((status := next((entry.status for entry in item.fit.criteria if entry.id == key),
-                None)) is not None and status in states for key, states in criterion_filter.items())]
+            if all(any(entry.status in states for entry in item.fit.criteria
+                if key in (entry.id, f"{entry.group}.{entry.id}")) for key, states in criterion_filter.items())]
     verdicts = {"khop": "Khớp", "ngan_hon": "Ngắn hơn số năm khai",
         "dai_hon": "Dài hơn số năm khai", "chua_khai": "Chưa khai số năm",
         "khong_du": "Không đủ mốc thời gian"}
@@ -418,7 +418,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     criteria_facets: dict[str, dict] = {}
     for item in shown_without_level:
         for entry in item.fit.criteria:
-            facet = criteria_facets.setdefault(entry.id, {"id": entry.id, "label": entry.label,
+            # A must-have and a bonus criterion may share an id ("experience"): key by both.
+            key = f"{entry.group}.{entry.id}"
+            facet = criteria_facets.setdefault(key, {"id": key, "label": entry.label,
                 "group": entry.group, "counts": dict.fromkeys(CRITERION_STATUSES, 0)})
             facet["counts"][entry.status] += 1
     if fit_level:

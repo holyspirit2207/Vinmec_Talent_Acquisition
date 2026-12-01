@@ -103,9 +103,26 @@ def test_criterion_facets_count_every_applicant_once(api):
     client, session = api
     body = _get(client, session).json()
     facets = {facet["id"]: facet for facet in body["criteria_facets"]}
-    assert facets["licence"]["counts"] == {"met": 2, "partly": 1, "not_met": 1, "unknown": 1,
+    assert facets["bonus.licence"]["counts"] == {"met": 2, "partly": 1, "not_met": 1, "unknown": 1,
         "not_applicable": 1}
     assert all(sum(facet["counts"].values()) == body["total"] for facet in facets.values())
+
+
+def test_must_and_bonus_criteria_with_one_id_stay_apart(tmp_path):
+    rules = {"blocks": {}, "aliases": {}, "positions": {"P": {"required": [], "optional": [],
+        "min_experience_years": 2, "min_education": None, "fit_criteria": [{"id": "experience",
+            "label": "Kinh nghiệm", "description": "", "weight": 100, "kind": "experience_years",
+            "target_years": 4}]}}}
+    client, session, data = _client(tmp_path, [_record(1, position="P", experience_years=1),
+        _record(2, position="P", experience_years=3)])
+    (data / "completeness_rules.json").write_text(json.dumps(rules), encoding="utf-8")
+    body = _get(client, session).json()
+    facets = {facet["id"]: facet["counts"] for facet in body["criteria_facets"]}
+    assert facets["must.experience"]["met"] == 1 and facets["must.experience"]["not_met"] == 1
+    assert facets["bonus.experience"]["partly"] == 2
+    assert sum(facets["bonus.experience"].values()) == body["total"] == 2
+    assert codes(_get(client, session, criterion=["must.experience:met"]).json()) == ["UV-00002"]
+    assert codes(_get(client, session, criterion=["bonus.experience:met"]).json()) == []
 
 
 def test_rules_from_a_saved_position_are_not_marked_pending(api):

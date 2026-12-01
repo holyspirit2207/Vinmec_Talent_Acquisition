@@ -513,7 +513,9 @@ function renderFitLevels(counts = {}, total = 0) {
     control.type = "button";
     control.dataset.level = value;
     control.setAttribute("aria-pressed", String(selectedLevels.has(value)));
-    control.append(make("i", undefined, "level-dot"), make("span", label), make("strong", String(counts[value] || 0)));
+    control.append(make("i", undefined, "level-dot"),
+      make("span", value === "chua_dat" ? "Chưa đạt bắt buộc" : label), make("strong", String(counts[value] || 0)));
+    control.title = label;
     control.addEventListener("click", () => {
       if (selectedLevels.has(value)) selectedLevels.delete(value); else selectedLevels.add(value);
       reloadFromFilters();
