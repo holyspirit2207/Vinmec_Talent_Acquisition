@@ -152,13 +152,20 @@ def transition_pure() -> bool:
 
 def precondition_rules() -> bool:
     """Rules that break weights, kinds, params or the protected-trait guard are refused."""
-    bad = [[crit("a", 60, "licence"), crit("b", 30, "licence")],
-        [crit("a", 100, "experience_years", target_years=0)],
-        [crit("a", 100, "education", target_level="phd")],
-        [crit("a", 100, "major_keywords", keywords=["ảnh chân dung"])],
-        [crit("Tuổi", 100, "licence")],
-        [crit("a", 100, "document", document="photo")],
-        [crit("a", 100, "age")]]
+    # Each bad rule breaks exactly one precondition; ids and labels are otherwise valid.
+    bad = [[crit("crit_a", 60, "licence"), crit("crit_b", 30, "licence")],
+        [crit("crit_a", 100, "experience_years", target_years=0)],
+        [crit("crit_a", 100, "education", target_level="phd")],
+        [crit("crit_a", 100, "major_keywords", keywords=["ảnh chân dung"])],
+        [{**crit("crit_a", 100, "licence"), "label": "Tuổi"}],
+        [crit("crit_a", 100, "document", document="photo")],
+        [crit("crit_a", 100, "age")]]
+    good = [crit("crit_a", 60, "licence"), crit("crit_b", 40, "experience_years", target_years=2)]
+    try:
+        validate_rules({"blocks": {}, "aliases": {}, "positions": {"P": {**RULE_SHAPES["bonus_only"],
+            "fit_criteria": good}}})
+    except CompletenessConfigError as exc:
+        return fail("precondition_rules", f"refused a valid rule: {exc.code}")
     for criteria in bad:
         try:
             validate_rules({"blocks": {}, "aliases": {}, "positions": {"P": {**RULE_SHAPES["bonus_only"],
