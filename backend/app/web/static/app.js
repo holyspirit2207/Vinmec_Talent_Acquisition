@@ -433,6 +433,11 @@ function optionLabel(select) {
   return select.selectedOptions[0]?.textContent.replace(/\s*\(\d+\)$/, "") || select.value;
 }
 
+function rangeText(label, low, high, unit) {
+  if (low && high) return `${label} ${low}–${high}${unit}`;
+  return low ? `${label} từ ${low}${unit}` : `${label} đến ${high}${unit}`;
+}
+
 // One chip per active filter; × removes only that filter.
 function activeFilterChips() {
   const chips = [];
@@ -446,12 +451,12 @@ function activeFilterChips() {
     () => { byId("doc-status").value = ""; });
   if (byId("evaluation").value) add(optionLabel(byId("evaluation")), () => { byId("evaluation").value = ""; });
   if (byId("min-fit").value || byId("max-fit").value) {
-    add(`Điểm ${byId("min-fit").value || 0}–${byId("max-fit").value || 100}`, () => {
+    add(rangeText("Điểm", byId("min-fit").value, byId("max-fit").value, ""), () => {
       byId("min-fit").value = ""; byId("max-fit").value = "";
     });
   }
   if (byId("years-min").value || byId("years-max").value) {
-    add(`Kinh nghiệm ${byId("years-min").value || 0}–${byId("years-max").value || "…"} năm`, () => {
+    add(rangeText("Kinh nghiệm", byId("years-min").value, byId("years-max").value, " năm"), () => {
       byId("years-min").value = ""; byId("years-max").value = "";
     });
   }
@@ -1169,13 +1174,17 @@ function renderList(data) {
           : `${item.years_experience} năm`
     );
     const actual = item.actual_experience || { total_months: null, verdict: "Không đủ mốc thời gian" };
+    const shortVerdict = { "Ngắn hơn số năm khai": "ngắn hơn khai", "Dài hơn số năm khai": "dài hơn khai",
+      "Khớp": "khớp" }[actual.verdict] || actual.verdict.toLowerCase();
     const actualText = actual.total_months === null ? actual.verdict
-      : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${actual.verdict}`;
+      : `${Math.floor(actual.total_months / 12)}n ${actual.total_months % 12}th · ${shortVerdict}`;
     const noDates = actual.total_months === null && actual.verdict === "Không đủ mốc thời gian";
     const actualValue = noDates ? make("span", "—", "muted-dash") : chip(actualText, actual.verdict === "Khớp" ? "ok"
       : actual.verdict === "Không đủ mốc thời gian" || actual.verdict === "Chưa khai số năm" ? "neutral" : "warn");
-    actualValue.title = noDates ? "Phần tóm tắt không có mốc thời gian để tính"
-      : "Tham khảo, không phải quyết định tuyển dụng";
+    actualValue.title = noDates ? "Phần tóm tắt không có mốc thời gian để tính" : actual.total_months === null
+      ? "Tham khảo, không phải quyết định tuyển dụng"
+      : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${actual.verdict}. `
+        + "Tham khảo, không phải quyết định tuyển dụng";
     cell(row, "Kinh nghiệm thực tế", actualValue);
     cell(row, "Khoảng cách", item.distance_km === null ? "Không xác định" : `~${item.distance_km} km`);
     const fit = item.fit || { percent: null, level: "thieu_du_lieu", coverage: 0, criteria: [] };
@@ -1247,6 +1256,8 @@ function renderList(data) {
   const last = Math.min(data.page * data.page_size, data.total);
   byId("range").textContent = `Dữ liệu minh họa · ${first}–${last} / ${data.total}`;
   byId("result-count").textContent = `${data.total} kết quả`;
+  const headingCount = byId("results-count-visible");
+  if (headingCount) headingCount.textContent = data.total.toLocaleString("vi-VN");
   const emptyAction = byId("empty-action");
   if (emptyAction) emptyAction.parentNode.removeChild(emptyAction);
   byId("empty-state").hidden = Boolean(data.items.length);
@@ -1487,6 +1498,13 @@ function renderFit(fit) {
   const level = value.level || "thieu_du_lieu";
   byId("detail-fit-summary").textContent = fitSummaryText(value);
   byId("detail-fit-percent").textContent = value.percent === null ? "—" : String(value.percent);
+  byId("detail-fit-percent").classList.toggle("score-muted", level === "chua_dat");
+  if (level === "chua_dat") {
+    const failed = (value.criteria || []).filter((item) => item.group === "must" && item.status === "not_met")
+      .map((item) => item.label);
+    byId("detail-fit-summary").textContent = `Chưa đạt điều kiện bắt buộc: ${failed.join(", ")}. `
+      + `Điểm cộng (${value.percent ?? "—"}) chỉ để tham khảo.`;
+  }
   byId("detail-fit-level").textContent = fitLevelLabels.get(level);
   byId("detail-fit-level").className = `chip ${fitLevelTypes.get(level)}`;
   byId("detail-fit-progress").value = value.percent === null ? 0 : value.percent;
@@ -2017,6 +2035,7 @@ function renderPositions() {
     const source = ruleSource(position);
     if (source.from) {
       name.append(make("span", source.pending ? "mặc định · chờ HR" : `theo “${source.from}”`, "position-default"));
+      name.title = `Đang dùng quy định “${source.from}”`;
     } else if (!rulesData.rules.positions[position]) {
       name.append(make("span", "chưa có quy định", "position-unconfigured"));
       row.setAttribute("aria-label", `${row.getAttribute("aria-label")}, chưa có quy định`);

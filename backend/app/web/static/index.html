@@ -68,9 +68,9 @@
           </svg>
           <label class="sr-only" for="intent-question">Gõ yêu cầu lọc bằng tiếng Việt</label>
           <input id="intent-question" type="text" maxlength="300" enterkeyhint="search" autocomplete="off"
-            placeholder="Lọc bằng lời, ví dụ: điều dưỡng có CCHN trên 3 năm"
+            placeholder="VD: điều dưỡng có CCHN trên 3 năm"
             title="Hiểu ngay trên máy này, không gửi dữ liệu ra ngoài; kết quả là bộ lọc bạn sửa được">
-          <input id="intent-apply" type="button" class="primary" value="Lọc theo yêu cầu">
+          <input id="intent-apply" type="button" class="primary" value="Lọc" aria-label="Lọc theo yêu cầu đã gõ">
         </div>
         <p id="intent-status" class="intent-status" role="status"></p>
         <div id="quick-filters" class="quick-filters" role="tablist"
@@ -232,7 +232,8 @@
       <div class="candidate-list-layout list-view">
         <section class="card list-card" aria-labelledby="results-heading">
         <div class="section-heading">
-          <h2 id="results-heading">Danh sách ứng viên</h2>
+          <h2 id="results-heading">Danh sách ứng viên <span id="results-count-visible" class="heading-count"></span>
+            <span id="rules-pending" class="pending-badge" hidden>Tiêu chí mặc định · chờ HR xác nhận</span></h2>
           <div id="ai-batch-actions" class="actions" hidden></div>
         </div>
         <div id="ai-batch-progress" class="batch-progress" role="status" aria-live="polite" hidden>
@@ -243,7 +244,6 @@
         <p class="fit-advisory">
           Điểm và mức phù hợp do hệ thống tính từ biểu mẫu và hồ sơ theo tiêu chí của từng vị trí
           — chỉ để tham khảo, không loại ứng viên nào; người tuyển dụng quyết định.
-          <span id="rules-pending" class="pending-badge" hidden>Tiêu chí mặc định · chờ HR xác nhận</span>
         </p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="list-caption">

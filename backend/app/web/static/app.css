@@ -2234,3 +2234,25 @@ small { font-size: var(--fs-xs); }
   .list-card[aria-busy="true"] .table-scroll, .table-scroll,
   .level-chip, .filter-chip, .intent-form { transition: none; }
 }
+
+/* Pass 3: one aligned filter grid, a compact phone toolbar, chips that arrive. */
+.advanced-filter-panel > label, .advanced-filter-panel > .facet-filter, .range-filter,
+.advanced-filter-panel .select-group label { font-size: var(--fs-sm); color: var(--ink-2); align-content: end; }
+.range-filter legend, .years-filter legend { font-size: var(--fs-sm); color: var(--ink-2); font-weight: 700; }
+.facet-filter summary { color: var(--ink); font-weight: 600; }
+.select-group label { grid-template-rows: auto 44px; }
+.select-group label > select { align-self: end; }
+.heading-count { margin-left: 4px; color: var(--ink-3); font-weight: 600; font-variant-numeric: tabular-nums; }
+.position-default { padding: 0; background: none; color: var(--ink-3); font-weight: 400; }
+.filter-chip { animation: chip-in 200ms ease-out both; }
+@keyframes chip-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.level-chip strong { transition: color 150ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .filter-chip { animation: none; } }
+@media (max-width: 860px) {
+  .toolbar-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .toolbar-filters #q { grid-column: 1 / -1; }
+  .intent-form { flex-wrap: nowrap; padding: 4px 4px 4px 12px; }
+  .intent-form input[type="text"] { flex: 1 1 auto; min-height: 44px; }
+  .intent-form input[type="button"] { flex: none; padding: 0 16px; }
+  .source #retention-state, .source #updated-at { display: none; }
+}
