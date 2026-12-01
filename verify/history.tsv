@@ -11,3 +11,13 @@ ts	id	event	commit	hash	note	result
 2026-12-01T05:35:57Z	fit-pure	run	349634c	f3d842930b183916	exit 0, 1.6 s	holds
 2026-12-01T05:35:59Z	fit-rules	run	349634c	f3d842930b183916	exit 0, 0.7 s	holds
 2026-12-01T05:36:00Z	fit-liveness	run	349634c	bfc0d9b1f420258b	exit 0, 4.7 s	holds
+2026-12-01T05:37:02Z	intent-safe	add	99df1ce	8618ae17d40bd3ed	A typed request only ever yields list filters from the allow-list that pass the strict validator unchanged, and any request naming a protected trait or asking to rank is refused with no filters	unchecked
+2026-12-01T05:37:02Z	list-counts	add	99df1ce	9f7d828586425a1a	For every tab, evaluation and level filter combination, each level count equals the total the list shows when that level is selected, the counts sum to the list total, and protected answers never change the order	unchecked
+2026-12-01T05:37:02Z	intent-safe	run	99df1ce	8618ae17d40bd3ed	exit 0, 0.9 s	holds
+2026-12-01T05:37:03Z	list-counts	run	99df1ce	9f7d828586425a1a	exit 0, 2.6 s	holds
+2026-12-01T05:37:06Z	waived-backend-app-contracts-py	waive	99df1ce		response shapes only; validated by pydantic and covered by API tests	waived
+2026-12-01T05:37:06Z	waived-backend-app-ai-fit-estimate-py	waive	99df1ce		one-line change: coverage divides by the AI criteria's own weight; covered by tests/test_ai_fit_estimate.py	waived
+2026-12-01T05:37:06Z	waived-backend-app-demo-data-profile-mix-py	waive	99df1ce		invented test data and a timing script, no product logic	waived
+2026-12-01T05:37:06Z	waived-scripts-bench-list-py	waive	99df1ce		invented test data and a timing script, no product logic	waived
+2026-12-01T05:37:06Z	waived-backend-app-web-rules-api-py	waive	99df1ce		adds pending_blocks to a read response; pass-through	waived
+2026-12-01T05:37:06Z	waived-backend-app-web-static-app-js	waive	99df1ce		UI glue over the API; behaviour checked by the UI tests, Node harness tests and screen runs	waived
