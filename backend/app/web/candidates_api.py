@@ -17,7 +17,7 @@ from app.contracts import (CandidateActualExperience, CandidateAIFit, CandidateC
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
     CandidateListResponse, CandidatePositionCounts, CandidateRequirements, FrozenModel)
 from app.upload.candidates import attachment_owner, candidate_code_lookup
-from app.upload.completeness import (CompletenessConfigError, EDUCATION_LEVELS, completeness, fold,
+from app.upload.completeness import (CompletenessConfigError, EDUCATION_LEVELS, block_kind, completeness, fold,
     resolve_rule, rule_is_default, serializable_rules, type_documents)
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience, read_actual_experience
 from app.upload.evaluation_store import EvaluationError
@@ -40,9 +40,13 @@ def position_counts(request: Request, session_id: str):
         _session, meta = request.app.state.storage.uploads.get_session(session_id, touch=False)
     except UploadError as exc:
         return _error(exc.status, exc.code)
-    counts = Counter(record.get("position") for record in meta.get("candidate_records", [])
-        if isinstance(record.get("position"), str) and record["position"])
-    return CandidatePositionCounts(counts=dict(counts))
+    records = [record for record in meta.get("candidate_records", [])
+        if isinstance(record.get("position"), str) and record["position"]]
+    counts = Counter(record["position"] for record in records)
+    # Canonical block per position, so the positions page can show which default applies.
+    blocks = {record["position"]: kind for record in records
+        if (kind := block_kind(str(record.get("block") or "")))}
+    return CandidatePositionCounts(counts=dict(counts), blocks=blocks)
 
 
 class CandidateExperience(FrozenModel):

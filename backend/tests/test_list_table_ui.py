@@ -81,7 +81,7 @@ def test_nine_columns_preserved_in_order_and_row_interactions():
         "Kinh nghiệm",
         "Kinh nghiệm thực tế",
         "Khoảng cách",
-        "Tiêu chí",
+        "Mức phù hợp",
         "AI ước tính",
         "Hồ sơ",
         "Đánh giá",
@@ -274,14 +274,14 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
 {
   const cells = rows[0].children;
   const summary = cells[5].children[0];
-  const strip = summary.children[0];
+  const strip = summary.children[1];
   const aiChip = cells[6].children[0];
   const dossier = cells[7].children[0].children[0];
-  if (strip.role !== "img" || strip.children[0].className !== "met" ||
-      strip.children[1].className !== "unknown" ||
-      strip.children[0].title !== "Kinh nghiệm: đạt" ||
+  if (strip.role !== "img" || strip.children[0].className !== "met must" ||
+      strip.children[1].className !== "unknown must" ||
+      strip.children[0].title !== "Kinh nghiệm: Đạt" ||
       strip["aria-label"] !== "Kinh nghiệm: đạt, Trình độ: chưa rõ" ||
-      summary.children[1].textContent !== "1/2") {
+      summary.children[0].children[0].textContent !== "100") {
     console.error("Row 0 criteria strip fail");
     process.exit(2);
   }
@@ -299,11 +299,11 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
 {
   const cells = rows[1].children;
   const summary = cells[5].children[0];
-  const strip = summary.children[0];
+  const strip = summary.children[1];
   const aiChip = cells[6].children[0];
   const dossier = cells[7].children[0].children[0];
-  if (strip.children[0].className !== "not_met" || strip.children[1].className !== "met" ||
-      summary.children[1].textContent !== "1/2") {
+  if (strip.children[0].className !== "not_met must" || strip.children[1].className !== "met must" ||
+      summary.children[0].children[0].textContent !== "50") {
     console.error("Row 1 criteria order fail");
     process.exit(5);
   }
@@ -337,7 +337,7 @@ if (rows.length !== 4) { console.error("Expected 4 rows, got " + rows.length); p
   const cells = rows[3].children;
   const summary = cells[5].children[0];
   const aiChip = cells[6].children[0];
-  if (summary.children[0].textContent !== "—" ||
+  if (summary.children[0].children[0].textContent !== "—" ||
       summary.title !== "Chưa có tiêu chí cho vị trí này") {
     console.error("Row 3 no-criteria fail");
     process.exit(10);

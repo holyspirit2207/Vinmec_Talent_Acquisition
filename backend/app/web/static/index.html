@@ -98,6 +98,17 @@
       </section>
 
       <section class="filter-toolbar list-view" aria-label="Tình trạng và bộ lọc">
+        <div id="intent-form" class="intent-form" role="search">
+          <span class="intent-icon" aria-hidden="true">✦</span>
+          <label class="sr-only" for="intent-question">Gõ yêu cầu lọc bằng tiếng Việt</label>
+          <input id="intent-question" type="text" maxlength="300" enterkeyhint="search" autocomplete="off"
+            placeholder="Gõ yêu cầu lọc, ví dụ: điều dưỡng có CCHN trên 3 năm">
+          <input id="intent-apply" type="button" class="primary" value="Lọc theo yêu cầu">
+        </div>
+        <p id="intent-status" class="intent-status" role="status">
+          Hiểu câu lệnh ngay trên máy này (bộ quy tắc cục bộ, không gửi dữ liệu ra ngoài).
+          Kết quả là bộ lọc bạn sửa được, không phải điểm hay xếp hạng.
+        </p>
         <div id="quick-filters" class="quick-filters" role="tablist"
           aria-label="Lọc nhanh tình trạng hồ sơ"></div>
         <div class="toolbar-filters">
@@ -110,8 +121,8 @@
             <option value="">Sắp xếp</option>
             <option value="years_desc">Kinh nghiệm cao → thấp</option>
             <option value="years_asc">Kinh nghiệm thấp → cao</option>
-            <option value="fit_desc">% cao → thấp</option>
-            <option value="fit_asc">% thấp → cao</option>
+            <option value="fit_desc">Mức phù hợp cao → thấp</option>
+            <option value="fit_asc">Điểm phù hợp thấp → cao</option>
             <option value="ai_fit_desc">AI ước tính cao → thấp</option>
             <option value="ai_fit_asc">AI ước tính thấp → cao</option>
             <option value="distance_asc">Khoảng cách gần → xa</option>
@@ -121,6 +132,7 @@
             aria-controls="advanced-filter-panel" value="Thêm bộ lọc (0)">
           <input id="reset-filters" type="button" value="Xoá bộ lọc" hidden>
         </div>
+        <div id="active-filters" class="active-filters" aria-label="Bộ lọc đang dùng" hidden></div>
         <div id="advanced-filter-panel" class="card advanced-filter-panel" hidden>
           <label for="doc-status">Tình trạng hồ sơ
             <select id="doc-status">
@@ -137,14 +149,24 @@
               <option value="dat">Đạt</option>
             </select>
           </label>
-          <label for="min-fit">Mức đáp ứng tối thiểu
-            <select id="min-fit">
-              <option value="">Tất cả</option>
-              <option value="50">≥ 50%</option>
-              <option value="80">≥ 80%</option>
-              <option value="100">100%</option>
-            </select>
-          </label>
+          <fieldset class="range-filter">
+            <legend>Điểm phù hợp</legend>
+            <label for="min-fit">Từ<input id="min-fit" type="number" min="0" max="100" inputmode="numeric"></label>
+            <label for="max-fit">Đến<input id="max-fit" type="number" min="0" max="100" inputmode="numeric"></label>
+          </fieldset>
+          <div class="facet-filter" data-facet-filter>
+            <span>Trình độ</span><details><summary>Trình độ</summary>
+              <div id="education-level" class="facet-options" role="group" aria-label="Trình độ"></div>
+            </details>
+          </div>
+          <div class="facet-filter" data-facet-filter>
+            <span>Chứng chỉ hành nghề</span><details><summary>Chứng chỉ hành nghề</summary>
+              <div id="licence" class="facet-options" role="group" aria-label="Chứng chỉ hành nghề"></div>
+            </details>
+          </div>
+          <div id="document-filters" class="select-group" role="group" aria-label="Tài liệu đã nộp"></div>
+          <div id="criteria-filters" class="select-group criteria-filters" role="group"
+            aria-label="Từng tiêu chí"></div>
           <label for="actual-experience">Kinh nghiệm thực tế
             <select id="actual-experience">
               <option value="">Tất cả kết quả</option>
@@ -190,13 +212,8 @@
               <div id="gender" class="facet-options" role="group" aria-label="Giới tính"></div>
             </details>
           </div>
-          <label for="certificate">Chứng chỉ hành nghề
-            <select id="certificate">
-              <option value="">Tất cả</option><option value="co">Đã có</option>
-              <option value="chua">Chưa có</option><option value="khong_ro">Không rõ</option>
-            </select>
-          </label>
-          <fieldset class="years-filter">
+          <input id="certificate" type="hidden" value="">
+          <fieldset class="years-filter range-filter">
             <legend>Số năm kinh nghiệm</legend>
             <label for="years-min">Từ<input id="years-min" type="number" min="0" max="100"></label>
             <label for="years-max">Đến<input id="years-max" type="number" min="0" max="100"></label>
@@ -220,17 +237,19 @@
           <span id="ai-batch-progress-text"></span>
           <span id="ai-batch-cancel-control"></span>
         </div>
+        <div id="fit-levels" class="fit-levels" role="group" aria-label="Lọc theo mức phù hợp"></div>
         <p class="fit-advisory">
-          Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng
+          Điểm và mức phù hợp do hệ thống tính từ biểu mẫu và hồ sơ theo tiêu chí của từng vị trí
+          — chỉ để tham khảo, không loại ứng viên nào; người tuyển dụng quyết định.
+          <span id="rules-pending" class="pending-badge" hidden>Tiêu chí mặc định · chờ HR xác nhận</span>
         </p>
-        <p class="fit-advisory">AI ước tính tham khảo, không phải quyết định tuyển dụng</p>
-        <p class="fit-advisory">Kinh nghiệm thực tế tham khảo, không phải quyết định tuyển dụng</p>
         <p id="result-count" class="sr" aria-live="polite">0 kết quả</p>
         <div class="list-caption">
-          <span>Ô tiêu chí theo thứ tự của vị trí</span>
+          <span>Ô tiêu chí: điều kiện bắt buộc, rồi tiêu chí cộng điểm</span>
           <span class="criteria-legend" aria-label="Chú giải tiêu chí">
-            <span><i class="met" aria-hidden="true"></i>Đạt</span><b aria-hidden="true">·</b>
-            <span><i class="not_met" aria-hidden="true"></i>Chưa đạt</span><b aria-hidden="true">·</b>
+            <span><i class="met" aria-hidden="true"></i>Đạt</span>
+            <span><i class="partly" aria-hidden="true"></i>Một phần</span>
+            <span><i class="not_met" aria-hidden="true"></i>Chưa đạt</span>
             <span><i class="unknown" aria-hidden="true"></i>Chưa rõ</span>
           </span>
         </div>
@@ -244,7 +263,7 @@
                 <th scope="col">Kinh nghiệm</th>
                 <th scope="col">Kinh nghiệm thực tế</th>
                 <th scope="col">Khoảng cách</th>
-                <th scope="col">Tiêu chí</th>
+                <th scope="col">Mức phù hợp</th>
                 <th scope="col">AI ước tính</th>
                 <th scope="col">Hồ sơ</th>
                 <th scope="col">Đánh giá</th>
@@ -273,12 +292,14 @@
           </div>
         </header>
         <div id="quick-view-content" hidden>
-          <section class="quick-view-score" aria-label="Mức đáp ứng tiêu chí cơ bản">
-            <div><strong id="quick-view-fit-percent">—</strong><span id="quick-view-fit-count"></span></div>
+          <section class="quick-view-score" aria-label="Mức phù hợp do hệ thống tính">
+            <div><strong id="quick-view-fit-percent">—</strong>
+              <span id="quick-view-fit-level" class="chip neutral"></span></div>
+            <span id="quick-view-fit-count"></span>
             <small>Tham khảo, không phải quyết định tuyển dụng.</small>
           </section>
           <section aria-labelledby="quick-view-fit-heading">
-            <h3 id="quick-view-fit-heading">Tiêu chí cơ bản</h3>
+            <h3 id="quick-view-fit-heading">Tiêu chí của vị trí</h3>
             <table class="quick-view-criteria"><tbody id="quick-view-fit"></tbody></table>
           </section>
           <section id="quick-view-ai" class="quick-view-ai" aria-labelledby="quick-view-ai-heading">
@@ -370,13 +391,14 @@
         <div class="detail-layout">
           <section class="card detail-card detail-criteria" aria-label="Tiêu chí và yêu cầu vị trí">
             <div id="detail-overview-panel" class="detail-overview-content">
-              <section class="detail-score" aria-label="Mức đáp ứng tiêu chí cơ bản">
-                <div><strong id="detail-fit-percent">—</strong><span>Mức đáp ứng cơ bản</span></div>
+              <section class="detail-score" aria-label="Mức phù hợp do hệ thống tính">
+                <div><strong id="detail-fit-percent">—</strong>
+                  <span id="detail-fit-level" class="chip neutral">Chưa đủ dữ liệu</span></div>
                 <progress id="detail-fit-progress" max="100" value="0"></progress>
                 <p id="detail-ai-estimate" class="fit-advisory" hidden></p>
               </section>
               <section aria-labelledby="fit-heading">
-                <h2 id="fit-heading">Tiêu chí cơ bản</h2>
+                <h2 id="fit-heading">Tiêu chí của vị trí</h2>
                 <p id="detail-fit-summary" class="fit-advisory"></p>
                 <ul id="detail-fit" class="detail-checklist"></ul>
               </section>
@@ -507,6 +529,7 @@
                 <select id="copy-position"><option value="">Chọn vị trí</option></select>
               </label>
             </div>
+            <p id="rule-source" class="rule-source" role="note" hidden></p>
             <fieldset class="document-rules">
               <legend>Giấy tờ bắt buộc</legend>
               <div id="document-rules"></div>
@@ -528,7 +551,9 @@
               </label>
             </div>
             <fieldset class="fit-editor">
-              <legend>Tiêu chí đánh giá mức phù hợp (cho AI)</legend>
+              <legend>Tiêu chí cộng điểm (tổng trọng số 100%)</legend>
+              <p class="fine">Hệ thống tự tính điểm từ biểu mẫu và hồ sơ. Tiêu chí “AI đánh giá” không vào
+                điểm danh sách; AI chỉ chấm khi bạn yêu cầu cho từng ứng viên.</p>
               <div id="fit-criteria"></div>
               <div class="fit-summary">
                 <span id="fit-total" role="status" aria-live="polite">Tổng: 0% / 100%</span>

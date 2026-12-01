@@ -86,7 +86,7 @@ def test_position_counts_are_exact_for_14000_without_candidate_pages(tmp_path):
     response = api.get("/api/candidates/position-counts",
         params={"session_id": session_id})
     assert response.status_code == 200, response.json()
-    assert response.json() == {"counts": {"Điều dưỡng": 9334, "Bác sĩ": 4666}}
+    assert response.json()["counts"] == {"Điều dưỡng": 9334, "Bác sĩ": 4666}
     assert store.ai_candidate_codes(session_id)[0] == "UV-00001"
 
 

@@ -27,8 +27,10 @@ def _guard(request):
 def get_rules(request: Request):
     if response := _guard(request): return response
     try:
-        rules = serializable_rules(request.app.state.storage.rules.load())
+        loaded = request.app.state.storage.rules.load()
+        rules = serializable_rules(loaded)
         return {"rules": rules, "aliases": rules["aliases"], "positions": request.app.state.storage.uploads.list_positions(),
+            "pending_blocks": sorted(loaded.get("pending_blocks", ())),
             "read_only": not request.app.state.settings.ui_real_data_enabled}
     except CompletenessConfigError as exc: return _error(exc.code, 500)
     except RulesStoreError as exc: return _error(exc.code, 503)

@@ -28,9 +28,10 @@ def test_positions_keep_editor_controls_and_show_configured_state():
                    "min-experience", "min-education", "fit-criteria", "fit-error", "rules-actions"):
         assert f'id="{target}"' in HTML
     assert "Giấy tờ bắt buộc" in HTML
-    assert "Tiêu chí đánh giá mức phù hợp (cho AI)" in HTML
+    assert "Tiêu chí cộng điểm (tổng trọng số 100%)" in HTML
     assert "Không cho phép tiêu chí về tuổi" in HTML
-    assert 'if (!rulesData.rules.positions[position] && !rulesData.rules.blocks[position])' in JS
+    assert "} else if (!rulesData.rules.positions[position]) {" in JS
+    assert '"mặc định · chờ HR"' in JS
     assert '"chưa có quy định", "position-unconfigured"' in JS
     assert 'button("×", undefined,' in JS and 'aria-label", "Xóa tiêu chí"' in JS
     assert 'button("+ Thêm tiêu chí", "add-fit-criterion"' in JS

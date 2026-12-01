@@ -25,9 +25,9 @@ def test_evaluation_tabs_have_counts_pressed_state_and_select_sync():
 
 def test_sort_headers_toggle_and_sync_with_existing_select():
     assert '<th scope="col">Kinh nghiệm</th>' in HTML
-    assert '<th scope="col">Tiêu chí</th>' in HTML
+    assert '<th scope="col">Mức phù hợp</th>' in HTML
     assert '[2, "years", "Kinh nghiệm"]' in JS
-    assert '[5, "fit", "Tiêu chí"]' in JS
+    assert '[5, "fit", "Mức phù hợp"]' in JS
     assert 'value="years_desc"' in HTML and 'value="years_asc"' in HTML
     assert 'heading.setAttribute("aria-sort", direction)' in JS
     assert 'byId("fit-sort").value === `${field}_desc`' in JS
@@ -39,13 +39,12 @@ def test_row_criteria_strip_and_caption_legend_have_text_alternatives():
     table_start = HTML.index('<div class="table-scroll"')
     assert caption_start < table_start
     assert 'class="criteria-legend" aria-label="Chú giải tiêu chí"' in HTML
-    assert HTML[caption_start:table_start].count('<b aria-hidden="true">·</b>') == 2
-    for label in ("Đạt", "Chưa đạt", "Chưa rõ"):
+    for label in ("Đạt", "Một phần", "Chưa đạt", "Chưa rõ"):
         assert label in HTML[caption_start:table_start]
     assert 'fitStrip.setAttribute("role", "img")' in JS
     assert 'fitStrip.setAttribute("aria-label"' in JS
     assert "for (const criterion of criteria)" in JS
-    assert 'block.setAttribute("title", `${criterion.label}: ${state}`)' in JS
+    assert 'block.setAttribute("title", `${criterion.label}: ${stateName(criterion.status)}`)' in JS
 
 
 def test_panel_open_table_fits_and_keeps_action_column_visible():

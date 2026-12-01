@@ -13,22 +13,48 @@
       "min_education": "bachelor",
       "fit_criteria": [
         {
-          "id": "clinical_experience",
-          "label": "Kinh nghiệm lâm sàng phù hợp",
-          "description": "Kinh nghiệm làm việc liên quan trực tiếp đến vị trí ứng tuyển",
-          "weight": 40
+          "id": "experience",
+          "label": "Kinh nghiệm",
+          "description": "Đủ điểm khi từ 5 năm",
+          "weight": 30,
+          "kind": "experience_years",
+          "target_years": 5
+        },
+        {
+          "id": "education",
+          "label": "Trình độ",
+          "description": "Đủ điểm từ Thạc sĩ / CK1, nửa điểm khi thấp hơn một bậc",
+          "weight": 20,
+          "kind": "education",
+          "target_level": "master"
+        },
+        {
+          "id": "major",
+          "label": "Chuyên ngành y",
+          "description": "Chuyên ngành chứa từ khóa y khoa",
+          "weight": 10,
+          "kind": "major_keywords",
+          "keywords": [
+            "y khoa",
+            "y đa khoa",
+            "bác sĩ",
+            "nhi",
+            "nội",
+            "ngoại",
+            "sản"
+          ]
         },
         {
           "id": "specialty_match",
           "label": "Chuyên khoa phù hợp khoa tuyển",
           "description": "Chuyên khoa hoặc lĩnh vực trong CV khớp với khoa/phòng tuyển",
-          "weight": 30
+          "weight": 20
         },
         {
           "id": "cv_form_consistency",
           "label": "CV khớp biểu mẫu",
           "description": "Số năm kinh nghiệm, bằng cấp và nơi làm việc trong CV khớp với câu trả lời biểu mẫu",
-          "weight": 30
+          "weight": 20
         }
       ]
     },
@@ -43,22 +69,39 @@
       "min_education": "college",
       "fit_criteria": [
         {
-          "id": "clinical_experience",
-          "label": "Kinh nghiệm lâm sàng phù hợp",
-          "description": "Kinh nghiệm làm việc liên quan trực tiếp đến vị trí ứng tuyển",
-          "weight": 40
+          "id": "experience",
+          "label": "Kinh nghiệm",
+          "description": "Đủ điểm khi từ 3 năm",
+          "weight": 30,
+          "kind": "experience_years",
+          "target_years": 3
+        },
+        {
+          "id": "education",
+          "label": "Trình độ",
+          "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
+          "weight": 15,
+          "kind": "education",
+          "target_level": "bachelor"
+        },
+        {
+          "id": "licence",
+          "label": "CCHN (khai)",
+          "description": "Đã có 1, đang làm 0,5, chưa có 0",
+          "weight": 15,
+          "kind": "licence"
         },
         {
           "id": "specialty_match",
           "label": "Chuyên khoa phù hợp khoa tuyển",
           "description": "Chuyên khoa hoặc lĩnh vực trong CV khớp với khoa/phòng tuyển",
-          "weight": 30
+          "weight": 20
         },
         {
           "id": "cv_form_consistency",
           "label": "CV khớp biểu mẫu",
           "description": "Số năm kinh nghiệm, bằng cấp và nơi làm việc trong CV khớp với câu trả lời biểu mẫu",
-          "weight": 30
+          "weight": 20
         }
       ]
     },
@@ -73,22 +116,42 @@
       "min_education": "bachelor",
       "fit_criteria": [
         {
-          "id": "clinical_experience",
-          "label": "Kinh nghiệm lâm sàng phù hợp",
-          "description": "Kinh nghiệm làm việc liên quan trực tiếp đến vị trí ứng tuyển",
-          "weight": 40
+          "id": "experience",
+          "label": "Kinh nghiệm",
+          "description": "Đủ điểm khi từ 3 năm",
+          "weight": 30,
+          "kind": "experience_years",
+          "target_years": 3
+        },
+        {
+          "id": "education",
+          "label": "Trình độ",
+          "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
+          "weight": 15,
+          "kind": "education",
+          "target_level": "bachelor"
+        },
+        {
+          "id": "major",
+          "label": "Chuyên ngành dược",
+          "description": "Chuyên ngành chứa từ khóa dược",
+          "weight": 15,
+          "kind": "major_keywords",
+          "keywords": [
+            "dược"
+          ]
         },
         {
           "id": "specialty_match",
           "label": "Chuyên khoa phù hợp khoa tuyển",
           "description": "Chuyên khoa hoặc lĩnh vực trong CV khớp với khoa/phòng tuyển",
-          "weight": 30
+          "weight": 20
         },
         {
           "id": "cv_form_consistency",
           "label": "CV khớp biểu mẫu",
           "description": "Số năm kinh nghiệm, bằng cấp và nơi làm việc trong CV khớp với câu trả lời biểu mẫu",
-          "weight": 30
+          "weight": 20
         }
       ]
     }

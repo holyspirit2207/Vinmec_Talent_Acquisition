@@ -54,21 +54,20 @@ def test_table_has_ordered_accessible_strip_legend_and_merged_dossier_column():
     parser = Tags()
     parser.feed(table)
     assert [attrs.get("scope") for tag, attrs in parser.tags if tag == "th"] == ["col"] * 9
-    headings = ["Ứng viên", "Vị trí", "Kinh nghiệm", "Kinh nghiệm thực tế", "Khoảng cách", "Tiêu chí",
+    headings = ["Ứng viên", "Vị trí", "Kinh nghiệm", "Kinh nghiệm thực tế", "Khoảng cách", "Mức phù hợp",
         "AI ước tính", "Hồ sơ", "Đánh giá"]
     assert [table.index(f'<th scope="col">{heading}</th>') for heading in headings] == sorted(
         table.index(f'<th scope="col">{heading}</th>') for heading in headings)
     assert '<th scope="col">% đáp ứng</th>' not in table
     assert '<th scope="col">Cần làm</th>' not in table
-    assert "Ô tiêu chí theo thứ tự của vị trí" in HTML
+    assert "Ô tiêu chí: điều kiện bắt buộc, rồi tiêu chí cộng điểm" in HTML
     assert 'class="criteria-legend" aria-label="Chú giải tiêu chí"' in HTML
 
     assert "for (const criterion of criteria)" in JS
     assert 'fitStrip.setAttribute("role", "img")' in JS
     assert 'fitStrip.setAttribute("aria-label", criteria.map((criterion)' in JS
-    assert 'block.setAttribute("title", `${criterion.label}: ${state}`)' in JS
-    assert 'make("span", `${fit.met}/${criteria.length}`)' in JS
-    assert 'fitValue.setAttribute("title", fitReason)' in JS
+    assert 'block.setAttribute("title", `${criterion.label}: ${stateName(criterion.status)}`)' in JS
+    assert '"Chưa có tiêu chí cho vị trí này"' in JS and "fitValue.title = " in JS
     for token, value in (("--fit-met", "#0A5F6B"),
             ("--fit-not-met-bg", "#FCEBD3"),
             ("--fit-not-met-border", "#B86A00"), ("--fit-unknown", "#7C8A8C")):
@@ -87,7 +86,7 @@ def test_quick_view_is_sentence_case_complete_and_keeps_functional_ids():
         HTML.index('<aside id="candidate-quick-view"'))]
     assert quick.index('id="quick-view-fit-percent"') < quick.index('id="quick-view-fit"')
     assert quick.index('id="quick-view-fit"') < quick.index('id="quick-view-ai"')
-    for heading in ("Tiêu chí cơ bản", "Tóm tắt AI", "AI ước tính phù hợp",
+    for heading in ("Tiêu chí của vị trí", "Tóm tắt AI", "AI ước tính phù hợp",
             "Đánh giá của nhân sự"):
         assert f">{heading}<" in quick
         assert f">{heading.upper()}<" not in quick

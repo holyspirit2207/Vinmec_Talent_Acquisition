@@ -150,6 +150,7 @@ class CandidateEvaluationCounts(FrozenModel):
 
 class CandidatePositionCounts(FrozenModel):
     counts: dict[str, int]
+    blocks: dict[str, str] = Field(default_factory=dict)
 
 
 class CandidateCriterionFacet(FrozenModel):

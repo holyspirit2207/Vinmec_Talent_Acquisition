@@ -26,20 +26,23 @@ def test_list_has_one_merged_document_column():
 
 
 def test_basic_fit_column_controls_advisory_and_hash_state_are_present():
-    for marker in ('<th scope="col">Tiêu chí</th>', 'id="fit-sort"', 'id="min-fit"',
-            "Mức đáp ứng tiêu chí cơ bản — tham khảo, không phải quyết định tuyển dụng",
-            'params.set("sort"', 'params.set("min_fit"', "history.replaceState",
-            "restoreFitState()"):
+    for marker in ('<th scope="col">Mức phù hợp</th>', 'id="fit-sort"', 'id="min-fit"',
+            'id="max-fit"', "chỉ để tham khảo, không loại ứng viên nào; người tuyển dụng quyết định",
+            'params.set("sort"', 'params.set("min_fit"', 'params.set("max_fit"',
+            'params.append("fit_level"', "history.replaceState", "restoreFitState()"):
         assert marker in HTML + JS
-    assert 'make("span", `${fit.met}/${criteria.length}`)' in JS
+    assert 'cell(row, "Mức phù hợp", fitValue)' in JS
 
 
 def test_fit_controls_are_labelled_native_keyboard_controls():
     parser = Tags()
     parser.feed(HTML)
     selects = {attrs.get("id") for tag, attrs in parser.tags if tag == "select"}
-    assert {"fit-sort", "min-fit"} <= selects
+    inputs = {attrs.get("id"): attrs for tag, attrs in parser.tags if tag == "input"}
+    assert "fit-sort" in selects
+    assert inputs["min-fit"]["type"] == inputs["max-fit"]["type"] == "number"
     assert 'label for="fit-sort"' in HTML and 'label for="min-fit"' in HTML
+    assert 'label for="max-fit"' in HTML
 
 
 def test_document_summary_uses_merged_fields_exactly():
@@ -106,7 +109,9 @@ def test_quick_filter_active_state_is_announced():
 
 def test_existing_search_paging_and_order_are_preserved():
     assert 'byId("q").addEventListener("input"' in JS
-    assert 'button(String(number), `page-${number}`' in JS
+    # A compact pager: 14,000 applicants are 560 pages, so no button per page.
+    assert 'button("‹ Trước", "page-previous"' in JS and 'button("Sau ›", "page-next"' in JS
+    assert "`Trang ${data.page} / ${pages}`" in JS
     assert "currentCandidateItems = data.items;" in JS
     assert "for (const [index, item] of data.items.entries())" in JS
     assert "currentCandidateItems.findIndex" in JS
