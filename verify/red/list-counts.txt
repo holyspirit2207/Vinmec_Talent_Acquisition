@@ -1,3 +1,4 @@
+FAIL list-counts: level counts ignored the document tab, so a level chip count differed from the list total (seeded defect in candidates_api.py)
 =========================== short test summary info ============================
 FAILED tests/test_fit_filters_api.py::test_counts_match_the_list_for_every_level_and_tab_combination
 1 failed, 13 passed, 14 deselected in 1.28s

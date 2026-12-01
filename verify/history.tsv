@@ -21,3 +21,4 @@ ts	id	event	commit	hash	note	result
 2026-12-01T05:37:06Z	waived-scripts-bench-list-py	waive	99df1ce		invented test data and a timing script, no product logic	waived
 2026-12-01T05:37:06Z	waived-backend-app-web-rules-api-py	waive	99df1ce		adds pending_blocks to a read response; pass-through	waived
 2026-12-01T05:37:06Z	waived-backend-app-web-static-app-js	waive	99df1ce		UI glue over the API; behaviour checked by the UI tests, Node harness tests and screen runs	waived
+2026-12-01T05:37:14Z	list-counts	run	1da4694	9f7d828586425a1a	exit 0, 2.2 s	holds
