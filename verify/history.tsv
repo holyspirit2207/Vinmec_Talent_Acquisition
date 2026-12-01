@@ -1,0 +1,13 @@
+ts	id	event	commit	hash	note	result
+2026-12-01T05:35:52Z	fit-protected	add	349634c	f3d842930b183916	Changing gender, address, distance, name, birth date or ID never changes an applicant's score, coverage, level or criteria	unchecked
+2026-12-01T05:35:52Z	fit-score	add	349634c	f3d842930b183916	Score equals round(100 x sum(credit x weight) / known weight) only when known weight is at least 60% of applicable weight; level is chua_dat iff a must-have is not met, thieu_du_lieu when no score or a must-have is unknown, else cao >=75, trung_binh >=50, thap	unchecked
+2026-12-01T05:35:52Z	fit-ranges	add	349634c	f3d842930b183916	Score is None or 0..100, coverage 0..100, the level is one of five, and AI-rated criteria never enter the code score	unchecked
+2026-12-01T05:35:52Z	fit-pure	add	349634c	f3d842930b183916	calculate_fit is pure: equal inputs give equal results and the record is never changed	unchecked
+2026-12-01T05:35:52Z	fit-rules	add	349634c	f3d842930b183916	A rule is saved only when weights total 100, kinds and their parameters are valid, and no label, description or keyword names a protected trait	unchecked
+2026-12-01T05:35:52Z	fit-liveness	add	349634c	bfc0d9b1f420258b	Every applicant of an invented 13,888-shaped set gets one of the five levels under the shipped defaults, and all five levels occur	unchecked
+2026-12-01T05:35:52Z	fit-protected	run	349634c	f3d842930b183916	exit 0, 2.8 s	holds
+2026-12-01T05:35:55Z	fit-score	run	349634c	f3d842930b183916	exit 0, 1.1 s	holds
+2026-12-01T05:35:56Z	fit-ranges	run	349634c	f3d842930b183916	exit 0, 1 s	holds
+2026-12-01T05:35:57Z	fit-pure	run	349634c	f3d842930b183916	exit 0, 1.6 s	holds
+2026-12-01T05:35:59Z	fit-rules	run	349634c	f3d842930b183916	exit 0, 0.7 s	holds
+2026-12-01T05:36:00Z	fit-liveness	run	349634c	bfc0d9b1f420258b	exit 0, 4.7 s	holds

@@ -1,0 +1,1 @@
+FAIL transition_pure: must_only: calculate_fit changed its input
