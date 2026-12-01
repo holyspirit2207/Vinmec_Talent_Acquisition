@@ -1302,6 +1302,12 @@ function renderList(data) {
   if (typeof renderFitLevels === "function") {
     renderFitLevels(data.level_counts || {}, data.total);
     byId("rules-pending").hidden = !data.rules_pending;
+    // Unconfirmed defaults can fail many applicants: say how many and where to change the rules.
+    const failing = (data.level_counts || {}).chua_dat || 0;
+    byId("rules-pending").textContent = failing
+      ? `Tiêu chí mặc định · chờ HR xác nhận · ${failing.toLocaleString("vi-VN")} chưa đạt bắt buộc`
+        + " — sửa ở Vị trí tuyển dụng"
+      : "Tiêu chí mặc định · chờ HR xác nhận";
     renderDocumentFilters();
     renderStaticFacets();
     if (Array.isArray(data.criteria_facets)) renderCriteriaFilters(data.criteria_facets);

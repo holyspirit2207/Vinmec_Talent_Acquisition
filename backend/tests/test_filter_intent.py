@@ -149,3 +149,13 @@ def test_negated_positions_are_never_applied(question):
 def test_plain_nam_is_gender_and_refused_but_nam_with_accent_is_years():
     assert interpret("điều dưỡng nam", CONTEXT)["status"] == "refused"
     assert interpret("điều dưỡng trên 3 năm", CONTEXT)["status"] == "ok"
+
+
+@pytest.mark.parametrize("question", ["điều dưỡng người Công giáo", "dược sĩ theo đạo Phật giáo",
+    "bác sĩ người Hoa", "điều dưỡng dân tộc Kinh"])
+def test_religion_and_ethnicity_requests_are_refused(question):
+    assert interpret(question, CONTEXT)["message"] == REFUSED_PROTECTED
+
+
+def test_photo_requests_are_refused():
+    assert interpret("ứng viên có ảnh", CONTEXT)["message"] == REFUSED_PROTECTED

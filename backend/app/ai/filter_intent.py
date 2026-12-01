@@ -27,6 +27,8 @@ ALLOWED: Final = frozenset({"position", "fit_level", "licence", "education", "ye
 _NEGATION = r"(?:loai|bo|tru|ngoai tru|khong lay|dung|khong phai|khong muon|khong can)"
 # Protected traits the score and the AI must never filter on, on top of the list-chat checks.
 _EXTRA_PROTECTED = re.compile(r"(?<![a-z])(nu|phu nu|dia chi|gan nha|o gan|km|khoang cach|que quan|song o|"
+    r"cong giao|thien chua|phat giao|tin lanh|hoi giao|cao dai|hoa hao|theo dao|di chua|"
+    r"nguoi kinh|nguoi hoa|dan toc|co anh|anh the|"
     r"anh chan dung|ngoai hinh|chieu cao|can nang|sinh nam|thai|con nho)(?![a-z])")
 REFUSED_PROTECTED: Final = ("Không lọc theo tuổi, giới tính, nơi ở, sức khỏe, hôn nhân… "
     "Hãy mô tả yêu cầu công việc: vị trí, CCHN, kinh nghiệm, trình độ, hồ sơ.")

@@ -2320,3 +2320,10 @@ select { text-overflow: ellipsis; }
 @media (max-height: 500px) {
   .source { display: none; }
 }
+
+a.pending-badge { text-decoration: none; }
+a.pending-badge:hover { text-decoration: underline; }
+@media (max-height: 500px) {
+  /* Short landscape: the document tabs live in the Bộ lọc panel too; rows first. */
+  .quick-filters, .intent-status { display: none; }
+}
