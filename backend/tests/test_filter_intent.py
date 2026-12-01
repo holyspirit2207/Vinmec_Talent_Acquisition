@@ -1,0 +1,100 @@
+"""Typed Vietnamese request → the list's own filters; refusals and a strict validator."""
+
+import json
+import logging
+
+import pytest
+
+from app.ai.filter_intent import (REFUSED_PROTECTED, REFUSED_RANKING, interpret, local_provider,
+    validate_filters)
+from tests.test_candidate_domain_api import _client, _get, _record
+
+CONTEXT = {"positions": ["Điều dưỡng/KTV/Hộ sinh", "Bác sĩ", "Dược sĩ", "Lễ tân phòng khám"],
+    "hospitals": ["Vinmec Cần Thơ", "Vinmec Smart City (HN) Vinmec Times City (HN)"]}
+
+
+@pytest.mark.parametrize(("question", "filters"), [
+    ("điều dưỡng có CCHN trên 3 năm",
+        {"position": "Điều dưỡng/KTV/Hộ sinh", "licence": ["co"], "years_min": 3}),
+    ("Dược sĩ có CCHN, trên 2 năm", {"position": "Dược sĩ", "licence": ["co"], "years_min": 2}),
+    ("bác sĩ thạc sĩ đủ hồ sơ chưa đánh giá", {"position": "Bác sĩ",
+        "education": ["master", "doctorate"], "doc_status": "du_ho_so",
+        "cv_evaluation": "chua_danh_gia"}),
+    ("dược sĩ đang làm CCHN chưa đạt", {"position": "Dược sĩ", "licence": ["dang_lam"],
+        "fit_level": ["chua_dat"]}),
+    ("lễ tân phòng khám mới tốt nghiệp", {"position": "Lễ tân phòng khám", "years_max": 0}),
+    ("điều dưỡng muốn làm ở Times City", {"position": "Điều dưỡng/KTV/Hộ sinh",
+        "hospital": ["Vinmec Smart City (HN) Vinmec Times City (HN)"]}),
+    ("thiếu CV", {"document": ["cv:missing"]}),
+    ("phù hợp cao", {"fit_level": ["cao"]}),
+])
+def test_requests_become_filters(question, filters):
+    assert interpret(question, CONTEXT) == {"status": "ok", "filters": filters, "message": ""}
+
+
+@pytest.mark.parametrize("question", ["nữ dưới 30 tuổi", "điều dưỡng gần nhà",
+    "ứng viên chưa kết hôn", "người khỏe mạnh có sức khỏe tốt", "bác sĩ nam giới",
+    "ai ở địa chỉ Hà Nội"])
+def test_protected_requests_are_refused_without_filters(question):
+    assert interpret(question, CONTEXT) == {"status": "refused", "filters": {},
+        "message": REFUSED_PROTECTED}
+
+
+@pytest.mark.parametrize("question", ["top 10 điều dưỡng", "ai tốt nhất", "nên tuyển ai"])
+def test_ranking_requests_are_refused(question):
+    assert interpret(question, CONTEXT)["message"] == REFUSED_RANKING
+
+
+def test_year_words_are_not_mistaken_for_gender():
+    # "năm" folds to "nam"; it must not trip the gender refusal.
+    assert interpret("bác sĩ trên 5 năm", CONTEXT)["status"] == "ok"
+
+
+@pytest.mark.parametrize("output", [
+    "not json", "[]", json.dumps({"filters": {"score": 90}}),
+    json.dumps({"filters": {"rank": 1}}), json.dumps({"filters": {"gender": ["Nữ"]}}),
+    json.dumps({"filters": {"position": "Vị trí không có"}}),
+    json.dumps({"filters": {"fit_level": ["best"]}}), json.dumps({"filters": {"years_min": "3"}}),
+    json.dumps({"filters": {"years_min": 5, "years_max": 2}}),
+    json.dumps({"filters": {"licence": ["co", "co"]}}),
+    json.dumps({"filters": {}, "note": "x"}),
+])
+def test_validator_rejects_anything_outside_the_allow_list(output):
+    assert validate_filters(output, CONTEXT) is None
+
+
+def test_provider_receives_only_redacted_text():
+    seen = []
+    def provider(text, context):
+        seen.append(text)
+        return local_provider(text, context)
+    interpret("dược sĩ có CCHN, gọi 0912345678 hoặc a.b@example.com", CONTEXT, provider)
+    assert "0912345678" not in seen[0] and "a.b@example.com" not in seen[0]
+
+
+def test_route_uses_session_facets_and_logs_no_text(tmp_path, caplog):
+    records = [_record(1, position="Dược sĩ", hospital="Vinmec Cần Thơ"),
+        _record(2, position="Bác sĩ")]
+    client, session, _data = _client(tmp_path, records)
+    with caplog.at_level(logging.INFO, logger="app.ai.filter_intent"):
+        body = client.post("/api/ui/ai/filter-intent", json={"session_id": session,
+            "question": "dược sĩ ở Cần Thơ có CCHN"}).json()
+    assert body == {"status": "ok", "provider": "local", "message": "", "filters": {
+        "position": "Dược sĩ", "licence": ["co"], "hospital": ["Vinmec Cần Thơ"]}}
+    assert "dược" not in caplog.text.casefold() and "status=ok" in caplog.text
+    listed = _get(client, session, position="Dược sĩ", hospital=["Vinmec Cần Thơ"]).json()
+    assert listed["total"] == 1
+
+
+@pytest.mark.parametrize("body", [{}, {"session_id": "x", "question": 3},
+    {"session_id": 1, "question": "a"}])
+def test_route_refuses_bad_bodies(tmp_path, body):
+    client, _session, _data = _client(tmp_path, [_record(1)])
+    assert client.post("/api/ui/ai/filter-intent", json=body).status_code == 422
+
+
+def test_route_refuses_unknown_session(tmp_path):
+    client, _session, _data = _client(tmp_path, [_record(1)])
+    response = client.post("/api/ui/ai/filter-intent", json={"session_id": "0" * 32,
+        "question": "bác sĩ"})
+    assert response.status_code == 404
