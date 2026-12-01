@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Callable, Final
 
 from app.ai.list_chat import MAX_QUESTION_CHARS, check_question
@@ -22,7 +23,8 @@ LICENCE: Final = ("co", "dang_lam", "chua", "khong_yeu_cau", "khong_ro")
 DOCUMENTS: Final = ("cv", "degree", "practising_certificate", "health_certificate",
     "recommendation_letter")
 ALLOWED: Final = frozenset({"position", "fit_level", "licence", "education", "years_min",
-    "years_max", "doc_status", "cv_evaluation", "document", "hospital", "min_fit"})
+    "years_max", "doc_status", "cv_evaluation", "document", "hospital", "min_fit", "max_fit"})
+_NEGATION = r"(?:loai|bo|tru|ngoai tru|khong lay|dung|khong phai|khong muon|khong can)"
 # Protected traits the score and the AI must never filter on, on top of the list-chat checks.
 _EXTRA_PROTECTED = re.compile(r"(?<![a-z])(nu|phu nu|dia chi|gan nha|o gan|km|khoang cach|que quan|song o|"
     r"anh chan dung|ngoai hinh|chieu cao|can nang|sinh nam|thai|con nho)(?![a-z])")
@@ -43,6 +45,7 @@ _LEVEL_WORDS = (("chua dat", "chua_dat"), ("khong dat", "chua_dat"), ("thieu du 
     ("chua du du lieu", "thieu_du_lieu"), ("phu hop cao", "cao"), ("muc cao", "cao"),
     ("trung binh", "trung_binh"), ("phu hop thap", "thap"), ("muc thap", "thap"))
 _EDUCATION_WORDS = (("tien si", "doctorate"), ("thac si", "master"), ("sau dai hoc", "master"),
+    ("tren dai hoc", "master"),
     ("chuyen khoa", "master"), ("dai hoc", "bachelor"), ("cu nhan", "bachelor"),
     ("cao dang", "college"), ("trung cap", "vocational"))
 _DOCUMENT_WORDS = (("cv", "cv"), ("bang cap", "degree"), ("bang tot nghiep", "degree"),
@@ -60,8 +63,8 @@ def _has(text: str, phrase: str) -> bool:
 _STOPWORDS = frozenset(("co", "va", "o", "nhung", "nguoi", "ung", "vien", "cac", "la", "can", "tim",
     "loc", "cho", "toi", "voi", "nam", "tu", "tren", "duoi", "hon", "it", "nhat", "nao", "ai", "danh",
     "sach", "vi", "tri", "muon", "lam", "tai", "da", "dang", "hay", "giup", "xem", "lay", "cua", "kinh",
-    "nghiem", "trinh", "do", "bang", "ho", "so", "va", "hoac", "khoa", "benh", "vien", "vinmec"))
-_EXCLUDE = re.compile(r"(?<![a-z])(?:loai|bo|tru|ngoai tru|khong lay)\s+(?:nhung\s+|cac\s+)?(?:nguoi\s+|ung vien\s+)?"
+    "nghiem", "trinh", "do", "bang", "ho", "so", "va", "hoac", "khoa", "benh", "vien", "vinmec", "dat"))
+_EXCLUDE = re.compile(r"(?<![a-z])" + _NEGATION + r"\s+(?:cho\s+(?:toi\s+)?)?(?:nhung\s+|cac\s+)?(?:nguoi\s+|ung vien\s+)?"
     r"(?:co\s+muc\s+|muc\s+)?(chua dat|khong dat|thieu du lieu|chua du du lieu|phu hop cao|trung binh|phu hop thap|"
     r"muc cao|muc thap)")
 
@@ -97,6 +100,12 @@ def local_provider(question: str, context: dict) -> str:
         lead = " ".join(folded.split()[:2])
         if name not in positions and len(folded) >= 4 and (has(folded) or (len(lead.split()) == 2 and has(lead))):
             positions.append(name)
+    negated = [name for name in positions if any(re.search(_NEGATION + r"\s+(?:la\s+)?" + re.escape(word), text)
+        for word in (*_POSITION_WORDS.get(name, ()), _text(name)))]
+    if negated:
+        positions = [name for name in positions if name not in negated]
+        rest[0] = re.sub(r"(?<![a-z])" + _NEGATION + r"(?![a-z])", " ", rest[0])
+        notes.append(f"Không lọc kiểu loại trừ vị trí ({', '.join(negated)}): hãy chọn vị trí cần xem trong ô Vị trí.")
     if len(positions) == 1:
         found["position"] = positions[0]
     elif positions:
@@ -110,11 +119,17 @@ def local_provider(question: str, context: dict) -> str:
     if licence:
         found["licence"] = licence[:1]
     has("cchn")
-    if (match := search(r"(?:tren|tu|it nhat|>=?|hon)\s*(\d{1,2})\s*nam")) \
-            or (match := search(r"(\d{1,2})\s*nam\s*(?:tro len|kinh nghiem tro len)")):
-        found["years_min"] = int(match.group(1))
-    if match := search(r"(?:duoi|it hon|<)\s*(\d{1,2})\s*nam"):
-        found["years_max"] = max(int(match.group(1)) - 1, 0)
+    if match := search(r"tu\s*(\d{1,2})\s*(?:nam\s*)?(?:den|toi|-)\s*(\d{1,2})\s*nam"):
+        low, high = sorted((int(match.group(1)), int(match.group(2))))
+        found["years_min"], found["years_max"] = low, high
+    else:
+        if match := search(r"(?:duoi|it hon|<|toi da|khong qua)\s*(\d{1,2})\s*nam"):
+            limit = int(match.group(1))
+            found["years_max"] = limit if "toi da" in match.group(0) or "khong qua" in match.group(0) \
+                else max(limit - 1, 0)
+        if (match := search(r"(?<!it )(?:tren|tu|it nhat|>=?|hon)\s*(\d{1,2})\s*nam")) \
+                or (match := search(r"(\d{1,2})\s*nam\s*(?:tro len|kinh nghiem tro len)")):
+            found["years_min"] = int(match.group(1))
     if any([has(words) for words in ("chua co kinh nghiem", "khong co kinh nghiem", "moi tot nghiep")]):
         found["years_max"] = 0
     exclude = _EXCLUDE.search(text)
@@ -123,7 +138,7 @@ def local_provider(question: str, context: dict) -> str:
         levels = ["cao", "trung_binh"]
     if exclude and levels:
         # "loại những người chưa đạt" means every other level, never the excluded one.
-        rest[0] = re.sub(r"(?<![a-z])(loai|bo|tru|ngoai tru|khong lay)(?![a-z])", " ", rest[0])
+        rest[0] = re.sub(r"(?<![a-z])" + _NEGATION + r"(?![a-z])", " ", rest[0])
         levels = [level for level in LEVELS if level not in levels]
     if levels:
         found["fit_level"] = list(dict.fromkeys(levels))
@@ -150,7 +165,12 @@ def local_provider(question: str, context: dict) -> str:
         if any([has(core) for core in _hospital_core(name)])]
     if hospitals:
         found["hospital"] = hospitals[:20]
-    if match := search(r"(?:diem|phu hop)\s*(?:tu|tren|>=?)\s*(\d{1,3})"):
+    if match := search(r"diem\s*(?:duoi|<|it hon)\s*(\d{1,3})"):
+        found["max_fit"] = max(min(int(match.group(1)), 100) - 1, 0)
+    if match := search(r"diem\s*tu\s*(\d{1,3})\s*(?:den|toi|-)\s*(\d{1,3})"):
+        low, high = sorted((min(int(match.group(1)), 100), min(int(match.group(2)), 100)))
+        found["min_fit"], found["max_fit"] = low, high
+    elif match := search(r"(?:diem|phu hop)\s*(?:tu|tren|>=?)\s*(\d{1,3})"):
         found["min_fit"] = min(int(match.group(1)), 100)
     leftover = [word for word in re.findall(r"[a-z0-9]+", rest[0]) if word not in _STOPWORDS]
     if leftover:
@@ -196,6 +216,7 @@ def validate_filters(output: str, context: dict) -> dict[str, object] | None:
             for state in ("present", "missing"))),
         "hospital": lambda v: _list_of(v, tuple(context.get("hospitals", ()))),
         "min_fit": lambda v: type(v) is int and 0 <= v <= 100,
+        "max_fit": lambda v: type(v) is int and 0 <= v <= 100,
     }
     if not all(checks[key](item) for key, item in filters.items()):
         return None
@@ -214,7 +235,8 @@ def interpret(question: object, context: dict, provider: Provider = local_provid
     if type(question) is not str or not question.strip() or len(question) > MAX_QUESTION_CHARS:
         return {"status": "invalid", "filters": {}, "message": NOT_UNDERSTOOD}
     kind = check_question(question)
-    if kind == "protected_attribute" or _EXTRA_PROTECTED.search(_text(question)):
+    plain_nam = re.search(r"(?<![\w])nam(?![\w])", unicodedata.normalize("NFC", question).casefold())
+    if kind == "protected_attribute" or _EXTRA_PROTECTED.search(_text(question)) or plain_nam:
         return {"status": "refused", "filters": {}, "message": REFUSED_PROTECTED}
     if kind:
         return {"status": "refused", "filters": {}, "message": REFUSED_RANKING}

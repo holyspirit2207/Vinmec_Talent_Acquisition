@@ -608,6 +608,7 @@ function applyIntentFilters(filters) {
   if (filters.years_min !== undefined) byId("years-min").value = String(filters.years_min);
   if (filters.years_max !== undefined) byId("years-max").value = String(filters.years_max);
   if (filters.min_fit !== undefined) byId("min-fit").value = String(filters.min_fit);
+  if (filters.max_fit !== undefined) byId("max-fit").value = String(filters.max_fit);
   const check = (id, values, key) => {
     for (const value of values || []) {
       let box = [...byId(id).querySelectorAll("input")].find((input) => input.value === value);
@@ -1514,7 +1515,7 @@ function renderFit(fit) {
     const failed = (value.criteria || []).filter((item) => item.group === "must" && item.status === "not_met")
       .map((item) => item.label);
     byId("detail-fit-summary").textContent = `Chưa đạt điều kiện bắt buộc: ${failed.join(", ")}. `
-      + `Điểm cộng (${value.percent ?? "—"}) chỉ để tham khảo.`;
+      + `Điểm cộng ${value.percent ?? "—"} (không tính vì chưa đạt điều kiện bắt buộc).`;
   }
   byId("detail-fit-level").textContent = fitLevelLabels.get(level);
   byId("detail-fit-level").className = `chip ${fitLevelTypes.get(level)}`;

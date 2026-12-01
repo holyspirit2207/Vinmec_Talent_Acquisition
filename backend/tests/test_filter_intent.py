@@ -124,3 +124,28 @@ def test_several_matching_positions_are_named_not_guessed():
 @pytest.mark.parametrize("question", ["điều dưỡng ở gần dưới 10 km", "bác sĩ sống ở quận 1"])
 def test_distance_and_residence_requests_are_refused(question):
     assert interpret(question, CONTEXT)["message"] == REFUSED_PROTECTED
+
+
+@pytest.mark.parametrize(("question", "filters"), [
+    ("đừng cho tôi người chưa đạt", {"fit_level": ["cao", "trung_binh", "thap", "thieu_du_lieu"]}),
+    ("điều dưỡng ít hơn 3 năm", {"position": "Điều dưỡng/KTV/Hộ sinh", "years_max": 2}),
+    ("dược sĩ từ 2 đến 5 năm", {"position": "Dược sĩ", "years_min": 2, "years_max": 5}),
+    ("bác sĩ tối đa 4 năm", {"position": "Bác sĩ", "years_max": 4}),
+    ("điểm dưới 50", {"max_fit": 49}),
+    ("điểm từ 50 đến 80", {"min_fit": 50, "max_fit": 80}),
+    ("dược sĩ trên đại học", {"position": "Dược sĩ", "education": ["master", "doctorate"]}),
+])
+def test_negation_and_ranges_round_2(question, filters):
+    assert interpret(question, CONTEXT)["filters"] == filters
+
+
+@pytest.mark.parametrize("question", ["không phải điều dưỡng", "trừ điều dưỡng"])
+def test_negated_positions_are_never_applied(question):
+    result = interpret(question, CONTEXT)
+    assert "position" not in result["filters"]
+    assert result["message"].startswith("Không lọc kiểu loại trừ vị trí")
+
+
+def test_plain_nam_is_gender_and_refused_but_nam_with_accent_is_years():
+    assert interpret("điều dưỡng nam", CONTEXT)["status"] == "refused"
+    assert interpret("điều dưỡng trên 3 năm", CONTEXT)["status"] == "ok"
