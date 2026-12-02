@@ -34,8 +34,8 @@ def _client(tmp_path):
 def test_checkbox_facets_use_native_accessible_controls_and_hide_empty_facets():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     script = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert html.count('class="facet-options" role="group"') == 7
-    assert html.count("<details><summary>") == 7
+    assert html.count('class="facet-options" role="group"') == 9
+    assert html.count("<details><summary>") == 9
     assert 'checkbox.type = "checkbox"' in script
     assert "(${count} đã chọn)" in script
     assert 'closest("[data-facet-filter]").hidden = facets.length === 0' in script

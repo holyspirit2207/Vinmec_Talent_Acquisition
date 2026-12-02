@@ -1,0 +1,1 @@
+FAIL precondition_rules: accepted [{'id': 'crit_a', 'label': 'crit_a', 'description': '', 'weight': 60, 'kind': 'licence'}, {'id': 'crit_b', 'label': 'crit_b', 'description': '', 'weight': 30, 'kind': 'licence'}]

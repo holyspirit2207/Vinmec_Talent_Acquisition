@@ -25,4 +25,4 @@ def test_stacked_columns_and_no_rules_presentation():
     assert 'td[data-label="% đáp ứng"]' not in desktop
     assert re.search(r"\.list-fit-strip \{[^}]*flex-wrap: wrap;", css)
     assert "for (const criterion of criteria)" in js
-    assert 'fitValue.append(fitStrip, make("span", `${fit.met}/${criteria.length}`))' in js
+    assert "if (criteria.length) fitValue.append(fitStrip);" in js

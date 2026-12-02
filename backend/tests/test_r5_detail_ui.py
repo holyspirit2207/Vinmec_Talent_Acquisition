@@ -23,7 +23,7 @@ def test_criteria_precedes_document_and_right_column_stacks_below_desktop():
     layout = DETAIL[DETAIL.index('<div class="detail-layout">'):]
     assert layout.index('class="card detail-card detail-criteria"') < layout.index('class="card detail-card document-card"')
     assert layout.index('class="card detail-card document-card"') < layout.index('class="detail-right detail-summary"')
-    assert "grid-template-columns: minmax(0, 300px) minmax(420px, 1fr) minmax(0, 420px)" in CSS
+    assert "grid-template-columns: minmax(300px, 340px) minmax(420px, 1fr) minmax(0, 400px)" in CSS
     responsive = CSS.split("@media (max-width: 1100px)", 1)[1].split("@media (max-width: 860px)", 1)[0]
     assert "grid-template-columns: minmax(0, 1fr)" in responsive
     assert ".document-card { position: static; }" in responsive
@@ -65,15 +65,14 @@ def test_tab_contents_and_form_count_are_wired():
     assert 'byId("detail-ai-estimate").hidden = true' in JS
 
 
-def test_evaluation_is_after_and_outside_all_tabpanels():
+def test_evaluation_is_outside_all_tabpanels():
     evaluation = DETAIL.index('class="card detail-card evaluation-panel"')
-    tabs_card_end = DETAIL.index('</section>', DETAIL.index('id="detail-ai-panel"'))
-    assert evaluation > tabs_card_end
-    before_evaluation = DETAIL[:evaluation]
-    assert before_evaluation.rfind('id="detail-ai-panel"') > before_evaluation.rfind('id="detail-form-panel"')
-    assert 'id="detail-evaluation-editor"' in DETAIL[evaluation:]
-    assert 'id="detail-evaluation"' in DETAIL[evaluation:]
-    assert "position: sticky" in CSS[CSS.index(".evaluation-panel"):]
+    evaluation_end = DETAIL.index('</section>', evaluation)
+    for panel in ('id="detail-ai-panel"', 'id="detail-answers-panel"', 'id="detail-form-panel"'):
+        assert DETAIL.index(panel) not in range(evaluation, evaluation_end)
+    assert 'id="detail-evaluation-editor"' in DETAIL[evaluation:evaluation_end]
+    assert 'id="detail-evaluation"' in DETAIL[evaluation:evaluation_end]
+    assert "position: sticky" not in CSS[CSS.index(".evaluation-panel {"):].split("}", 1)[0]
 
 
 def test_existing_detail_ids_and_behavior_handlers_are_preserved():

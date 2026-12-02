@@ -57,17 +57,27 @@ DocumentType = Literal["cv", "degree", "practising_certificate", "health_certifi
     "recommendation_letter"]
 
 
+FitLevel = Literal["cao", "trung_binh", "thap", "thieu_du_lieu", "chua_dat"]
+
+
 class CandidateFitSummaryCriterion(FrozenModel):
     id: str
     label: str
-    status: Literal["met", "not_met", "unknown"]
+    status: Literal["met", "partly", "not_met", "unknown", "not_applicable"]
+    group: Literal["must", "docs", "bonus"] = "must"
+    weight: int | None = Field(default=None, ge=1, le=100)
 
 
 class CandidateFitSummary(FrozenModel):
+    """Code-computed fit: `percent` is the weighted bonus score, never an AI value."""
     percent: int | None = Field(default=None, ge=0, le=100)
     met: int = Field(ge=0)
     known: int = Field(ge=0)
     unknown: int = Field(ge=0)
+    level: FitLevel = "thieu_du_lieu"
+    coverage: int = Field(default=0, ge=0, le=100)
+    code_weight: int = Field(default=0, ge=0, le=100)
+    docs_missing: bool = False
     criteria: tuple[CandidateFitSummaryCriterion, ...] = ()
 
 
@@ -83,6 +93,7 @@ class CandidateActualExperience(FrozenModel):
 
 class CandidateFitCriterion(CandidateFitSummaryCriterion):
     reason: str
+    credit: float | None = Field(default=None, ge=0, le=1)
 
 
 class CandidateFitDetail(CandidateFitSummary):
@@ -94,6 +105,7 @@ class CandidateListItem(FrozenModel):
     name: str
     khoi: str
     position: str
+    job_title: str = ""
     department: str
     years_experience: int | str | None
     actual_experience: CandidateActualExperience = CandidateActualExperience(
@@ -141,6 +153,14 @@ class CandidateEvaluationCounts(FrozenModel):
 
 class CandidatePositionCounts(FrozenModel):
     counts: dict[str, int]
+    blocks: dict[str, str] = Field(default_factory=dict)
+
+
+class CandidateCriterionFacet(FrozenModel):
+    id: str
+    label: str
+    group: Literal["must", "docs", "bonus"]
+    counts: dict[str, int]
 
 
 class CandidateListResponse(FrozenModel):
@@ -151,6 +171,9 @@ class CandidateListResponse(FrozenModel):
     facets: CandidateFacets
     counts: CandidateCounts
     evaluation_counts: CandidateEvaluationCounts
+    level_counts: dict[str, int] = Field(default_factory=dict)
+    criteria_facets: list[CandidateCriterionFacet] = Field(default_factory=list)
+    rules_pending: bool = False
 
 
 class CandidateDetailFile(FrozenModel):
@@ -183,6 +206,7 @@ class CandidateDetail(FrozenModel):
     name: str
     khoi: str
     position: str
+    job_title: str = ""
     department: str
     years_experience: int | str | None
     actual_experience: CandidateActualExperience = CandidateActualExperience(

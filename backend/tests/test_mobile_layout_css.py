@@ -97,7 +97,7 @@ def test_desktop_layout_keeps_header_and_detail_constraints():
     assert ".app-header" in STYLE
     assert "display: flex; flex-wrap: wrap" in STYLE
     assert ".shell { display: block; min-height: 100vh; }" in STYLE
-    assert "grid-template-columns: minmax(0, 300px) minmax(420px, 1fr) minmax(0, 420px)" in desktop
+    assert "grid-template-columns: minmax(300px, 340px) minmax(420px, 1fr) minmax(0, 400px)" in desktop
     assert ".detail-summary" in desktop
     assert "display: grid; gap: 14px;" in desktop
 

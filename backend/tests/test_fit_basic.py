@@ -59,21 +59,21 @@ def test_required_documents_each_become_a_criterion_and_missing_cv_fails():
         ("document_cv", "not_met"), ("document_degree", "met")]
 
 
-def test_unknown_is_excluded_from_percentage_denominator():
+def test_must_haves_alone_give_no_score_and_say_why():
     result = calculate_fit(record(highest_degree="", experience_years=2),
         rule(years=1, education="bachelor"), [])
-    assert (result.percent, result.met, result.known, result.unknown) == (100, 1, 1, 1)
+    assert (result.percent, result.met, result.known, result.unknown) == (None, 1, 1, 1)
+    assert result.level == "thieu_du_lieu"
+    assert result.reason == "Chưa có tiêu chí cộng điểm cho vị trí này"
 
 
-def test_null_percent_distinguishes_missing_rule_from_all_unknown():
+def test_null_percent_distinguishes_missing_rule_from_no_criteria():
     missing = calculate_fit(record(), None, [])
     empty = calculate_fit(record(), rule(), [])
-    unknown = calculate_fit(record(), rule(education="bachelor"), [])
     assert (missing.percent, missing.reason, missing.criteria) == (
         None, "Chưa có tiêu chí cho vị trí này", ())
     assert (empty.percent, empty.reason, empty.criteria) == (
         None, "Chưa có tiêu chí cho vị trí này", ())
-    assert (unknown.percent, unknown.reason, unknown.unknown) == (None, "Chưa đủ dữ liệu", 1)
 
 
 def test_education_reason_uses_vietnamese_labels_not_internal_codes():

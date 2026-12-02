@@ -53,7 +53,10 @@ def large_session(tmp_path, size=14_000):
 
 
 def finished(api, job_id):
-    for _ in range(200):
+    # A wall-clock deadline, not 200 quick polls: on a busy machine the worker thread can need
+    # more than one second, which made these tests fail only when other work was running.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
         result = api.get(f"/api/ui/ai/batch/{job_id}").json()
         if not result["running"]:
             return result
@@ -86,7 +89,7 @@ def test_position_counts_are_exact_for_14000_without_candidate_pages(tmp_path):
     response = api.get("/api/candidates/position-counts",
         params={"session_id": session_id})
     assert response.status_code == 200, response.json()
-    assert response.json() == {"counts": {"Điều dưỡng": 9334, "Bác sĩ": 4666}}
+    assert response.json()["counts"] == {"Điều dưỡng": 9334, "Bác sĩ": 4666}
     assert store.ai_candidate_codes(session_id)[0] == "UV-00001"
 
 

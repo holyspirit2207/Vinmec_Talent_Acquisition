@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import unicodedata
@@ -15,10 +17,12 @@ from app.contracts import (CandidateActualExperience, CandidateAIFit, CandidateC
     CandidateDetailFile, CandidateFitDetail, CandidateFitSummary, CandidateListItem,
     CandidateListResponse, CandidatePositionCounts, CandidateRequirements, FrozenModel)
 from app.upload.candidates import attachment_owner, candidate_code_lookup
-from app.upload.completeness import CompletenessConfigError, completeness, fold, type_documents
+from app.upload.completeness import (CompletenessConfigError, EDUCATION_LEVELS, block_kind, completeness, fold,
+    resolve_rule, rule_is_default, serializable_rules, type_documents)
 from app.upload.experience import ExperienceResult, compare_experience, parse_experience, read_actual_experience
 from app.upload.evaluation_store import EvaluationError
-from app.upload.fit_basic import FitResult, calculate_fit
+from app.upload.fit_basic import (LEVELS, LICENCE_HEADER, FitResult, _education, calculate_fit,
+    licence_state)
 from app.upload.store import ATTACHMENT_MAX_BYTES, UploadError, valid_id
 
 
@@ -36,9 +40,13 @@ def position_counts(request: Request, session_id: str):
         _session, meta = request.app.state.storage.uploads.get_session(session_id, touch=False)
     except UploadError as exc:
         return _error(exc.status, exc.code)
-    counts = Counter(record.get("position") for record in meta.get("candidate_records", [])
-        if isinstance(record.get("position"), str) and record["position"])
-    return CandidatePositionCounts(counts=dict(counts))
+    records = [record for record in meta.get("candidate_records", [])
+        if isinstance(record.get("position"), str) and record["position"]]
+    counts = Counter(record["position"] for record in records)
+    # Canonical block per position, so the positions page can show which default applies.
+    blocks = {record["position"]: kind for record in records
+        if (kind := block_kind(str(record.get("block") or "")))}
+    return CandidatePositionCounts(counts=dict(counts), blocks=blocks)
 
 
 class CandidateExperience(FrozenModel):
@@ -53,14 +61,37 @@ class CandidateDetailWithExperience(CandidateDetail):
 
 def _fit_summary(result: FitResult) -> CandidateFitSummary:
     return CandidateFitSummary(percent=result.percent, met=result.met, known=result.known,
-        unknown=result.unknown, criteria=tuple({"id": item.id, "label": item.label,
-            "status": item.status} for item in result.criteria))
+        unknown=result.unknown, level=result.level, coverage=result.coverage,
+        code_weight=result.code_weight, docs_missing=result.docs_missing,
+        criteria=tuple({"id": item.id, "label": item.label, "status": item.status,
+            "group": item.group, "weight": item.weight} for item in result.criteria))
 
 
 def _fit_detail(result: FitResult) -> CandidateFitDetail:
     return CandidateFitDetail(percent=result.percent, met=result.met, known=result.known,
-        unknown=result.unknown, criteria=tuple({"id": item.id, "label": item.label,
-            "status": item.status, "reason": item.reason} for item in result.criteria))
+        unknown=result.unknown, level=result.level, coverage=result.coverage,
+        code_weight=result.code_weight, docs_missing=result.docs_missing,
+        criteria=tuple({"id": item.id, "label": item.label, "status": item.status,
+            "group": item.group, "weight": item.weight, "reason": item.reason,
+            "credit": item.credit} for item in result.criteria))
+
+
+CRITERION_STATUSES = ("met", "partly", "not_met", "unknown", "not_applicable")
+LICENCE_STATES = ("co", "dang_lam", "chua", "khong_yeu_cau", "khong_ro")
+DOCUMENT_STATES = ("present", "missing")
+
+
+def _pairs(values: list[str], left: tuple[str, ...] | None, right: tuple[str, ...],
+        code: str) -> dict[str, set[str]] | JSONResponse:
+    """Parse repeated `id:status` filters; OR within one id, AND across ids."""
+    result: dict[str, set[str]] = {}
+    for value in values:
+        key, _, state = value.partition(":")
+        if not re.fullmatch(r"(?:(?:must|docs|bonus)\.)?[a-z][a-z0-9_]{1,40}", key) or state not in right or (
+                left is not None and key not in left):
+            return _error(422, code)
+        result.setdefault(key, set()).add(state)
+    return result
 
 
 def _fold(value: str) -> str:
@@ -162,8 +193,39 @@ def _detail_files(session, attachments: list[dict]) -> list[CandidateDetailFile]
 
 
 def _rule(rules, block: str, position: str):
-    canonical = rules["aliases"].get(fold(position), position)
-    return rules["positions"].get(canonical, rules["blocks"].get(block))
+    return resolve_rule(rules, block, position)
+
+
+# Repeat list requests reuse per-applicant results: the key holds the rule's content and every
+# record field the score reads, so a changed rule, answer or document gives a new entry.
+_SCORED: dict[bytes, tuple] = {}
+
+
+def _rule_key(rule) -> str:
+    return "" if rule is None else json.dumps(serializable_rules({"blocks": {"r": rule},
+        "positions": {}, "aliases": {}})["blocks"]["r"], ensure_ascii=False, sort_keys=True)
+
+
+def _scored(rules, rule, rule_key: str, record: dict, files: list[dict],
+        documents_known: bool = True) -> tuple:
+    names = tuple(item["display_name"] for item in files)
+    answers = record.get("form_answers")
+    # Hashed, so no applicant text outlives its upload session in this process cache.
+    key = hashlib.blake2b(repr((rule_key, record["block"], record["position"], names,
+        record.get("experience_summary"), record.get("submitted_date"),
+        str(record.get("experience_years")), record.get("highest_degree"), record.get("major"),
+        answers.get(LICENCE_HEADER) if isinstance(answers, dict) else None,
+        str(record.get("practising_certificate")), documents_known)).encode(), digest_size=16).digest()
+    cached = _SCORED.get(key)
+    if cached is None:
+        status = completeness(record["block"], record["position"], list(names), rules)["doc_status"]
+        _checklist, doc_done, doc_total, needs = _document_state(rule, files)
+        fit = calculate_fit(record, rule, names, documents_known)
+        present = frozenset(kind for kind, matched in type_documents(list(names)).items() if matched)
+        if len(_SCORED) > 200_000:  # shortcut: whole-cache reset, fine for one app process
+            _SCORED.clear()
+        cached = _SCORED[key] = (status, doc_done, doc_total, needs, _fit_summary(fit), present)
+    return cached
 
 
 def _document_state(rule, attachments: list[dict]):
@@ -197,7 +259,10 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         years_min: str | None = None, years_max: str | None = None,
         available_by: str | None = None, max_km: str | None = None,
         actual_experience: str | None = Query(None,
-            pattern="^(khop|ngan_hon|dai_hon|chua_khai|khong_du)$")):
+            pattern="^(khop|ngan_hon|dai_hon|chua_khai|khong_du)$"),
+        fit_level: list[str] = Query(default=[]), max_fit: str | None = None,
+        criterion: list[str] = Query(default=[]), education: list[str] = Query(default=[]),
+        licence: list[str] = Query(default=[]), document: list[str] = Query(default=[])):
     try:
         page_size_value = int(page_size)
         if not 1 <= page_size_value <= 100:
@@ -213,6 +278,21 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     min_fit_value = _integer_filter(min_fit, "invalid_min_fit")
     if isinstance(min_fit_value, JSONResponse):
         return min_fit_value
+    max_fit_value = _integer_filter(max_fit, "invalid_max_fit")
+    if isinstance(max_fit_value, JSONResponse):
+        return max_fit_value
+    if any(value not in LEVELS for value in fit_level):
+        return _error(422, "invalid_fit_level")
+    if any(value not in (*EDUCATION_LEVELS, "khong_ro") for value in education):
+        return _error(422, "invalid_education")
+    if any(value not in LICENCE_STATES for value in licence):
+        return _error(422, "invalid_licence")
+    criterion_filter = _pairs(criterion, None, CRITERION_STATUSES, "invalid_criterion")
+    if isinstance(criterion_filter, JSONResponse):
+        return criterion_filter
+    document_filter = _pairs(document, CHECKLIST_ORDER, DOCUMENT_STATES, "invalid_document")
+    if isinstance(document_filter, JSONResponse):
+        return document_filter
     years_min_value = _integer_filter(years_min, "invalid_years_min")
     if isinstance(years_min_value, JSONResponse):
         return years_min_value
@@ -247,6 +327,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     attachments = [item for item in meta["files"].values()
         if item["kind"] == "attachment" and item.get("state", "ready") == "ready"]
     lookup = candidate_code_lookup(record["candidate_code"] for record in records)
+    # A session with only the Excel file has no files to check: file checks are unknown, not missing.
+    documents_known = bool(attachments)
     attachments_by_code = {record["candidate_code"]: [] for record in records}
     for item in attachments:
         owner = attachment_owner(item, lookup)
@@ -257,21 +339,27 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     except EvaluationError:
         return _error(503, "evaluation_store_unavailable")
     entries = []
+    pending_rules = False
+    present_documents: dict[str, frozenset[str]] = {}
+    rule_keys: dict[int, tuple[str, bool]] = {}  # rules stay referenced for the whole request
     for record in records:
         files = attachments_by_code[record["candidate_code"]]
-        status = completeness(record["block"], record["position"],
-            [item["display_name"] for item in files], rules)["doc_status"]
-        _checklist, doc_done, doc_total, needs = _document_state(
-            _rule(rules, record["block"], record["position"]), files)
-        fit = calculate_fit(record, _rule(rules, record["block"], record["position"]),
-            [file["display_name"] for file in files])
+        rule = _rule(rules, record["block"], record["position"])
+        if id(rule) not in rule_keys:
+            rule_keys[id(rule)] = (_rule_key(rule), rule_is_default(rules, rule))
+        rule_key, is_default = rule_keys[id(rule)]
+        pending_rules = pending_rules or is_default
+        status, doc_done, doc_total, needs, fit, present = _scored(rules, rule, rule_key, record, files,
+            documents_known)
+        present_documents[record["candidate_code"]] = present
         item = CandidateListItem(code=record["candidate_code"], name=record["full_name"],
             khoi=record["block"], position=record["position"], department=record["department"],
+            job_title=record.get("job_title") or "",
             years_experience=record["experience_years"],
             file_count=len(files), doc_status=status,
             cv_evaluation=request.app.state.storage.evaluations.effective(
                 record, evaluations)[0] or "", doc_done=doc_done,
-            doc_total=doc_total, needs=needs, fit=_fit_summary(fit),
+            doc_total=doc_total, needs=needs, fit=fit,
             ai_fit=CandidateAIFit(percent=meta.get("ai_fits", {}).get(
                 record["candidate_code"], {}).get("percent")),
             area=record.get("area", "Không xác định"), distance_km=record.get("distance_km"))
@@ -303,15 +391,48 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
     if max_km_value is not None:
         entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
             if item.distance_km is not None and item.distance_km <= max_km_value]
-    if min_fit_value is not None:
+    if min_fit_value is not None or max_fit_value is not None:
         entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
-            if item.fit.percent is not None and item.fit.percent >= min_fit_value]
+            if item.fit.percent is not None
+            and (min_fit_value is None or item.fit.percent >= min_fit_value)
+            and (max_fit_value is None or item.fit.percent <= max_fit_value)]
+    if education:
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
+            if (_education(record.get("highest_degree", "")) or "khong_ro") in education]
+    if licence:
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
+            if (licence_state(record) or "khong_ro") in licence]
+    if document_filter:
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
+            if all(("present" if kind in present_documents[record["candidate_code"]] else "missing")
+                in states for kind, states in document_filter.items())]
+    if criterion_filter:
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
+            if all(any(entry.status in states for entry in item.fit.criteria
+                if key in (entry.id, f"{entry.group}.{entry.id}")) for key, states in criterion_filter.items())]
     verdicts = {"khop": "Khớp", "ngan_hon": "Ngắn hơn số năm khai",
         "dai_hon": "Dài hơn số năm khai", "chua_khai": "Chưa khai số năm",
         "khong_du": "Không đủ mốc thời gian"}
     if actual_experience:
         entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
             if _actual_experience(record).verdict == verdicts[actual_experience]]
+    # Level counts use every other filter, so a level chip's number equals the list it opens.
+    shown_without_level = [item for _, item in entries_without_evaluation
+        if (doc_status is None or item.doc_status == doc_status)
+        and _evaluation_matches(item.cv_evaluation, cv_evaluation)]
+    level_counts = {level: sum(item.fit.level == level for item in shown_without_level)
+        for level in LEVELS}
+    criteria_facets: dict[str, dict] = {}
+    for item in shown_without_level:
+        for entry in item.fit.criteria:
+            # A must-have and a bonus criterion may share an id ("experience"): key by both.
+            key = f"{entry.group}.{entry.id}"
+            facet = criteria_facets.setdefault(key, {"id": key, "label": entry.label,
+                "group": entry.group, "counts": dict.fromkeys(CRITERION_STATUSES, 0)})
+            facet["counts"][entry.status] += 1
+    if fit_level:
+        entries_without_evaluation = [(record, item) for record, item in entries_without_evaluation
+            if item.fit.level in fit_level]
     evaluation_entries = [(record, item) for record, item in entries_without_evaluation
         if doc_status is None or item.doc_status == doc_status]
     evaluation_counts = {
@@ -333,6 +454,9 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         direction = -1 if sort.endswith("desc") else 1
         items.sort(key=lambda item: (item.distance_km is None,
             direction * (item.distance_km or 0)))
+    elif sort == "fit_desc":
+        # Level first (Cao … Chưa đạt), then the score inside a level; never a protected trait.
+        items.sort(key=lambda item: (LEVELS.index(item.fit.level), -(item.fit.percent or 0)))
     elif sort:
         ai_sort = sort.startswith("ai_")
         direction = -1 if sort.endswith("desc") else 1
@@ -345,7 +469,8 @@ def candidates(request: Request, session_id: str, page: int = Query(1, ge=1),
         for item in items[start:start + page_size_value]]
     return CandidateListResponse(items=shown, total=len(items),
         page=page, page_size=page_size_value, facets=facets, counts=counts,
-        evaluation_counts=evaluation_counts)
+        evaluation_counts=evaluation_counts, level_counts=level_counts,
+        criteria_facets=list(criteria_facets.values()), rules_pending=pending_rules)
 
 
 @router.get("/{code}", response_model=CandidateDetailWithExperience)
@@ -395,7 +520,8 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         stated_years=comparison.stated_years,
         status=tuple((*result.flags, *comparison.statuses)))
     checklist, _doc_done, _doc_total, _needs = _document_state(rule, attachments)
-    fit = calculate_fit(record, rule, [item["display_name"] for item in attachments])
+    session_has_files = any(item["kind"] == "attachment" for item in meta["files"].values())
+    fit = calculate_fit(record, rule, [item["display_name"] for item in attachments], session_has_files)
     requirements = CandidateRequirements(
         min_experience_years=rule["min_experience_years"] if rule else None,
         min_education=rule["min_education"] if rule else None)
@@ -408,6 +534,7 @@ def candidate_detail(request: Request, code: str, session_id: str, quick_view: b
         record, evaluations)
     detail = CandidateDetailWithExperience(code=record["candidate_code"], name=record["full_name"],
         khoi=record["block"], position=record["position"], department=record["department"],
+            job_title=record.get("job_title") or "",
         years_experience=record.get("experience_years"), actual_experience=_actual_experience(record),
         highest_degree=text("highest_degree"),
         specialty=text("specialty"), practising_certificate=record.get("practising_certificate"),

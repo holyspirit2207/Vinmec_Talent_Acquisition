@@ -93,8 +93,9 @@ def test_quick_view_eye_button_is_removed():
 
 def test_advanced_filters_css_rules():
     """Advanced filters hide duplicate visible span, top-align dropdowns, and compact options."""
-    # Duplicate visible span label hidden via CSS
-    assert re.search(r"\.facet-filter\s*>\s*span\s*\{[^}]*display:\s*none", CSS) is not None
+    # The group name is a visible label; the summary shows only the selection.
+    assert re.search(r"\.facet-filter\s*>\s*span\s*\{[^}]*font-weight: 700", CSS) is not None
+    assert "summary.textContent = count ? `${label} (${count} đã chọn)` : `Tất cả`;" in JS
 
     # Summary preserved as visible
     assert ".facet-filter summary" in CSS

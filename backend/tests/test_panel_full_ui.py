@@ -66,7 +66,7 @@ def test_panel_contains_mockup_sections_and_hides_optional_missing_data():
     render = _function("renderQuickView")
     for text in ("Tham khảo, không phải quyết định tuyển dụng.", "Tóm tắt AI",
                  "Điểm mạnh", "Còn thiếu / chưa rõ", "AI ước tính phù hợp",
-                 "Tiêu chí cơ bản", "Đánh giá của nhân sự",
+                 "Tiêu chí của vị trí", "Đánh giá của nhân sự",
                  "Mở hồ sơ đầy đủ", "Xem CV"):
         assert text in HTML
     assert 'byId("quick-view-verify").hidden = true' in render

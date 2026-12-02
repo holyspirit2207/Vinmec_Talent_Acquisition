@@ -1,27 +1,240 @@
 {
-  "status": "pending_hr_confirmation",
-  "blocks": {
-    "Chuyên môn": ["cv", "degree", "practising_certificate"],
-    "Hỗ trợ": ["cv"],
-    "Bác sĩ": {"required": ["cv", "degree", "practising_certificate"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
-      {"id": "clinical_experience", "label": "Kinh nghiệm lâm sàng phù hợp", "description": "Kinh nghiệm chuyên môn liên quan đến vị trí", "weight": 40},
-      {"id": "specialty_match", "label": "Chuyên khoa phù hợp với khoa", "description": "Chuyên khoa hoặc lĩnh vực phù hợp với đơn vị tuyển dụng", "weight": 30},
-      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn trong CV nhất quán với biểu mẫu", "weight": 30}
-    ]},
-    "Điều dưỡng/KTV/Hộ sinh": {"required": ["cv", "degree", "practising_certificate"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
-      {"id": "clinical_experience", "label": "Kinh nghiệm lâm sàng phù hợp", "description": "Kinh nghiệm chuyên môn liên quan đến vị trí", "weight": 40},
-      {"id": "field_match", "label": "Lĩnh vực phù hợp với khoa", "description": "Lĩnh vực đào tạo hoặc thực hành phù hợp với đơn vị tuyển dụng", "weight": 30},
-      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn trong CV nhất quán với biểu mẫu", "weight": 30}
-    ]},
-    "Dược sĩ": {"required": ["cv", "degree", "practising_certificate"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
-      {"id": "professional_experience", "label": "Kinh nghiệm dược phù hợp", "description": "Kinh nghiệm chuyên môn liên quan đến vị trí", "weight": 40},
-      {"id": "field_match", "label": "Lĩnh vực phù hợp với đơn vị", "description": "Lĩnh vực chuyên môn phù hợp với đơn vị tuyển dụng", "weight": 30},
-      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin chuyên môn trong CV nhất quán với biểu mẫu", "weight": 30}
-    ]},
-    "Khối Phi Y tế": {"required": ["cv"], "optional": [], "min_experience_years": null, "min_education": null, "fit_criteria": [
-      {"id": "professional_experience", "label": "Kinh nghiệm nghề nghiệp phù hợp", "description": "Kinh nghiệm liên quan đến vị trí", "weight": 40},
-      {"id": "field_match", "label": "Lĩnh vực phù hợp với phòng ban", "description": "Lĩnh vực chuyên môn phù hợp với đơn vị tuyển dụng", "weight": 30},
-      {"id": "cv_consistency", "label": "CV nhất quán với biểu mẫu", "description": "Thông tin nghề nghiệp trong CV nhất quán với biểu mẫu", "weight": 30}
-    ]}
+ "status": "pending_hr_confirmation",
+ "blocks": {
+  "Chuyên môn": {
+   "required": [
+    "cv",
+    "degree",
+    "practising_certificate"
+   ],
+   "optional": [],
+   "min_experience_years": null,
+   "min_education": null,
+   "fit_criteria": [
+    {
+     "id": "experience",
+     "label": "Kinh nghiệm",
+     "description": "Số năm kinh nghiệm, đủ điểm khi từ 3 năm",
+     "weight": 45,
+     "kind": "experience_years",
+     "target_years": 3
+    },
+    {
+     "id": "education",
+     "label": "Trình độ",
+     "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
+     "weight": 30,
+     "kind": "education",
+     "target_level": "bachelor"
+    },
+    {
+     "id": "licence",
+     "label": "Chứng chỉ hành nghề (khai)",
+     "description": "Đã có 1, đang làm 0,5, chưa có 0",
+     "weight": 25,
+     "kind": "licence"
+    }
+   ]
+  },
+  "Hỗ trợ": {
+   "required": [
+    "cv"
+   ],
+   "optional": [],
+   "min_experience_years": null,
+   "min_education": null,
+   "fit_criteria": [
+    {
+     "id": "experience",
+     "label": "Kinh nghiệm",
+     "description": "Số năm kinh nghiệm, đủ điểm khi từ 2 năm",
+     "weight": 60,
+     "kind": "experience_years",
+     "target_years": 2
+    },
+    {
+     "id": "education",
+     "label": "Trình độ",
+     "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
+     "weight": 40,
+     "kind": "education",
+     "target_level": "bachelor"
+    }
+   ]
+  },
+  "Bác sĩ": {
+   "required": [
+    "cv",
+    "degree",
+    "practising_certificate"
+   ],
+   "optional": [],
+   "min_experience_years": null,
+   "min_education": "bachelor",
+   "fit_criteria": [
+    {
+     "id": "experience",
+     "label": "Kinh nghiệm",
+     "description": "Số năm kinh nghiệm, đủ điểm khi từ 5 năm",
+     "weight": 50,
+     "kind": "experience_years",
+     "target_years": 5
+    },
+    {
+     "id": "education",
+     "label": "Trình độ",
+     "description": "Đủ điểm từ Thạc sĩ / CK1, nửa điểm khi thấp hơn một bậc",
+     "weight": 30,
+     "kind": "education",
+     "target_level": "master"
+    },
+    {
+     "id": "major",
+     "label": "Chuyên ngành phù hợp",
+     "description": "Chuyên ngành chứa một trong các từ khóa",
+     "weight": 20,
+     "kind": "major_keywords",
+     "keywords": [
+      "y khoa",
+      "y đa khoa",
+      "bác sĩ",
+      "nội",
+      "ngoại",
+      "nhi",
+      "sản",
+      "răng hàm mặt",
+      "y học"
+     ]
+    }
+   ]
+  },
+  "Điều dưỡng/KTV/Hộ sinh": {
+   "required": [
+    "cv",
+    "degree",
+    "practising_certificate"
+   ],
+   "optional": [],
+   "min_experience_years": null,
+   "min_education": "vocational",
+   "fit_criteria": [
+    {
+     "id": "experience",
+     "label": "Kinh nghiệm",
+     "description": "Số năm kinh nghiệm, đủ điểm khi từ 3 năm",
+     "weight": 50,
+     "kind": "experience_years",
+     "target_years": 3
+    },
+    {
+     "id": "education",
+     "label": "Trình độ",
+     "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
+     "weight": 30,
+     "kind": "education",
+     "target_level": "bachelor"
+    },
+    {
+     "id": "major",
+     "label": "Chuyên ngành phù hợp",
+     "description": "Chuyên ngành chứa một trong các từ khóa",
+     "weight": 20,
+     "kind": "major_keywords",
+     "keywords": [
+      "điều dưỡng",
+      "hộ sinh",
+      "kỹ thuật",
+      "xét nghiệm",
+      "chẩn đoán",
+      "gây mê",
+      "phục hồi chức năng"
+     ]
+    }
+   ]
+  },
+  "Dược sĩ": {
+   "required": [
+    "cv",
+    "degree",
+    "practising_certificate"
+   ],
+   "optional": [],
+   "min_experience_years": null,
+   "min_education": "college",
+   "fit_criteria": [
+    {
+     "id": "experience",
+     "label": "Kinh nghiệm",
+     "description": "Số năm kinh nghiệm, đủ điểm khi từ 2 năm",
+     "weight": 45,
+     "kind": "experience_years",
+     "target_years": 2
+    },
+    {
+     "id": "education",
+     "label": "Trình độ",
+     "description": "Đủ điểm từ Đại học, nửa điểm khi thấp hơn một bậc",
+     "weight": 30,
+     "kind": "education",
+     "target_level": "bachelor"
+    },
+    {
+     "id": "major",
+     "label": "Chuyên ngành phù hợp",
+     "description": "Chuyên ngành chứa một trong các từ khóa",
+     "weight": 25,
+     "kind": "major_keywords",
+     "keywords": [
+      "dược"
+     ]
+    }
+   ]
+  },
+  "Trợ giúp chăm sóc/Hộ lý": {
+   "required": [
+    "cv"
+   ],
+   "optional": [],
+   "min_experience_years": null,
+   "min_education": null,
+   "fit_criteria": [
+    {
+     "id": "experience",
+     "label": "Kinh nghiệm",
+     "description": "Số năm kinh nghiệm, đủ điểm khi từ 1 năm",
+     "weight": 100,
+     "kind": "experience_years",
+     "target_years": 1
+    }
+   ]
+  },
+  "Khối Phi Y tế": {
+   "required": [
+    "cv"
+   ],
+   "optional": [],
+   "min_experience_years": null,
+   "min_education": null,
+   "fit_criteria": [
+    {
+     "id": "professional_experience",
+     "label": "Kinh nghiệm nghề nghiệp phù hợp",
+     "description": "Kinh nghiệm liên quan đến vị trí",
+     "weight": 40
+    },
+    {
+     "id": "field_match",
+     "label": "Lĩnh vực phù hợp với phòng ban",
+     "description": "Lĩnh vực chuyên môn phù hợp với đơn vị tuyển dụng",
+     "weight": 30
+    },
+    {
+     "id": "cv_consistency",
+     "label": "CV nhất quán với biểu mẫu",
+     "description": "Thông tin nghề nghiệp trong CV nhất quán với biểu mẫu",
+     "weight": 30
+    }
+   ]
   }
+ }
 }

@@ -1,0 +1,1 @@
+FAIL invariant_ranges: mixed_ai: an AI-rated criterion entered the code score

@@ -22,8 +22,11 @@ class EvaluationError(Exception):
 
 
 def _identity(record):
-    fields = [" ".join(normalize("NFC", (record.get(field) or "")).casefold().split())
-        for field in ("full_name", "submitted_date", "position", "hospital")]
+    # Identity uses the position main stored (identity_position), so evaluations saved before
+    # positions were regrouped keep matching. Records from older sessions lack the key.
+    position = record["identity_position"] if "identity_position" in record else record.get("position")
+    fields = [" ".join(normalize("NFC", (value or "")).casefold().split())
+        for value in (record.get("full_name"), record.get("submitted_date"), position, record.get("hospital"))]
     if not fields[0] or not fields[1]:
         raise EvaluationError("identity_incomplete")
     # Encode field boundaries even when the applicant data contains delimiters.

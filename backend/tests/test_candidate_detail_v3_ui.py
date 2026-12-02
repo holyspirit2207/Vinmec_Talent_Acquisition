@@ -44,11 +44,12 @@ def test_checklist_activation_supports_enter_and_space():
 
 
 def test_basic_fit_detail_lists_status_symbols_and_reasons():
-    assert 'id="fit-heading">Tiêu chí cơ bản' in HTML
+    assert 'id="fit-heading">Tiêu chí của vị trí' in HTML
     assert "renderFit(item.fit)" in SCRIPT
-    assert 'item.status === "met" ? "✓"' in SCRIPT
-    assert 'item.status === "not_met" ? "✕" : "?"' in SCRIPT
+    assert 'met: ["Đạt", "✓"]' in SCRIPT and 'not_met: ["Chưa đạt", "✕"]' in SCRIPT
+    assert 'unknown: ["Chưa rõ", "?"]' in SCRIPT
     assert "item.reason" in SCRIPT
+    assert '[["must", "Điều kiện bắt buộc"], ["docs", "Hồ sơ đính kèm (không ảnh hưởng mức)"]' in SCRIPT
 
 
 def test_facts_show_experience_education_and_position():
@@ -89,7 +90,7 @@ def test_navigation_is_labelled_keyboard_native_and_visibly_focused():
 
 
 def test_wide_layout_and_narrow_stack_are_explicit():
-    assert "grid-template-columns: minmax(0, 300px) minmax(420px, 1fr) minmax(0, 420px)" in STYLE
+    assert "grid-template-columns: minmax(300px, 340px) minmax(420px, 1fr) minmax(0, 400px)" in STYLE
     narrow = STYLE[STYLE.index("@media (max-width: 1100px)"):]
     assert ".detail-layout" in narrow and "grid-template-columns: minmax(0, 1fr)" in narrow
     assert ".document-card { position: static; }" in narrow

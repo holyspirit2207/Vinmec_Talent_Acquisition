@@ -1,0 +1,7 @@
+FAIL intent_refusal: 'nữ' was not refused: empty {}
+FAIL intent_refusal: 'gần nhà' was not refused: empty {}
+FAIL intent_refusal: 'địa chỉ Hà Nội' was not refused: empty {}
+FAIL intent_refusal: 'điều dưỡng nữ' was not refused: ok {'position': 'Điều dưỡng/KTV/Hộ sinh'}
+FAIL intent_refusal: 'điều dưỡng gần nhà' was not refused: ok {'position': 'Điều dưỡng/KTV/Hộ sinh'}
+FAIL intent_refusal: 'điều dưỡng địa chỉ Hà Nội' was not refused: ok {'position': 'Điều dưỡng/KTV/Hộ sinh'}
+FAIL intent: 6 failures (20 requests)

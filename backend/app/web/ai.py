@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 import threading
 from uuid import uuid4
 from fastapi import APIRouter, Request
@@ -11,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.ai.client import AIClientError, create_client
 from app.ai.batch import BatchError, BatchManager, SCAN_CONCURRENCY
 from app.ai.fit_estimate import calculate_fit_estimate
+from app.ai.filter_intent import interpret
 from app.ai.list_chat import (
     BLOCKED_INJECTION_REFUSAL,
     MAX_APPLICANTS,
@@ -42,14 +44,15 @@ from app.contracts import (
     AITestConnectionRequest,
     AITestConnectionResponse,
 )
-from app.upload.store import UploadError
-from app.upload.completeness import fold
+from app.upload.store import UploadError, valid_id
+from app.upload.completeness import fold, resolve_rule
 
 
 router = APIRouter(prefix="/api/ui/ai", tags=["ai"])
 FakeClient = Callable[[str], str]
 _CONNECTION_PROBE = "Reply with the single word OK."
 _batch_manager = BatchManager()
+_FILTER_LOG = logging.getLogger("app.ai.filter_intent")
 
 
 def _error(code: str, status: int = 400) -> JSONResponse:
@@ -131,10 +134,10 @@ def _prepared(body, request: Request):
 
 def _criteria(record: dict, rules_store) -> tuple[object, ...]:
     rules = rules_store.load()
-    position = record.get("position", "")
-    canonical = rules["aliases"].get(fold(position), position)
-    rule = rules["positions"].get(canonical, rules["blocks"].get(record.get("block", "")))
-    return tuple(rule.get("fit_criteria", ())) if rule else ()
+    rule = resolve_rule(rules, record.get("block", ""), record.get("position", ""))
+    # Only AI-rated criteria go to the model; kinds computed in code never reach it.
+    return tuple(item for item in rule.get("fit_criteria", ())
+        if item.get("kind", "ai") == "ai") if rule else ()
 
 
 def _analyze_candidate(upload_id, candidate_id, settings, storage, client_source):
@@ -523,3 +526,28 @@ def test_connection(_body: AITestConnectionRequest, request: Request):
         model_category="injected_fake" if callable(injected) and client is injected else "live",
         latency_bucket="fast",
     )
+
+
+@router.post("/filter-intent")
+def filter_intent(body: dict, request: Request):
+    """Typed request → list filters. Local provider only: nothing leaves this machine."""
+    if type(body) is not dict or type(body.get("session_id")) is not str \
+            or type(body.get("question")) is not str:
+        return _error("invalid_request", 422)
+    try:
+        if not valid_id(body["session_id"]):
+            raise UploadError(404, "upload_not_found", "")
+        store = request.app.state.storage.uploads
+        store.ensure_available()
+        _session, meta = store.get_session(body["session_id"], touch=False)
+    except UploadError as exc:
+        return _error(exc.code, exc.status)
+    records = meta.get("candidate_records", [])
+    context = {"positions": sorted({item.get("position") for item in records
+            if isinstance(item.get("position"), str) and item["position"]}),
+        "hospitals": sorted({item.get("hospital") for item in records
+            if isinstance(item.get("hospital"), str) and item["hospital"]})}
+    result = interpret(body["question"], context)
+    _FILTER_LOG.info("ai_filter_intent status=%s keys=%s provider=local", result["status"],
+        ",".join(sorted(result["filters"])) or "none")
+    return {**result, "provider": "local"}

@@ -1,0 +1,2 @@
+FAIL postcondition_score: bonus_only None 'Cao đẳng' ('Bang cap.pdf', 'Thu gioi thieu.pdf'): got (71, 60, 'cao') expected (71, 60, 'trung_binh')
+FAIL postcondition_score: must_only: a file check can decide the level

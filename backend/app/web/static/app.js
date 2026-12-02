@@ -53,6 +53,28 @@ const ruleDocuments = [
 ];
 const documentLabels = new Map(ruleDocuments);
 
+const fitLevels = [
+  ["cao", "Phù hợp cao", "ok"], ["trung_binh", "Trung bình", "warn"], ["thap", "Thấp", "coral"],
+  ["thieu_du_lieu", "Chưa đủ dữ liệu", "neutral"], ["chua_dat", "Chưa đạt điều kiện bắt buộc", "danger"]
+];
+const fitLevelLabels = new Map(fitLevels.map(([value, label]) => [value, label]));
+const fitLevelTypes = new Map(fitLevels.map(([value, , type]) => [value, type]));
+const criterionStates = {
+  met: ["Đạt", "✓"], partly: ["Một phần", "◐"], not_met: ["Chưa đạt", "✕"],
+  unknown: ["Chưa rõ", "?"], not_applicable: ["Không áp dụng", "–"]
+};
+const educationOptions = [
+  ["high_school", "THPT"], ["vocational", "Trung cấp"], ["college", "Cao đẳng"],
+  ["bachelor", "Đại học"], ["master", "Thạc sĩ / CK1"], ["doctorate", "Tiến sĩ / CK2"],
+  ["khong_ro", "Không rõ"]
+];
+const licenceOptions = [
+  ["co", "Đã có CCHN"], ["dang_lam", "Đang làm CCHN"], ["chua", "Chưa có CCHN"],
+  ["khong_yeu_cau", "Vị trí không yêu cầu"], ["khong_ro", "Không rõ"]
+];
+const facetFilterIds = ["school", "major", "degree", "hospital", "channel", "work-type", "gender",
+  "education-level", "licence"];
+const selectedLevels = new Set();
 let uploadSessionId = new URLSearchParams(location.search).get("session");
 let currentUploadSaved = false;
 let currentDeleteArmed = false;
@@ -359,12 +381,16 @@ function resetCandidateFilters() {
   const position = byId("position");
   position.value = "";
   position.length = 1;
-  for (const id of ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]) {
+  for (const id of facetFilterIds) {
     for (const checkbox of byId(id).querySelectorAll("input:checked")) checkbox.checked = false;
     updateFacetSummary(byId(id));
   }
   for (const id of ["certificate", "years-min", "years-max", "available-by", "max-km",
-    "actual-experience"]) byId(id).value = "";
+    "actual-experience", "min-fit", "max-fit"]) byId(id).value = "";
+  for (const select of document.querySelectorAll("#document-filters select, #criteria-filters select")) {
+    select.value = "";
+  }
+  selectedLevels.clear();
   updateAdvancedFilterCount();
 }
 
@@ -376,23 +402,289 @@ function updateFacetSummary(control) {
   const summary = control.closest("details").querySelector("summary");
   const label = control.getAttribute("aria-label");
   const count = control.querySelectorAll("input:checked").length;
-  summary.textContent = `${label}${count ? ` (${count} đã chọn)` : ""}`;
+  // The group name is the visible label above; the box says what is picked.
+  summary.textContent = count ? `${label} (${count} đã chọn)` : `Tất cả`;
+  summary.setAttribute("aria-label", `${label}: ${count ? `${count} đã chọn` : "tất cả"}`);
 }
 
 function activeAdvancedFilterCount() {
-  const multiple = ["school", "major", "degree", "hospital", "channel", "work-type", "gender"]
-    .reduce((count, id) => count + selectedValues(id).length, 0);
-  return multiple + ["doc-status", "evaluation", "min-fit", "certificate", "years-min", "years-max",
-    "actual-experience",
-    "available-by", "max-km"]
+  const multiple = facetFilterIds.reduce((count, id) => count + selectedValues(id).length, 0);
+  const selects = [...document.querySelectorAll("#document-filters select, #criteria-filters select")]
+    .filter((select) => select.value).length;
+  return multiple + selects + ["doc-status", "evaluation", "min-fit", "max-fit", "certificate",
+    "years-min", "years-max", "actual-experience", "available-by", "max-km"]
     .filter((id) => byId(id).value).length;
 }
 
 function updateAdvancedFilterCount() {
-  byId("advanced-filter-toggle").value = `Thêm bộ lọc (${activeAdvancedFilterCount()})`;
+  // The button counts the same filters the chips show, so the two never disagree.
+  byId("advanced-filter-toggle").value = `Bộ lọc (${activeFilterChips().length})`;
   byId("reset-filters").hidden = !(
     byId("q").value || byId("position").value || byId("fit-sort").value || activeAdvancedFilterCount()
+    || selectedLevels.size
   );
+  renderActiveFilters();
+}
+
+function reloadFromFilters() {
+  page = 1;
+  updateAdvancedFilterCount();
+  loadCandidates();
+}
+
+function optionLabel(select) {
+  return select.selectedOptions[0]?.textContent.replace(/\s*\(\d+\)$/, "") || select.value;
+}
+
+function rangeText(label, low, high, unit) {
+  if (low && high) return `${label} ${low}–${high}${unit}`;
+  return low ? `${label} từ ${low}${unit}` : `${label} đến ${high}${unit}`;
+}
+
+// One chip per active filter; × removes only that filter.
+function activeFilterChips() {
+  const chips = [];
+  const add = (label, clear) => chips.push({ label, clear });
+  if (byId("q").value) add(`Tìm: ${byId("q").value}`, () => { byId("q").value = ""; });
+  if (byId("position").value) add(`Vị trí: ${byId("position").value}`, () => { byId("position").value = ""; });
+  for (const level of selectedLevels) {
+    add(fitLevelLabels.get(level), () => selectedLevels.delete(level));
+  }
+  if (byId("doc-status").value) add(byId("doc-status").value === "du_ho_so" ? "Đủ hồ sơ" : "Cần bổ sung",
+    () => { byId("doc-status").value = ""; });
+  if (byId("evaluation").value) add(optionLabel(byId("evaluation")), () => { byId("evaluation").value = ""; });
+  if (byId("min-fit").value || byId("max-fit").value) {
+    add(rangeText("Điểm", byId("min-fit").value, byId("max-fit").value, ""), () => {
+      byId("min-fit").value = ""; byId("max-fit").value = "";
+    });
+  }
+  if (byId("years-min").value || byId("years-max").value) {
+    add(rangeText("Kinh nghiệm", byId("years-min").value, byId("years-max").value, " năm"), () => {
+      byId("years-min").value = ""; byId("years-max").value = "";
+    });
+  }
+  for (const id of facetFilterIds) {
+    const group = byId(id).getAttribute("aria-label");
+    for (const checkbox of byId(id).querySelectorAll("input:checked")) {
+      const text = checkbox.parentElement.querySelector("span").textContent.replace(/\s*\(\d+\)$/, "");
+      add(`${group}: ${text}`, () => { checkbox.checked = false; updateFacetSummary(byId(id)); });
+    }
+  }
+  for (const select of document.querySelectorAll("#document-filters select, #criteria-filters select")) {
+    if (select.value) add(`${select.dataset.label}: ${optionLabel(select)}`, () => { select.value = ""; });
+  }
+  if (byId("actual-experience").value) add(`Kinh nghiệm thực tế: ${optionLabel(byId("actual-experience"))}`,
+    () => { byId("actual-experience").value = ""; });
+  if (byId("certificate").value) add("CCHN (bộ lọc cũ)", () => { byId("certificate").value = ""; });
+  if (byId("available-by").value) add(`Nhận việc trước ${byId("available-by").value}`,
+    () => { byId("available-by").value = ""; });
+  if (byId("max-km").value) add(`Trong vòng ${byId("max-km").value} km`, () => { byId("max-km").value = ""; });
+  return chips;
+}
+
+function renderActiveFilters() {
+  const container = byId("active-filters");
+  if (!container) return;
+  const chips = activeFilterChips();
+  container.hidden = !chips.length;
+  container.replaceChildren(...chips.map(({ label, clear }) => {
+    const control = make("button", undefined, "filter-chip");
+    control.type = "button";
+    control.setAttribute("aria-label", `Bỏ lọc ${label}`);
+    control.append(make("span", label), make("span", "×", "filter-chip-x"));
+    control.addEventListener("click", () => {
+      clear();
+      reloadFromFilters();
+      (container.querySelector(".filter-chip") || byId("intent-question")).focus();
+    });
+    return control;
+  }));
+  if (chips.length > 1) {
+    const clearAll = make("button", "Xoá tất cả", "filter-chip-clear");
+    clearAll.type = "button";
+    clearAll.addEventListener("click", () => byId("reset-filters").click());
+    container.append(clearAll);
+  }
+}
+
+function renderFitLevels(counts = {}, total = 0) {
+  const container = byId("fit-levels");
+  if (!container) return;
+  const all = make("button", undefined, "level-chip all");
+  all.type = "button";
+  all.setAttribute("aria-pressed", String(!selectedLevels.size));
+  all.append(make("span", "Mọi mức"),
+    make("strong", String(Object.values(counts).reduce((sum, value) => sum + value, 0) || total)));
+  all.addEventListener("click", () => { selectedLevels.clear(); reloadFromFilters(); });
+  container.replaceChildren(all, ...fitLevels.map(([value, label, type]) => {
+    const control = make("button", undefined, `level-chip ${type}`);
+    control.type = "button";
+    control.dataset.level = value;
+    control.setAttribute("aria-pressed", String(selectedLevels.has(value)));
+    control.append(make("i", undefined, "level-dot"),
+      make("span", value === "chua_dat" ? "Chưa đạt bắt buộc" : label), make("strong", String(counts[value] || 0)));
+    control.title = label;
+    control.addEventListener("click", () => {
+      if (selectedLevels.has(value)) selectedLevels.delete(value); else selectedLevels.add(value);
+      reloadFromFilters();
+    });
+    return control;
+  }));
+}
+
+function selectFilter(container, key, label, options, current) {
+  const field = make("label", label);
+  const select = make("select");
+  select.dataset.key = key;
+  select.dataset.label = label;
+  select.append(...options.map(([value, text]) => {
+    const option = make("option", text);
+    option.value = value;
+    return option;
+  }));
+  select.value = current || "";
+  select.addEventListener("change", reloadFromFilters);
+  field.append(select);
+  container.append(field);
+}
+
+function renderDocumentFilters() {
+  const container = byId("document-filters");
+  if (!container || container.children.length) return;
+  container.append(make("span", "Tài liệu đã nộp", "group-label"));
+  for (const [kind, label] of ruleDocuments) {
+    selectFilter(container, kind, label,
+      [["", "Tất cả"], ["present", "Đã nộp"], ["missing", "Chưa nộp"]], "");
+  }
+}
+
+function renderCriteriaFilters(facets) {
+  const container = byId("criteria-filters");
+  if (!container) return;
+  const current = new Map([...container.querySelectorAll("select")]
+    .map((select) => [select.dataset.key, select.value]));
+  container.replaceChildren(make("span", "Từng tiêu chí (số người theo bộ lọc hiện tại)", "group-label"));
+  for (const facet of facets) {
+    const options = [["", "Tất cả"], ...Object.entries(criterionStates)
+      .filter(([status]) => facet.counts[status] || current.get(facet.id) === status)
+      .map(([status, [text]]) => [status, `${text} (${facet.counts[status] || 0})`])];
+    const groupName = { must: "Bắt buộc", docs: "Hồ sơ", bonus: "Cộng điểm" }[facet.group];
+    selectFilter(container, facet.id, `${groupName} · ${facet.label}`,
+      options, current.get(facet.id));
+  }
+  container.hidden = !facets.length;
+}
+
+function renderStaticFacets() {
+  for (const [id, options] of [["education-level", educationOptions], ["licence", licenceOptions]]) {
+    const control = byId(id);
+    if (!control || control.children.length) continue;
+    control.replaceChildren(...options.map(([value, text]) => {
+      const label = make("label");
+      const checkbox = make("input");
+      checkbox.type = "checkbox";
+      checkbox.value = value;
+      checkbox.addEventListener("change", () => { updateFacetSummary(control); reloadFromFilters(); });
+      label.append(checkbox, make("span", text));
+      return label;
+    }));
+    updateFacetSummary(control);
+  }
+}
+
+function applyIntentFilters(filters) {
+  resetCandidateFilters();
+  if (filters.position) {
+    const select = byId("position");
+    if (![...select.options].some((option) => option.value === filters.position)) {
+      const option = make("option", filters.position);
+      option.value = filters.position;
+      select.append(option);
+    }
+    select.value = filters.position;
+  }
+  for (const level of filters.fit_level || []) selectedLevels.add(level);
+  if (filters.doc_status) byId("doc-status").value = filters.doc_status;
+  if (filters.cv_evaluation) byId("evaluation").value = filters.cv_evaluation;
+  if (filters.years_min !== undefined) byId("years-min").value = String(filters.years_min);
+  if (filters.years_max !== undefined) byId("years-max").value = String(filters.years_max);
+  if (filters.min_fit !== undefined) byId("min-fit").value = String(filters.min_fit);
+  if (filters.max_fit !== undefined) byId("max-fit").value = String(filters.max_fit);
+  const check = (id, values, key) => {
+    for (const value of values || []) {
+      let box = [...byId(id).querySelectorAll("input")].find((input) => input.value === value);
+      if (!box) {
+        const label = make("label");
+        box = make("input");
+        box.type = "checkbox";
+        box.value = value;
+        label.append(box, make("span", value));
+        byId(id).append(label);
+      }
+      box.checked = true;
+    }
+    updateFacetSummary(byId(id));
+  };
+  check("education-level", filters.education);
+  check("licence", filters.licence);
+  check("hospital", filters.hospital);
+  for (const value of filters.document || []) {
+    const [kind, state] = value.split(":");
+    const select = byId("document-filters").querySelector(`select[data-key="${kind}"]`);
+    if (select) select.value = state;
+  }
+}
+
+let intentMode = "filter";
+
+function setIntentMode(mode) {
+  intentMode = mode;
+  for (const control of byId("intent-modes").querySelectorAll("input")) {
+    control.setAttribute("aria-pressed", String(control.dataset.mode === mode));
+  }
+  const ask = mode === "ask";
+  byId("intent-apply").value = ask ? "Hỏi AI" : "Lọc";
+  byId("intent-question").placeholder = ask ? "Hỏi AI về hồ sơ, VD: ai từng làm Hồi sức?" : "VD: dược sĩ có CCHN";
+  byId("intent-form").classList.toggle("ask-mode", ask);
+}
+
+async function applyIntent(event) {
+  event.preventDefault();
+  if (intentMode === "ask") {
+    // The AI list chat keeps its consent, answer and scan flow; only its input moved here.
+    byId("ai-chat-question").value = byId("intent-question").value;
+    askAiChat();
+    return;
+  }
+  const status = byId("intent-status");
+  const question = byId("intent-question").value.trim();
+  if (!question || !uploadSessionId) {
+    status.textContent = uploadSessionId ? "Hãy gõ một yêu cầu." : "Hãy tải dữ liệu lên trước.";
+    return;
+  }
+  byId("intent-apply").disabled = true;
+  try {
+    const result = await json("/api/ui/ai/filter-intent", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: uploadSessionId, question })
+    });
+    status.classList.toggle("refused", result.status !== "ok");
+    if (result.status !== "ok") {
+      status.textContent = result.message;
+      return;
+    }
+    applyIntentFilters(result.filters);
+    // Partial understanding is said out loud, so the chips never look more complete than they are.
+    status.classList.toggle("refused", Boolean(result.message));
+    status.textContent = (result.message ? `${result.message} ` : "")
+      + "Đã thành bộ lọc bên dưới: bấm × để bỏ từng cái, hoặc mở Bộ lọc để sửa. "
+      + "Đọc ngay trên máy này, không gửi ra ngoài.";
+    reloadFromFilters();
+  } catch (_error) {
+    status.textContent = "Không thể đọc yêu cầu lúc này. Vui lòng thử lại.";
+  } finally {
+    byId("intent-apply").disabled = false;
+  }
 }
 
 function clearSessionUi(statusMessage) {
@@ -683,17 +975,22 @@ function renderEvaluationEditor(id, item, quickViewValue) {
 
 function renderQuickView(item) {
   byId("quick-view-heading").textContent = item.name;
-  byId("quick-view-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
+  byId("quick-view-avatar").textContent = (item.name.trim().split(/\s+/)
+    .filter((word) => /^\p{L}/u.test(word)).pop() || "?").charAt(0).toUpperCase();
   byId("quick-view-meta").textContent =
-    `${item.code} · ${detailValue(item.position)} · ${detailValue(item.khoi)}`;
+    `${item.code} · ${detailValue(item.position)}`
+    + `${item.job_title && item.job_title !== item.position ? ` · ${item.job_title}` : ""} · ${detailValue(item.khoi)}`;
 
-  const fit = item.fit || { percent: null, criteria: [] };
+  const fit = item.fit || { percent: null, level: "thieu_du_lieu", coverage: 0, criteria: [] };
   const aiFit = item.ai_fit || { percent: null };
   const criteria = Array.isArray(fit.criteria) ? fit.criteria : [];
-  const met = criteria.filter((criterion) => criterion.status === "met").length;
+  const level = fit.level || "thieu_du_lieu";
   byId("quick-view-fit-percent").textContent =
-    fit.percent === null || fit.percent === undefined ? "—" : `${fit.percent}%`;
-  byId("quick-view-fit-count").textContent = `${met}/${criteria.length} tiêu chí cơ bản đạt.`;
+    fit.percent === null || fit.percent === undefined ? "—" : String(fit.percent);
+  byId("quick-view-fit-level").textContent = fitLevelLabels.get(level);
+  byId("quick-view-fit-level").className = `chip ${fitLevelTypes.get(level)}`;
+  byId("quick-view-fit-count").textContent = fitSummaryText(fit)
+    + (fit.docs_missing ? " Cần bổ sung hồ sơ (không ảnh hưởng mức)." : "");
 
   if (item.ai_result) {
     byId("quick-view-ai-summary").textContent = item.ai_result.summary;
@@ -732,19 +1029,18 @@ function renderQuickView(item) {
   byId("quick-view-ai-fit-chip").className = `chip ${fitChipType(aiFit.percent)}`;
 
   byId("quick-view-fit").replaceChildren(...(criteria.length ? criteria.map((criterion) => {
-    const symbol = criterion.status === "met" ? "✓" : criterion.status === "not_met" ? "✕" : "?";
-    const state = criterion.status === "met" ? "Đạt" : criterion.status === "not_met" ? "Chưa đạt" : "Chưa rõ";
+    const [state, symbol] = criterionStates[criterion.status] || criterionStates.unknown;
     const row = make("tr");
     const label = make("td", criterion.label, "criterion-label");
+    label.append(make("small", criterion.group === "bonus" ? `Cộng điểm · ${criterion.weight}%`
+      : criterion.group === "docs" ? "Hồ sơ đính kèm" : "Bắt buộc"));
     const reason = make("td", criterion.reason || "Chưa có thông tin", "criterion-reason");
-    if (criterion.value) reason.prepend(make("span", criterion.value));
-    if (criterion.requirement) reason.append(make("small", `yêu cầu ${criterion.requirement}`));
     const status = make("td", `${symbol} ${state}`, `criterion-status ${criterion.status}`);
     row.append(label, status, reason);
     return row;
   }) : (() => {
     const row = make("tr");
-    const cell = make("td", "Chưa có tiêu chí cơ bản");
+    const cell = make("td", "Chưa có tiêu chí cho vị trí này");
     cell.colSpan = 3;
     row.append(cell);
     return [row];
@@ -769,7 +1065,8 @@ async function openQuickView(item, row, trigger) {
   const listLayout = document.querySelector(".candidate-list-layout");
   if (listLayout) listLayout.classList.add("panel-open");
   byId("quick-view-heading").textContent = `Đang tải ${item.name}`;
-  byId("quick-view-avatar").textContent = item.name.trim().charAt(0).toUpperCase() || "?";
+  byId("quick-view-avatar").textContent = (item.name.trim().split(/\s+/)
+    .filter((word) => /^\p{L}/u.test(word)).pop() || "?").charAt(0).toUpperCase();
   byId("quick-view-meta").textContent = item.code;
   byId("quick-view-content").hidden = true;
   byId("quick-view-status").textContent = "Đang tải…";
@@ -814,7 +1111,7 @@ function restoreFitState() {
   const minimum = params.get("min_fit");
   if (["years_desc", "years_asc", "fit_desc", "fit_asc", "ai_fit_desc", "ai_fit_asc", "distance_asc",
     "distance_desc"].includes(sort)) byId("fit-sort").value = sort;
-  if (["50", "80", "100"].includes(minimum)) byId("min-fit").value = minimum;
+  if (/^(100|[1-9]?[0-9])$/.test(minimum || "")) byId("min-fit").value = minimum;
 }
 
 function renderList(data) {
@@ -829,6 +1126,12 @@ function renderList(data) {
     if (percent >= 60) return "warn";
     return "coral";
   }
+  // Optional helpers stay guarded so this renderer also runs in the headless test harness.
+  const levelNames = typeof fitLevelLabels === "undefined" ? new Map() : fitLevelLabels;
+  const levelTypes = typeof fitLevelTypes === "undefined" ? new Map() : fitLevelTypes;
+  const states = typeof criterionStates === "undefined" ? { met: ["Đạt"], partly: ["Một phần"],
+    not_met: ["Chưa đạt"], unknown: ["Chưa rõ"], not_applicable: ["Không áp dụng"] } : criterionStates;
+  const stateName = (status) => (states[status] || states.unknown || [status])[0];
   currentCandidateItems = data.items;
   if (typeof updateBatchButton === "function") {
     refreshBatchSummary();
@@ -881,14 +1184,21 @@ function renderList(data) {
     row.setAttribute("aria-selected", "false");
 
     const person = make("div", undefined, "person");
-    const initial = item.name.trim().charAt(0).toUpperCase() || "?";
+    // Vietnamese given names come last: "Trần Minh Nam" → "N".
+    const words = item.name.trim().split(/\s+/).filter((word) => /^\p{L}/u.test(word));
+    const initial = (words.pop() || "?").charAt(0).toUpperCase();
     const avatar = make("span", initial, "avatar");
     const meta = make("span");
     meta.append(make("strong", item.name), make("small", item.code));
     person.append(avatar, meta);
 
     cell(row, "Ứng viên", person);
-    cell(row, "Vị trí", item.position || "Chưa cập nhật");
+    // Support applicants are grouped by department; their own job title stays visible under it.
+    const positionCell = make("span", item.position || "Chưa cập nhật", "position-cell");
+    if (item.job_title && item.job_title !== item.position) {
+      positionCell.append(make("small", item.job_title, "job-title"));
+    }
+    cell(row, "Vị trí", positionCell);
     cell(
       row,
       "Kinh nghiệm",
@@ -899,38 +1209,52 @@ function renderList(data) {
           : `${item.years_experience} năm`
     );
     const actual = item.actual_experience || { total_months: null, verdict: "Không đủ mốc thời gian" };
+    const shortVerdict = { "Ngắn hơn số năm khai": "ngắn hơn khai", "Dài hơn số năm khai": "dài hơn khai",
+      "Khớp": "khớp" }[actual.verdict] || actual.verdict.toLowerCase();
     const actualText = actual.total_months === null ? actual.verdict
-      : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${actual.verdict}`;
-    const actualValue = chip(actualText, actual.verdict === "Khớp" ? "ok"
+      : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${shortVerdict}`;
+    const noDates = actual.total_months === null && actual.verdict === "Không đủ mốc thời gian";
+    const actualValue = noDates ? make("span", "—", "muted-dash") : chip(actualText, actual.verdict === "Khớp" ? "ok"
       : actual.verdict === "Không đủ mốc thời gian" || actual.verdict === "Chưa khai số năm" ? "neutral" : "warn");
-    actualValue.title = "Tham khảo, không phải quyết định tuyển dụng";
+    actualValue.title = noDates ? "Phần tóm tắt không có mốc thời gian để tính" : actual.total_months === null
+      ? "Tham khảo, không phải quyết định tuyển dụng"
+      : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng · ${actual.verdict}. `
+        + "Tham khảo, không phải quyết định tuyển dụng";
     cell(row, "Kinh nghiệm thực tế", actualValue);
     cell(row, "Khoảng cách", item.distance_km === null ? "Không xác định" : `~${item.distance_km} km`);
-    const fit = item.fit || { percent: null, met: 0, known: 0, unknown: 0, criteria: [] };
-    const fitReason = fit.known === 0 && fit.unknown === 0
-      ? "Chưa có tiêu chí cho vị trí này" : "Chưa đủ dữ liệu";
+    const fit = item.fit || { percent: null, level: "thieu_du_lieu", coverage: 0, criteria: [] };
     const criteria = Array.isArray(fit.criteria) ? fit.criteria : [];
-    const fitValue = make("div", undefined, "criteria-summary");
+    const fitValue = make("div", undefined, "fit-cell");
+    const level = fit.level || "thieu_du_lieu";
+    const head = make("span", undefined, "fit-head");
+    head.append(make("strong", fit.percent === null || fit.percent === undefined ? "—" : String(fit.percent),
+      "fit-score"), chip(level === "chua_dat" ? "Chưa đạt bắt buộc" : levelNames.get(level) || "Chưa đủ dữ liệu",
+      levelTypes.get(level) || "neutral"));
+    // A missing file is its own note next to the level; it never makes the level "Chưa đạt".
+    if (fit.docs_missing) head.append(chip("Cần bổ sung hồ sơ", "warn"));
     const fitStrip = make("span", undefined, "list-fit-strip");
     fitStrip.setAttribute("role", "img");
-    fitStrip.setAttribute("aria-label", criteria.map((criterion) => {
-      const state = criterion.status === "met" ? "đạt" :
-        criterion.status === "not_met" ? "chưa đạt" : "chưa rõ";
-      return `${criterion.label}: ${state}`;
-    }).join(", "));
+    fitStrip.setAttribute("aria-label", criteria.map((criterion) =>
+      `${criterion.label}: ${stateName(criterion.status).toLowerCase()}`).join(", "));
     for (const criterion of criteria) {
-      const state = criterion.status === "met" ? "đạt" :
-        criterion.status === "not_met" ? "chưa đạt" : "chưa rõ";
-      const block = make("i", undefined, criterion.status);
-      block.setAttribute("title", `${criterion.label}: ${state}`);
+      const block = make("i", undefined, `${criterion.status} ${criterion.group || "must"}`);
+      block.setAttribute("title", `${criterion.label}: ${stateName(criterion.status)}`);
       fitStrip.append(block);
     }
-    if (criteria.length) fitValue.append(fitStrip, make("span", `${fit.met}/${criteria.length}`));
-    else {
-      fitValue.append(make("span", "—"));
-      fitValue.setAttribute("title", fitReason);
+    fitValue.append(head);
+    if (criteria.length) fitValue.append(fitStrip);
+    if (level === "chua_dat") {
+      // A high score next to a failed must-have reads as a contradiction: name what is missing.
+      head.firstChild.classList.add("score-muted");
+      // Missing files already show in the Hồ sơ column; name only the other failed must-haves.
+      const failed = criteria.filter((criterion) => criterion.group === "must" && criterion.status === "not_met"
+        && !criterion.id.startsWith("document_")).map((criterion) => criterion.label);
+      if (failed.length) fitValue.append(make("small", `Chưa đạt: ${failed.join(", ")}`, "fit-reason"));
     }
-    cell(row, "Tiêu chí", fitValue);
+    fitValue.title = fit.percent === null || fit.percent === undefined
+      ? (criteria.length ? `Chưa đủ dữ liệu: mới biết ${fit.coverage}% trọng số` : "Chưa có tiêu chí cho vị trí này")
+      : `Điểm ${fit.percent}/100 · dựa trên ${fit.coverage}% trọng số đã biết`;
+    cell(row, "Mức phù hợp", fitValue);
     const aiFit = item.ai_fit || { percent: null };
     const aiText = aiFit.percent === null ? "—" : `${aiFit.percent}%`;
     const aiValue = chip(aiText, fitChipType(aiFit.percent));
@@ -969,23 +1293,55 @@ function renderList(data) {
   const last = Math.min(data.page * data.page_size, data.total);
   byId("range").textContent = `Dữ liệu minh họa · ${first}–${last} / ${data.total}`;
   byId("result-count").textContent = `${data.total} kết quả`;
+  const headingCount = byId("results-count-visible");
+  if (headingCount) headingCount.textContent = data.total.toLocaleString("vi-VN");
   const emptyAction = byId("empty-action");
   if (emptyAction) emptyAction.parentNode.removeChild(emptyAction);
   byId("empty-state").hidden = Boolean(data.items.length);
   byId("pager").replaceChildren();
+  // With data loaded, an empty list means the filters exclude everyone: offer to clear them.
+  const filtered = !data.items.length && typeof uploadSessionId !== "undefined" && uploadSessionId;
+  const emptyTitle = byId("empty-state").querySelector?.("strong");
+  const emptyText = byId("empty-state").querySelector?.("span");
+  if (emptyTitle && emptyText) {
+    emptyTitle.textContent = filtered ? "Không có ứng viên khớp bộ lọc" : "Chưa có ứng viên";
+    emptyText.textContent = filtered ? "Bỏ bớt bộ lọc ở trên, hoặc xoá tất cả để xem lại toàn bộ danh sách."
+      : "Hãy tải dữ liệu tổng hợp để bắt đầu.";
+  }
   if (!data.items.length) {
-    byId("empty-state").append(button("Tải dữ liệu lên", "empty-action", openDialog, "primary"));
+    byId("empty-state").append(filtered
+      ? button("Xoá bộ lọc", "empty-action", () => byId("reset-filters").click(), "primary")
+      : button("Tải dữ liệu lên", "empty-action", openDialog, "primary"));
   }
 
-  const pages = Math.ceil(data.total / data.page_size);
-  for (let number = 1; number <= pages; number += 1) {
-    const item = button(String(number), `page-${number}`, () => {
-      closeQuickView(false);
-      page = number;
-      loadCandidates();
-    });
-    if (number === data.page) item.setAttribute("aria-current", "page");
-    byId("pager").append(item);
+  const pages = Math.max(1, Math.ceil(data.total / data.page_size));
+  const goTo = (number) => {
+    closeQuickView(false);
+    page = number;
+    loadCandidates();
+  };
+  const previous = button("‹ Trước", "page-previous", () => goTo(data.page - 1), "pager-step");
+  const next = button("Sau ›", "page-next", () => goTo(data.page + 1), "pager-step");
+  previous.disabled = data.page <= 1;
+  next.disabled = data.page >= pages;
+  const where = make("span", `Trang ${data.page} / ${pages}`, "pager-where");
+  where.setAttribute("aria-current", "page");
+  byId("pager").append(previous, where, next);
+  byId("pager").hidden = data.total <= data.page_size;
+
+  if (typeof renderFitLevels === "function") {
+    renderFitLevels(data.level_counts || {}, data.total);
+    byId("rules-pending").hidden = !data.rules_pending;
+    // Unconfirmed defaults can fail many applicants: say how many and where to change the rules.
+    const failing = (data.level_counts || {}).chua_dat || 0;
+    byId("rules-pending").textContent = failing
+      ? `Tiêu chí mặc định · chờ HR xác nhận · ${failing.toLocaleString("vi-VN")} chưa đạt bắt buộc`
+        + " — sửa ở Vị trí tuyển dụng"
+      : "Tiêu chí mặc định · chờ HR xác nhận";
+    renderDocumentFilters();
+    renderStaticFacets();
+    if (Array.isArray(data.criteria_facets)) renderCriteriaFilters(data.criteria_facets);
+    renderActiveFilters();
   }
 
   if (data.facets && byId("position").options.length === 1) {
@@ -994,6 +1350,7 @@ function renderList(data) {
       option.value = value;
       byId("position").append(option);
     }
+    if (typeof loadPositionCounts === "function") loadPositionCounts();
   }
   if (data.facets) {
     for (const [id, key] of [["school", "school"], ["major", "major"], ["degree", "degree"],
@@ -1015,6 +1372,19 @@ function renderList(data) {
       updateFacetSummary(control);
     }
   }
+}
+
+async function loadPositionCounts() {
+  if (!uploadSessionId) return;
+  try {
+    const params = new URLSearchParams({ session_id: uploadSessionId });
+    const counts = (await json(`/api/candidates/position-counts?${params}`)).counts;
+    for (const option of byId("position").options) {
+      if (option.value && counts[option.value] !== undefined) {
+        option.textContent = `${option.value} (${counts[option.value]})`;
+      }
+    }
+  } catch (_error) { /* counts are a convenience; the list still works */ }
 }
 
 const documentBuckets = [
@@ -1157,35 +1527,71 @@ function renderChecklist(items, position) {
   }
 }
 
+function fitSummaryText(fit) {
+  if (fit.percent === null || fit.percent === undefined) {
+    return (fit.criteria || []).some((item) => item.group === "bonus")
+      ? `Chưa đủ dữ liệu để chấm: mới biết ${fit.coverage}% trọng số (cần 60%).`
+      : "Vị trí chưa có tiêu chí cộng điểm — chỉ kiểm tra điều kiện bắt buộc.";
+  }
+  const share = fit.code_weight && fit.code_weight < 100
+    ? ` Hệ thống chấm ${fit.code_weight}% trọng số; ${100 - fit.code_weight}% còn lại do AI `
+      + "đánh giá riêng, không vào điểm."
+    : "";
+  return `Điểm ${fit.percent}/100, dựa trên ${fit.coverage}% trọng số đã biết.${share}`;
+}
+
 function renderFit(fit) {
-  const value = fit || { percent: null, met: 0, known: 0, unknown: 0, criteria: [] };
-  const reason = value.known === 0 && value.unknown === 0
-    ? "Chưa có tiêu chí cho vị trí này" : "Chưa đủ dữ liệu";
-  byId("detail-fit-summary").textContent = value.percent === null ? reason
-    : `${value.percent}% · ${value.met}/${value.known} tiêu chí đã biết`
-      + (value.unknown ? ` · ${value.unknown} chưa rõ` : "");
-  byId("detail-fit-percent").textContent = value.percent === null ? "—" : `${value.percent}%`;
+  const value = fit || { percent: null, level: "thieu_du_lieu", coverage: 0, criteria: [] };
+  const level = value.level || "thieu_du_lieu";
+  byId("detail-fit-summary").textContent = fitSummaryText(value);
+  // A failed must-have shows no headline number: the badge and the named item carry the meaning.
+  byId("detail-fit-percent").textContent = value.percent === null || level === "chua_dat" ? "—"
+    : String(value.percent);
+  byId("detail-fit-percent").classList.toggle("score-muted", level === "chua_dat");
+  byId("detail-fit-progress").classList.toggle("progress-muted", level === "chua_dat");
+  if (level === "chua_dat") {
+    const failed = (value.criteria || []).filter((item) => item.group === "must" && item.status === "not_met")
+      .map((item) => item.label);
+    byId("detail-fit-summary").textContent = `Chưa đạt điều kiện bắt buộc: ${failed.join(", ")}. `
+      + `Điểm cộng ${value.percent ?? "—"} (không tính vì chưa đạt điều kiện bắt buộc).`;
+  }
+  byId("detail-fit-level").textContent = fitLevelLabels.get(level);
+  byId("detail-fit-level").className = `chip ${fitLevelTypes.get(level)}`;
   byId("detail-fit-progress").value = value.percent === null ? 0 : value.percent;
   const list = byId("detail-fit");
   list.replaceChildren();
-  for (const item of value.criteria || []) {
-    const type = item.status === "met" ? "ok" : item.status === "not_met" ? "warn" : "neutral";
-    const symbol = item.status === "met" ? "✓" : item.status === "not_met" ? "✕" : "?";
-    const row = make("li");
-    const text = make("span", undefined, "checklist-text");
-    text.append(make("strong", item.label), make("small", item.reason));
-    row.append(make("span", symbol, `checklist-icon ${type}`), text);
-    list.append(row);
+  for (const [group, heading] of [["must", "Điều kiện bắt buộc"], ["docs", "Hồ sơ đính kèm (không ảnh hưởng mức)"],
+    ["bonus", "Tiêu chí cộng điểm"]]) {
+    const items = (value.criteria || []).filter((item) => (item.group || "must") === group);
+    if (!items.length) continue;
+    list.append(make("li", heading, "detail-fit-group"));
+    for (const item of items) {
+      const type = { met: "ok", partly: "warn", not_met: "danger" }[item.status] || "neutral";
+      const [state, symbol] = criterionStates[item.status] || criterionStates.unknown;
+      const row = make("li");
+      const text = make("span", undefined, "checklist-text");
+      text.append(make("strong", item.label), make("small", item.reason));
+      row.append(make("span", symbol, `checklist-icon ${type}`), text);
+      if (group === "bonus") {
+        const points = item.credit === null || item.credit === undefined ? "—"
+          : `${Math.round(item.credit * item.weight * 10) / 10}`;
+        row.append(make("span", `${points} / ${item.weight}`, "fit-points"));
+      } else {
+        row.append(chip(state, type));
+      }
+      list.append(row);
+    }
   }
 }
 
 function renderFacts(item) {
   byId("detail-facts").replaceChildren();
   const actual = item.actual_experience || { total_months: null, verdict: "Không đủ mốc thời gian", periods: [] };
-  const actualTotal = actual.total_months === null ? actual.verdict
+  // The verdict shows once, in the chip; the value says only what was measured.
+  const actualTotal = actual.total_months === null ? "Chưa tính được từ phần tóm tắt"
     : `${Math.floor(actual.total_months / 12)} năm ${actual.total_months % 12} tháng`;
   const periods = (actual.periods || []).join(", ") || "Không có giai đoạn được tính";
-  addFact("Kinh nghiệm thực tế", `${actualTotal}; ${actual.verdict}`,
+  addFact("Kinh nghiệm thực tế", actualTotal,
     `Giai đoạn được tính: ${periods}. Tham khảo, không phải quyết định tuyển dụng`,
     actual.verdict, actual.verdict === "Khớp" ? "ok" : "neutral");
   const experience = item.experience || { total_months: null, stated_years: null, status: [] };
@@ -1339,8 +1745,10 @@ function renderDetail(item) {
   byId("detail-name").textContent = item.name;
   byId("detail-status").replaceChildren(chip(item.doc_status === "du_ho_so" ? "Hồ sơ · Đủ hồ sơ"
     : "Hồ sơ · Cần bổ sung", item.doc_status === "du_ho_so" ? "ok" : "warn"));
-  byId("detail-meta").textContent = `${item.code} · ${detailValue(item.position)}`
-    + ` · ${detailValue(item.department)} · Nộp ngày ${detailValue(item.submitted_date)}`;
+  const ownTitle = item.job_title && item.job_title !== item.position ? ` · ${item.job_title}` : "";
+  byId("detail-meta").textContent = `${item.code} · ${detailValue(item.position)}${ownTitle}`
+    + `${item.department && item.department !== item.position ? ` · ${item.department}` : ""}`
+    + ` · Nộp ngày ${detailValue(item.submitted_date)}`;
   renderChecklist(item.checklist || [], item.position);
   renderFit(item.fit);
   renderFacts(item);
@@ -1420,6 +1828,52 @@ function nextCriterionId() {
   return criterionId(index);
 }
 
+const criterionKinds = [
+  ["experience_years", "Số năm kinh nghiệm"], ["education", "Trình độ"],
+  ["licence", "Chứng chỉ hành nghề (khai)"], ["major_keywords", "Chuyên ngành (từ khóa)"],
+  ["document", "Có nộp tài liệu (tệp làm đổi điểm)"], ["ai", "AI đánh giá (không vào điểm)"]
+];
+
+function kindParameter(kind, criterion) {
+  const wrap = make("label", undefined, "fit-param");
+  if (kind === "experience_years") {
+    wrap.prepend("Đủ điểm khi từ (năm)");
+    const input = make("input");
+    input.type = "number"; input.min = "1"; input.max = "40"; input.inputMode = "numeric";
+    input.value = criterion.target_years || 3; input.dataset.param = "target_years";
+    wrap.append(input);
+  } else if (kind === "education") {
+    wrap.prepend("Đủ điểm từ trình độ");
+    const select = make("select");
+    select.dataset.param = "target_level";
+    select.append(...educationOptions.filter(([value]) => value !== "khong_ro").map(([value, text]) => {
+      const option = make("option", text); option.value = value; return option;
+    }));
+    select.value = criterion.target_level || "bachelor";
+    wrap.append(select);
+  } else if (kind === "major_keywords") {
+    wrap.prepend("Từ khóa, cách nhau bởi dấu phẩy");
+    const input = make("input");
+    input.dataset.param = "keywords"; input.maxLength = 400;
+    input.value = (criterion.keywords || []).join(", ");
+    wrap.append(input);
+  } else if (kind === "document") {
+    wrap.prepend("Tài liệu");
+    const select = make("select");
+    select.dataset.param = "document";
+    select.append(...ruleDocuments.map(([value, text]) => {
+      const option = make("option", text); option.value = value; return option;
+    }));
+    select.value = criterion.document || "recommendation_letter";
+    wrap.append(select);
+    wrap.append(make("small", "Tệp đã tải sẽ làm thay đổi điểm của vị trí này."));
+  } else {
+    wrap.append(make("small", kind === "licence" ? "Đã có 1 · đang làm 0,5 · chưa có 0 · không yêu cầu: bỏ qua"
+      : "Chỉ AI đánh giá khi được yêu cầu; không vào điểm danh sách."));
+  }
+  return wrap;
+}
+
 function renderFitCriteria(criteria) {
   const container = byId("fit-criteria");
   container.replaceChildren();
@@ -1428,14 +1882,33 @@ function renderFitCriteria(criteria) {
     row.dataset.id = criterion.id || criterionId(index);
     const label = make("label", "Tên tiêu chí");
     const labelInput = make("input");
+    labelInput.className = "fit-label";
     labelInput.value = criterion.label || ""; labelInput.maxLength = 80; labelInput.required = true;
     label.append(labelInput);
+    const kind = make("label", "Cách tính");
+    const kindSelect = make("select");
+    kindSelect.className = "fit-kind";
+    kindSelect.append(...criterionKinds.map(([value, text]) => {
+      const option = make("option", text); option.value = value; return option;
+    }));
+    kindSelect.value = criterion.kind || "ai";
+    kind.append(kindSelect);
+    let parameter = kindParameter(kindSelect.value, criterion);
+    kindSelect.addEventListener("change", () => {
+      const replacement = kindParameter(kindSelect.value, {});
+      parameter.replaceWith(replacement);
+      parameter = replacement;
+      replacement.querySelectorAll("input, select").forEach((input) => input.addEventListener("input", updateFitState));
+      updateFitState();
+    });
     const description = make("label", "Mô tả");
     const descriptionInput = make("textarea");
+    descriptionInput.className = "fit-description";
     descriptionInput.value = criterion.description || ""; descriptionInput.maxLength = 300; descriptionInput.rows = 1;
     description.append(descriptionInput);
     const weight = make("label", "Trọng số (%)");
     const weightInput = make("input");
+    weightInput.className = "fit-weight";
     weightInput.type = "number"; weightInput.min = "1"; weightInput.max = "100";
     weightInput.inputMode = "numeric"; weightInput.required = true; weightInput.value = criterion.weight || "";
     weight.append(weightInput);
@@ -1447,8 +1920,10 @@ function renderFitCriteria(criteria) {
     });
     remove.className = "fit-remove";
     remove.setAttribute("aria-label", "Xóa tiêu chí");
-    row.append(label, description, weight, remove);
-    row.querySelectorAll("input, textarea").forEach((input) => input.addEventListener("input", updateFitState));
+    weight.classList.add("fit-weight-field");
+    description.classList.add("fit-description-field");
+    row.append(label, kind, weight, remove, parameter, description);
+    row.querySelectorAll("input, textarea, select").forEach((input) => input.addEventListener("input", updateFitState));
     container.append(row);
   }
   updateFitState();
@@ -1456,9 +1931,19 @@ function renderFitCriteria(criteria) {
 
 function collectFitCriteria() {
   return [...byId("fit-criteria").children].map((row, index) => {
-    const fields = row.querySelectorAll("input, textarea");
-    return { id: row.dataset.id || criterionId(index), label: fields[0].value.trim(),
-      description: fields[1].value.trim(), weight: Number(fields[2].value) };
+    const item = { id: row.dataset.id || criterionId(index),
+      label: row.querySelector(".fit-label").value.trim(),
+      description: row.querySelector(".fit-description").value.trim(),
+      weight: Number(row.querySelector(".fit-weight").value) };
+    const kind = row.querySelector(".fit-kind")?.value || "ai";
+    if (kind !== "ai") item.kind = kind;
+    for (const field of row.querySelectorAll("[data-param]")) {
+      const key = field.dataset.param;
+      item[key] = key === "target_years" ? Number(field.value)
+        : key === "keywords" ? field.value.split(",").map((word) => word.trim()).filter(Boolean)
+        : field.value;
+    }
+    return item;
   });
 }
 
@@ -1492,7 +1977,13 @@ function fitValidation() {
       || item.description.length > 300 || !Number.isInteger(item.weight)
       || item.weight < 1 || item.weight > 100)) {
     message = "Điền tên và trọng số từ 1 đến 100 cho từng tiêu chí.";
-  } else if (criteria.some((item) => hasProtectedTrait(item.label) || hasProtectedTrait(item.description))) {
+  } else if (criteria.some((item) => (item.kind === "experience_years"
+      && !(Number.isInteger(item.target_years) && item.target_years >= 1 && item.target_years <= 40))
+      || (item.kind === "major_keywords" && !(item.keywords.length >= 1 && item.keywords.length <= 12
+        && item.keywords.every((word) => word.length <= 40))))) {
+    message = "Số năm từ 1 đến 40; chuyên ngành cần 1–12 từ khóa, mỗi từ tối đa 40 ký tự.";
+  } else if (criteria.some((item) => hasProtectedTrait(item.label) || hasProtectedTrait(item.description)
+      || (item.keywords || []).some(hasProtectedTrait))) {
     message = ruleMessages.fit_protected_trait;
   } else if (criteria.length && total !== 100) message = "Tổng trọng số phải bằng đúng 100%.";
   return { criteria, total, message };
@@ -1502,11 +1993,17 @@ function updateFitState() {
   const { total, message } = fitValidation();
   const totalElement = byId("fit-total");
   totalElement.textContent = `Tổng: ${total}% / 100%`;
+  const aiWeight = collectFitCriteria().filter((item) => !item.kind)
+    .reduce((sum, item) => sum + (Number.isInteger(item.weight) ? item.weight : 0), 0);
+  totalElement.title = aiWeight
+    ? `Hệ thống chấm ${total - aiWeight}%, AI chấm ${aiWeight}% (không vào điểm danh sách)` : "";
+  byId("fit-ai-share").textContent = aiWeight
+    ? `Hệ thống tự chấm ${total - aiWeight}% · ${aiWeight}% do AI đánh giá riêng, không vào điểm danh sách.` : "";
   totalElement.classList.toggle("valid", total === 100 && !message);
   byId("fit-error").textContent = message;
   const readOnly = Boolean(rulesData?.read_only);
   byId("add-fit-criterion").disabled = readOnly || byId("fit-criteria").children.length >= 8;
-  byId("fit-criteria").querySelectorAll("input, textarea, button").forEach((control) => {
+  byId("fit-criteria").querySelectorAll("input, textarea, select, button").forEach((control) => {
     control.disabled = readOnly;
   });
   const save = byId("save-rules");
@@ -1517,8 +2014,21 @@ function candidateCounts() {
   return new Map(Object.entries(ruleCandidateCounts));
 }
 
+let rulePositionBlocks = {};
+
+function ruleSource(position) {
+  if (rulesData.rules.positions[position]) return { rule: rulesData.rules.positions[position], from: null };
+  for (const key of [position, rulePositionBlocks[position]]) {
+    if (key && rulesData.rules.blocks[key]) {
+      return { rule: rulesData.rules.blocks[key], from: key,
+        pending: (rulesData.pending_blocks || []).includes(key) };
+    }
+  }
+  return { rule: blankRule(), from: null };
+}
+
 function ruleFor(position) {
-  return rulesData.rules.positions[position] || rulesData.rules.blocks[position] || blankRule();
+  return ruleSource(position).rule;
 }
 
 function setDocumentLevel(row, level) {
@@ -1539,6 +2049,12 @@ function showRule(position) {
   activePosition = position;
   const rule = ruleFor(position);
   byId("rule-heading").textContent = `${position} — yêu cầu`;
+  const source = ruleSource(position);
+  byId("rule-source").hidden = !source.from;
+  byId("rule-source").textContent = source.from
+    ? `Đang dùng quy định mặc định “${source.from}”${source.pending ? " · chờ HR xác nhận" : ""}. `
+      + "Sửa và Lưu để tạo quy định riêng cho vị trí này."
+    : "";
   setDocumentLevels(rule);
   byId("min-experience").value = rule.min_experience_years ?? "";
   byId("min-education").value = rule.min_education || "";
@@ -1576,7 +2092,11 @@ function renderPositions() {
     });
     if (position === activePosition) row.setAttribute("aria-selected", "true");
     const name = make("span", position, "position-name");
-    if (!rulesData.rules.positions[position] && !rulesData.rules.blocks[position]) {
+    const source = ruleSource(position);
+    if (source.from) {
+      name.append(make("span", source.pending ? "mặc định · chờ HR" : `theo “${source.from}”`, "position-default"));
+      name.title = `Đang dùng quy định “${source.from}”`;
+    } else if (!rulesData.rules.positions[position]) {
       name.append(make("span", "chưa có quy định", "position-unconfigured"));
       row.setAttribute("aria-label", `${row.getAttribute("aria-label")}, chưa có quy định`);
     }
@@ -1619,7 +2139,9 @@ function updateAliasPreview() {
 async function loadRuleCandidateCounts() {
   if (!uploadSessionId) return {};
   const params = new URLSearchParams({ session_id: uploadSessionId });
-  return (await json(`/api/candidates/position-counts?${params}`)).counts;
+  const data = await json(`/api/candidates/position-counts?${params}`);
+  rulePositionBlocks = data.blocks || {};
+  return data.counts;
 }
 
 async function loadRulesScreen() {
@@ -1666,6 +2188,7 @@ async function saveRules() {
     updateFitState();
     return;
   }
+  for (const key of rulesData.pending_blocks || []) delete payload.blocks[key];
   payload.positions[activePosition] = collectRule();
   const alias = byId("alias-name").value;
   if (alias) payload.aliases[alias] = activePosition;
@@ -1711,8 +2234,16 @@ async function loadCandidates(preserveQuickView = false) {
   }
   for (const [id, key] of [["school", "school"], ["major", "major"], ["degree", "degree"],
     ["hospital", "hospital"], ["channel", "channel"], ["work-type", "work_type"],
-    ["gender", "gender"]]) {
+    ["gender", "gender"], ["education-level", "education"], ["licence", "licence"]]) {
     for (const value of selectedValues(id)) params.append(key, value);
+  }
+  for (const level of selectedLevels) params.append("fit_level", level);
+  if (byId("max-fit").value) params.set("max_fit", byId("max-fit").value);
+  for (const select of byId("document-filters").querySelectorAll("select")) {
+    if (select.value) params.append("document", `${select.dataset.key}:${select.value}`);
+  }
+  for (const select of byId("criteria-filters").querySelectorAll("select")) {
+    if (select.value) params.append("criterion", `${select.dataset.key}:${select.value}`);
   }
   for (const [id, key] of [["certificate", "certificate"], ["years-min", "years_min"],
     ["years-max", "years_max"], ["available-by", "available_by"], ["max-km", "max_km"]]) {
@@ -1722,6 +2253,8 @@ async function loadCandidates(preserveQuickView = false) {
   if (byId("fit-sort").value) params.set("sort", byId("fit-sort").value);
   if (byId("min-fit").value) params.set("min_fit", byId("min-fit").value);
 
+  const listCard = byId("candidate-rows").closest(".list-card");
+  listCard?.setAttribute("aria-busy", "true");
   try {
     const data = await json(`/api/candidates?${params}`);
     if (aiChatFilterCodes) {
@@ -1755,6 +2288,8 @@ async function loadCandidates(preserveQuickView = false) {
     }
     if (preserveQuickView) throw error;
     renderList({ items: [], total: 0, page: 1, page_size: pageSize, facets: { position: [] } });
+  } finally {
+    listCard?.removeAttribute("aria-busy");
   }
 }
 
@@ -2111,6 +2646,8 @@ async function resumeAiBatch() {
 json("/api/ui/ai/batch/config").then(async (config) => {
   aiBatchEnabled = config.enabled === true;
   byId("ai-list-chat").hidden = !aiBatchEnabled || demoMode;
+  // One request box: the "Hỏi AI" mode exists only where the AI list chat does.
+  byId("intent-modes").hidden = byId("ai-list-chat").hidden;
   updateBatchButton();
   await refreshBatchSummary();
   await resumeAiBatch();
@@ -2650,7 +3187,8 @@ byId("rules-actions").append(button("Lưu", "save-rules", saveRules, "primary"))
 byId("fit-actions").append(button("+ Thêm tiêu chí", "add-fit-criterion", () => {}));
 byId("add-fit-criterion").addEventListener("click", () => {
   if (byId("fit-criteria").children.length >= 8) return;
-  const item = { id: nextCriterionId(), label: "", description: "", weight: "" };
+  const item = { id: nextCriterionId(), label: "", description: "", weight: "",
+    kind: "experience_years", target_years: 3 };
   renderFitCriteria([...collectFitCriteria(), item]);
   byId("fit-criteria").lastElementChild.querySelector("input").focus();
 });
@@ -2702,13 +3240,22 @@ byId("reset-filters").addEventListener("click", () => {
   resetCandidateFilters();
   byId("fit-sort").value = "";
   byId("min-fit").value = "";
+  byId("intent-status").classList.toggle("refused", false);
   updateAdvancedFilterCount();
   storeFitState();
   updateSortHeadings();
   loadCandidates();
 });
 
-for (const id of ["fit-sort", "min-fit"]) {
+byId("intent-apply").addEventListener("click", applyIntent);
+for (const control of byId("intent-modes").querySelectorAll("input")) {
+  control.addEventListener("click", () => setIntentMode(control.dataset.mode));
+}
+byId("intent-question").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") applyIntent(event);
+});
+
+for (const id of ["fit-sort", "min-fit", "max-fit"]) {
   byId(id).addEventListener("change", () => {
     page = 1;
     storeFitState();
@@ -2790,7 +3337,7 @@ function updateSortHeadings() {
 
 const listHeadings = document.querySelectorAll(".table-scroll thead th");
 for (const [index, field, label] of [
-  [2, "years", "Kinh nghiệm"], [5, "fit", "Tiêu chí"]
+  [2, "years", "Kinh nghiệm"], [5, "fit", "Mức phù hợp"]
 ]) {
   const heading = listHeadings[index];
   const control = make("button", label, "sort-heading");
